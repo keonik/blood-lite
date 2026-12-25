@@ -1,0 +1,197 @@
+{
+ "blood-lite": {
+  "first_request_ms": 2.796053886413574,
+  "first_request_cold_ms": 94.76900100708008,
+  "one_turn_wall_ms": 4.253387451171875,
+  "request_bytes": 2377,
+  "tools": 4,
+  "tools_bytes": 1673,
+  "requests_per_turn": 1,
+  "load": [
+   5.9,
+   5.8,
+   5.8,
+   5.7,
+   5.8
+  ],
+  "per_turn_ms": 0.8728504180908203,
+  "twenty_turns_s": 0.03408408164978027,
+  "peak_mb": 4.75,
+  "request_20_bytes": 47777,
+  "unchanged_prefix": 1.0,
+  "ten_reads_ms": 1.8358230590820312,
+  "ten_sleeps_s": 10.225979089736938,
+  "idle_screen_mb": 4.875,
+  "sessions_1": {
+   "wall_s": 0.04540085792541504,
+   "peak_mb": 4.765625,
+   "failed": 0
+  },
+  "sessions_10": {
+   "wall_s": 0.05257415771484375,
+   "peak_mb": 14.578125,
+   "failed": 0
+  },
+  "sessions_25": {
+   "wall_s": 0.06608891487121582,
+   "peak_mb": 14.640625,
+   "failed": 0
+  }
+ },
+ "pi": {
+  "first_request_ms": 172.53351211547852,
+  "first_request_cold_ms": 201.0331153869629,
+  "one_turn_wall_ms": 181.75137042999268,
+  "request_bytes": 5930,
+  "tools": 4,
+  "tools_bytes": 2956,
+  "requests_per_turn": 1,
+  "load": [
+   5.9,
+   5.8,
+   5.8,
+   5.6,
+   5.8
+  ],
+  "per_turn_ms": 1.8041133880615234,
+  "twenty_turns_s": 0.2333219051361084,
+  "peak_mb": 152.6875,
+  "request_20_bytes": 51190,
+  "unchanged_prefix": 1.0,
+  "ten_reads_ms": 13.750791549682617,
+  "ten_sleeps_s": 1.0271241664886475,
+  "idle_screen_mb": 154.046875,
+  "sessions_1": {
+   "wall_s": 0.22162103652954102,
+   "peak_mb": 113.875,
+   "failed": 0
+  },
+  "sessions_10": {
+   "wall_s": 0.26984596252441406,
+   "peak_mb": 1205.5,
+   "failed": 0
+  },
+  "sessions_25": {
+   "wall_s": 0.5822670459747314,
+   "peak_mb": 2944.015625,
+   "failed": 0
+  }
+ },
+ "opencode": {
+  "first_request_ms": 338.4685516357422,
+  "first_request_cold_ms": 616.671085357666,
+  "one_turn_wall_ms": 371.56713008880615,
+  "request_bytes": 25956,
+  "tools": 12,
+  "tools_bytes": 14072,
+  "requests_per_turn": 2,
+  "load": [
+   6.1,
+   5.8,
+   5.7,
+   6.1,
+   5.9
+  ],
+  "per_turn_ms": 9.534358978271484,
+  "twenty_turns_s": 0.6343531608581543,
+  "peak_mb": 456.0625,
+  "request_20_bytes": 75036,
+  "unchanged_prefix": 1.0,
+  "ten_reads_ms": 31.66794776916504,
+  "ten_sleeps_s": 1.1209468841552734,
+  "idle_screen_mb": 228.828125,
+  "sessions_1": {
+   "wall_s": 0.3855288028717041,
+   "peak_mb": 412.8125,
+   "failed": 0
+  },
+  "sessions_10": {
+   "wall_s": 0.9189651012420654,
+   "peak_mb": 4055.40625,
+   "failed": 0
+  },
+  "sessions_25": {
+   "wall_s": 3.231456756591797,
+   "peak_mb": 10699.15625,
+   "failed": 0
+  }
+ },
+ "claude-code": {
+  "first_request_ms": 58.664917945861816,
+  "first_request_cold_ms": 59.75818634033203,
+  "one_turn_wall_ms": 67.03853607177734,
+  "request_bytes": 88141,
+  "tools": 12,
+  "tools_bytes": 48417,
+  "requests_per_turn": 1,
+  "load": [
+   5.9,
+   5.8,
+   5.6,
+   5.8,
+   5.9
+  ],
+  "per_turn_ms": 3.4390687942504883,
+  "twenty_turns_s": 0.19617986679077148,
+  "peak_mb": 147.0,
+  "request_20_bytes": 138771,
+  "unchanged_prefix": 1.0,
+  "ten_reads_ms": 22.945165634155273,
+  "ten_sleeps_s": 10.178816080093384,
+  "idle_screen_mb": 116.578125,
+  "sessions_1": {
+   "wall_s": 0.12371492385864258,
+   "peak_mb": 144.390625,
+   "failed": 0
+  },
+  "sessions_10": {
+   "wall_s": 0.19919204711914062,
+   "peak_mb": 1394.0,
+   "failed": 0
+  },
+  "sessions_25": {
+   "wall_s": 0.409609317779541,
+   "peak_mb": 3176.5625,
+   "failed": 0
+  }
+ },
+ "codex": {
+  "first_request_ms": 76.51722431182861,
+  "first_request_cold_ms": 560.1396560668945,
+  "one_turn_wall_ms": 290.59898853302,
+  "request_bytes": 37408,
+  "tools": 8,
+  "tools_bytes": 17262,
+  "requests_per_turn": 1,
+  "load": [
+   5.8,
+   5.8,
+   5.7,
+   6.4,
+   6.0
+  ],
+  "per_turn_ms": 11.565446853637695,
+  "twenty_turns_s": 0.5720179080963135,
+  "peak_mb": 146.078125,
+  "request_20_bytes": 85961,
+  "unchanged_prefix": 0.9607906063564363,
+  "ten_reads_ms": 30.546188354492188,
+  "ten_sleeps_s": 1.0344810485839844,
+  "idle_screen_mb": 75.46875,
+  "sessions_1": {
+   "wall_s": 0.33595895767211914,
+   "peak_mb": 137.921875,
+   "failed": 0
+  },
+  "sessions_10": {
+   "wall_s": 0.47191715240478516,
+   "peak_mb": 1206.453125,
+   "failed": 0
+  },
+  "sessions_25": {
+   "wall_s": 0.7803428173065186,
+   "peak_mb": 2980.421875,
+   "failed": 0
+  }
+ }
+}

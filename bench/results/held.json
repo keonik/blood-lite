@@ -1,0 +1,87 @@
+{
+ "blood-lite": {
+  "held_1": {
+   "peak_mb": 4.78125,
+   "failed": 0
+  },
+  "held_10": {
+   "peak_mb": 47.1875,
+   "failed": 0
+  },
+  "held_25": {
+   "peak_mb": 118.484375,
+   "failed": 0
+  },
+  "load": [
+   5.8
+  ]
+ },
+ "pi": {
+  "held_1": {
+   "peak_mb": 119.265625,
+   "failed": 0
+  },
+  "held_10": {
+   "peak_mb": 1220.359375,
+   "failed": 0
+  },
+  "held_25": {
+   "peak_mb": 3042.265625,
+   "failed": 0
+  },
+  "load": [
+   5.9
+  ]
+ },
+ "opencode": {
+  "held_1": {
+   "peak_mb": 577.84375,
+   "failed": 0
+  },
+  "held_10": {
+   "peak_mb": 2952.734375,
+   "failed": 5
+  },
+  "held_25": {
+   "peak_mb": 14737.875,
+   "failed": 1
+  },
+  "load": [
+   5.9
+  ]
+ },
+ "claude-code": {
+  "held_1": {
+   "peak_mb": 137.875,
+   "failed": 0
+  },
+  "held_10": {
+   "peak_mb": 1364.390625,
+   "failed": 0
+  },
+  "held_25": {
+   "peak_mb": 3423.671875,
+   "failed": 0
+  },
+  "load": [
+   5.9
+  ]
+ },
+ "codex": {
+  "held_1": {
+   "peak_mb": 149.734375,
+   "failed": 0
+  },
+  "held_10": {
+   "peak_mb": 1122.359375,
+   "failed": 0
+  },
+  "held_25": {
+   "peak_mb": 2793.96875,
+   "failed": 0
+  },
+  "load": [
+   6.0
+  ]
+ }
+}

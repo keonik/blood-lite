@@ -3,8 +3,8 @@
 *A stupidly light agent for doing anything. Grab yourself a Blood Lite.*
 
 A small coding agent written in [Blood](https://github.com/anomalyco/blood) v0.0.22: four tools
-(`read`, `write`, `edit`, `bash`) and a loop, after [pi](https://pi.dev). About 7,500 lines plus
-1,800 of tests. It talks to any OpenAI-compatible `/v1/chat/completions` endpoint with streaming and
+(`read`, `write`, `edit`, `bash`) and a loop, after [pi](https://pi.dev). About 8,200 lines plus
+2,000 of tests. It talks to any OpenAI-compatible `/v1/chat/completions` endpoint with streaming and
 tool calls, or hands turns to Claude Code.
 
 A permission gate asks before, or denies, commands, writes and reads outside the project. There is no sandbox: what you allow
@@ -14,10 +14,24 @@ Blood Lite was called Blood Light. The first run moves an existing `~/.blood-lig
 `~/.blood-lite`, unless that already exists. Rename a project's `.blood-light/` folder yourself, and
 `BLOOD_LIGHT_*` variables are now `BLOOD_LITE_*`.
 
+## The numbers
+
+Against the other agents on one Apple M4 Max, with a scripted model so only the agent is timed.
+[Method, caveats and every row](docs/benchmark.md).
+
+| | Blood Lite | best of pi, opencode, Claude Code, Codex |
+|---|---|---|
+| spawn to first request | **2.8 ms** | 59 ms |
+| request on the first turn | **2.4 KB** | 5.9 KB |
+| idle screen | **4.9 MB** | 75 MB |
+| 25 sessions at once | **118 MB** | 2.8 GB |
+| 25 small live tasks, prompt tokens (vs pi and opencode, same model) | **93,142** | 167,648 |
+| ten `sleep 1` in one reply | 10.2 s | **1.0 s** |
+
 ## Build
 
 ```sh
-blood test                                      # 93 tests, no model or claude needed
+blood test                                      # 102 tests, no model or claude needed
 blood build blood_lite.main -o blood-lite     # needs Clang 16+
 ```
 
@@ -504,7 +518,7 @@ Choices worth knowing:
 
 ## Verified
 
-`blood test`: 93 passed. The model is scripted and `claude` is a shell script in the tests. Live,
+`blood test`: 102 passed. The model is scripted and `claude` is a shell script in the tests. Live,
 this pass:
 
 - `local/chat`: the example extension's tool and command; MCP over stdio and HTTP with the example
@@ -539,6 +553,11 @@ real task.
 | extensions | 3.75 | 4.7 / 5.7 | 841 / 1,119 | 4.6 |
 | MCP | 3.89 | 4.7 / 5.8 | 840 / 1,118 | 5.5 |
 | Claude gate | **3.89** | **4.7 / 5.8** | **840 / 1,118** | 4.4 |
+
+Since that table, the survey's five (replay server, parallel reads, prompt cache, worktrees,
+resident mode) and the rename took the binary to **4.03 MB**; tokens per request are still 840 and
+1,118, idle RSS 4.1 and 4.8 MB (`--plain`). Alternating with the Claude-gate build, 60 starts each:
+6.2 then 6.4 ms plain, 16.0 then 15.4 ms screen.
 
 Configured extras add to a request only when you have them: the example extension 61 tokens, two
 MCP servers 136.
@@ -601,10 +620,9 @@ Rough edges and workarounds:
 
 ## Next
 
-1. Parallel read-only tool calls, prompt-cache discipline, instant workspace forks, a resident
-   mode: see [the harness survey](docs/research/harness-survey.md).
-2. **Screen:** mouse scrolling, search in the pickers. Scrolled-up
-   text moves while a reply streams.
+1. **Parallel `bash`.** Ten one-second commands take ten seconds here and one in pi, opencode and
+   Codex.
+2. **Screen:** mouse scrolling, search in the pickers. Scrolled-up text moves while a reply streams.
 3. **A sandbox** for `bash`.
 4. **Line editing** in `--plain`: pasted newlines send separate prompts there.
 5. `grep`/`glob` tools if the model keeps shelling out for them.
