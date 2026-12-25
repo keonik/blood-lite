@@ -9,7 +9,7 @@ const USAGE: str = """
                        [--allow-bash PREFIX]... [--allow-path DIR]...
 
       -p PROMPT       run one task, print the final answer, exit 0 (done) or 1
-      --mode json     with -p: print the run as pi's JSON event stream
+      --mode json     with -p: print the run as pi's JSON event stream (or --json)
       --mode rpc      serve pi's JSON protocol on stdin and stdout
       --resume ID     continue a saved session
       --model NAME    a model id or provider/id (else BLOOD_LIGHT_MODEL, else the
@@ -66,6 +66,11 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
         let flag = argv[i].clone()
         if flag == "-h" || flag == "--help" {
             args.help = true
+            i += 1
+            continue
+        }
+        if flag == "--json" {
+            args.mode = "json"
             i += 1
             continue
         }

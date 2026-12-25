@@ -269,11 +269,16 @@ priv fn watch_interrupt() -> Reply needs { std.sys.Signals, std.tasks.Tasks } {
         let watcher = std.sys.Signals.open([std.sys.Signal.Int])?
         scope {
             let token = std.tasks.scope_token()
+            // A finished request waits out the slice in progress, and the wait cannot be
+            // cancelled: short slices while a reply may be quick, longer ones after.
+            let waited: u64 = 0
             while !token.is_cancelled() {
-                let got: Option<std.sys.Signal> = try { std.sys.Signals.wait(watcher, .Some(50_000_000))? } catch {
+                let slice: u64 = if waited < 200 { 1 } else { 5 }
+                let got: Option<std.sys.Signal> = try { std.sys.Signals.wait(watcher, .Some(slice * 1_000_000))? } catch {
                     std.sys.IoError { .. } => .None,
                 }
                 if got is .Some(_) { break }
+                waited += slice
             }
         }
         try { std.sys.Signals.close(move watcher)? } catch { std.sys.IoError { .. } => return Reply { error: "cannot close the Ctrl+C watcher" } }

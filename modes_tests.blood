@@ -113,3 +113,7 @@ test "themes: built in, from a file, and on the screen" {
         assert app.rt.capture_text().contains("> coloured")
     }
 }
+
+test "--json is --mode json" {
+    assert parse_args(["--json", "-p", "x"])?.mode == "json"
+}

@@ -160,6 +160,26 @@ entry says `"reasoning": true`, or it is a `Qwen4*` model on the built-in gatewa
 queued for the next turn rather than injected into the running one. Not implemented: `fork`,
 `clone`, `bash`, `cycle_model`, `set_auto_compaction` and session statistics.
 
+## Replay server
+
+`bench/replay.py SCRIPT.json` is a scripted OpenAI-compatible model: replies, tool calls and delays
+come from a file, so a run repeats exactly and no model is needed. It logs when each request arrived
+and its reply left, the request's size and the prefix shared with earlier ones.
+`python3 -I bench/replay_test.py ./blood-light` runs the binary against it twice and checks that the
+`--json` events match and the tools ran.
+
+`python3 -I bench/turns.py ./blood-light` measures the harness alone against it. A turn here is one
+2 KB `read` and one request:
+
+| turns in the run | spawn to first request | reply end to next request | whole run |
+|---|---|---|---|
+| 1 | 3.2 ms | 1.4 ms | 0.01 s |
+| 20 | 3.4 ms | 1.2 ms | 0.03 s |
+| 200 | 4.0 ms | **1.4 ms** (was 46-52 ms) | 1.54 s (was 10.6 s) |
+
+The first run of this found the 46-52 ms: each request waited out a 50 ms Ctrl+C poll after its
+reply had finished.
+
 ## Themes
 
 The default is `blood`: Blood's red, `#dc1f3a`, for prompts, tool titles and headings.
