@@ -367,3 +367,19 @@ test "skills: settings narrow, a project only further, and a flag or a toggle de
     apply_skills_flag(mut settings.skills, "off")
     assert settings.skills.prompt == .Off
 }
+
+test "thinking: levels reach only the models that take them" {
+    let plain = Choice { model: "m", window: 8000, thinking: "high" }
+    assert !request_body(plain, [], false).contains("reasoning_effort")
+    let thinks = Choice { model: "m", window: 8000, thinking: "xhigh", reasoning: true }
+    assert request_body(thinks, [], false).contains("\"reasoning_effort\":\"high\"")
+    let off = Choice { model: "q", window: 8000, thinking: "off", reasoning: true, qwen: true }
+    assert request_body(off, [], false).contains("enable_thinking\":false")
+    assert thinking_params(Choice { model: "m", thinking: "off", reasoning: true }).is_empty()
+    assert next_level("xhigh") == "off" && next_level("") == "off" && next_level("low") == "medium"
+    let (model, level) = split_level("local/chat:low")
+    assert model == "local/chat" && level == "low"
+    let (whole, none) = split_level("llama3:8b")
+    assert whole == "llama3:8b" && none.is_empty()
+    assert claude_args(Choice { command: "claude", model: "haiku", thinking: "minimal" }, .Ask, "", "").contains("--effort")
+}

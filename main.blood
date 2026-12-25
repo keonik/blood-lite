@@ -21,6 +21,7 @@ const USAGE: str = """
                       yolo: allow everything
       --allow-bash PREFIX  run commands starting with PREFIX without asking
       --allow-path DIR     allow writes under DIR, even outside the working directory
+      --thinking L    off, minimal, low, medium, high or xhigh, for models that take it
       --skills WHAT   off, names, full, or names and globs to offer (comma-separated)
 
     env: BLOOD_LIGHT_BASE_URL (default http://127.0.0.1:4010/v1),
@@ -42,6 +43,7 @@ pub struct Args {
     /// The line-by-line REPL instead of the full screen.
     pub plain: bool = false
     pub skills: str = ""
+    pub thinking: str = ""
 }
 
 pub struct UsageError {
@@ -68,7 +70,7 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             i += 1
             continue
         }
-        let known: [str; 8] = ["-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills"]
+        let known: [str; 9] = ["--thinking", "-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills"]
         let found = false
         for k in known {
             if flag == k { found = true }
@@ -84,6 +86,9 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             args.prompt = .Some(value)
         } else if flag == "--resume" {
             args.resume = .Some(value)
+        } else if flag == "--thinking" {
+            if !is_level(value) { fail UsageError { reason: "--thinking is off, minimal, low, medium, high or xhigh" } }
+            args.thinking = value
         } else if flag == "--skills" {
             args.skills = value
         } else if flag == "--model" {
@@ -146,8 +151,11 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
             if catalog.providers[i].kind != .OpenAi { continue }
             let listed = fetch_models(catalog.providers[i].base_url, catalog.providers[i].api_key)
             catalog.providers[i].merge(listed)
+            if catalog.providers[i].name == "gateway" { catalog.providers[i].hint() }
         }
-        let choice = catalog.resolve(name)
+        let (model, level) = split_level(name)
+        let choice = catalog.resolve(model)
+        choice.thinking = if args.thinking.is_empty() { level } else { args.thinking.clone() }
         let screen = args.prompt.is_none() && !args.plain && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
         if screen {
             run_screen(args, home, move catalog, move choice)
@@ -221,6 +229,11 @@ priv fn stamp() -> str needs { std.sys.Clock } {
     session_id(std.time.format_rfc3339(std.sys.Clock.wall()))
 }
 
+priv fn project_root(cwd: str) -> str needs { std.sys.Fs } {
+    let dirs = project_dirs(cwd)
+    dirs[dirs.len() - 1].clone()
+}
+
 priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approver, Model, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
     let cwd = std.sys.Fs.resolve(".")?
     let dir = std.path.join(home, ".blood-light/sessions")
@@ -231,7 +244,12 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     }
     session.repair()?
     // A resumed session goes on with the model it was using, unless one was named now.
-    if args.model.is_none() && !session.model.is_empty() { Model.choose(catalog.resolve(session.model)) }
+    let settings_level = load_settings(home, project_root(cwd)).thinking
+    let asked = Model.choice().thinking
+    let level: str = if !asked.is_empty() { asked } else if !session.thinking.is_empty() { session.thinking.clone() } else { settings_level }
+    let choice = if args.model.is_none() && !session.model.is_empty() { catalog.resolve(session.model) } else { Model.choice() }
+    choice.thinking = level
+    Model.choose(choice)
     let system = system_prompt(cwd)
     std.sys.Stdio.eprintln("blood-light: session ${session.id}")
     let base = build_policy(args, cwd, home)?
@@ -394,7 +412,8 @@ priv fn session_on_screen(args: Args, home: str, catalog: Catalog, mut id: str) 
 
 priv fn describe(work: Workspace, session: Session, policy: Policy) needs { Screen, Model } {
     let choice = Model.choice()
-    Screen.describe(choice.model, policy.mode.label(), session.id, choice.window)
+    let name: str = if choice.reasoning && !choice.thinking.is_empty() { "${choice.model} (${choice.thinking})" } else { choice.model.clone() }
+    Screen.describe(name, policy.mode.label(), session.id, choice.window)
     if choice.kind == .OpenAi { Screen.context(session.meter.estimate(request_bytes(work.system, session.messages))) }
     Screen.attached(session.attach.len())
 }
@@ -422,8 +441,10 @@ priv fn converse(mut work: Workspace, mut session: Session, mut policy: Policy, 
 }
 
 priv fn switch_model(work: Workspace, mut session: Session, name: str) needs { Screen, Model, std.sys.Fs } fails { std.sys.IoError } {
-    let choice = work.catalog.resolve(name)
-    Model.choose(choice)
+    let (model, level) = split_level(name)
+    let choice = work.catalog.resolve(model)
+    choice.thinking = if level.is_empty() { Model.choice().thinking } else { level }
+    Model.choose(choice.clone())
     session.use_model("${choice.provider}/${choice.model}")?
     let about: str = "model: ${choice.provider}/${choice.model}, ${choice.window / 1000}k context, ${if choice.images { "sees images" } else { "text only" }}"
     if choice.kind == .ClaudeCli {
@@ -437,7 +458,9 @@ priv fn open_session(work: Workspace, session: Session, mut policy: Policy) need
     let mode = policy.mode
     policy = with_session_grants(work.base, session)
     policy.mode = mode
-    if !session.model.is_empty() { Model.choose(work.catalog.resolve(session.model)) }
+    let choice = if session.model.is_empty() { Model.choice() } else { work.catalog.resolve(session.model) }
+    choice.thinking = if session.thinking.is_empty() { Model.choice().thinking } else { session.thinking.clone() }
+    Model.choose(choice)
     Screen.show(session.messages)
 }
 
@@ -602,6 +625,20 @@ priv fn run_command(
         }
     } else if name == "/expand" {
         Screen.toggle_expanded()
+    } else if name == "/thinking" {
+        let choice = Model.choice()
+        if !choice.reasoning {
+            Screen.note("${choice.provider}/${choice.model} takes no thinking level; add \"reasoning\": true to it in models.json if it does")
+        } else if !arg.is_empty() && arg != "next" && !is_level(arg) {
+            Screen.note("/thinking takes off, minimal, low, medium, high or xhigh")
+        } else if arg.is_empty() {
+            Screen.note("thinking: ${if choice.thinking.is_empty() { "the server's default" } else { choice.thinking.clone() }} (/thinking LEVEL or Shift+Tab)")
+        } else {
+            let level: str = if arg == "next" { next_level(choice.thinking) } else { arg.clone() }
+            choice.thinking = level.clone()
+            Model.choose(choice)
+            session.use_thinking(level)?
+        }
     } else if name == "/skills" {
         Screen.note(skills_command(mut work, mut policy, arg))
     }

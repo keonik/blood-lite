@@ -71,7 +71,7 @@ pub fn new_chat() -> Chat {
 }
 
 /// The slash commands, as `name` and what it does.
-pub const COMMANDS: [(str, str); 14] = [
+pub const COMMANDS: [(str, str); 15] = [
     ("/help", "keys and commands"),
     ("/model", "pick a model, or /model provider/id"),
     ("/permissions", "show or set the mode: /permissions ask|auto|yolo"),
@@ -83,6 +83,7 @@ pub const COMMANDS: [(str, str); 14] = [
     ("/clone", "copy this session"),
     ("/export", "write it out: /export [file.html or file.md]"),
     ("/image", "attach an image: /image PATH"),
+    ("/thinking", "how much to reason: /thinking off|low|medium|high"),
     ("/skills", "list skills, or /skills off|names|full|on NAME|off NAME"),
     ("/expand", "show or fold all tool output (Ctrl+O)"),
     ("/quit", "leave"),
@@ -95,7 +96,7 @@ pub fn is_command(name: str) -> bool {
     false
 }
 
-pub const KEY_HELP: str = "Enter sends. Shift+Enter or Alt+Enter adds a line. Up/Down recall earlier prompts. PgUp/PgDn scroll. Ctrl+O unfolds all tool output; Alt+Up/Alt+Down choose one call and Ctrl+T unfolds it. Esc or Ctrl+C interrupts. Ctrl+C twice, Ctrl+D or /quit leaves."
+pub const KEY_HELP: str = "Enter sends. Shift+Enter or Alt+Enter adds a line. Up/Down recall earlier prompts. PgUp/PgDn scroll. Shift+Tab cycles the thinking level. Ctrl+O unfolds all tool output; Alt+Up/Alt+Down choose one call and Ctrl+T unfolds it. Esc or Ctrl+C interrupts. Ctrl+C twice, Ctrl+D or /quit leaves."
 
 pub struct Command {
     pub name: str
@@ -363,6 +364,11 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
     }
     if code == terminal.KEY_ESCAPE {
         if c.busy { c.interrupted = true }
+        return
+    }
+    // A terminal sends Shift+Tab as its own key or as Tab with Shift.
+    if code == terminal.KEY_TAB && mods == terminal.MOD_SHIFT {
+        if !c.busy { c.submitted = .Some("/thinking next") }
         return
     }
     if code == terminal.KEY_TAB {

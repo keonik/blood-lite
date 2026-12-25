@@ -17,8 +17,19 @@ pub fn reply_limit(choice: Choice) -> u64 {
     std.num.min(8192, choice.window / 4)
 }
 
+/// The request's thinking fields; nothing for a model that does not take them.
+pub fn thinking_params(choice: Choice) -> str {
+    if !choice.reasoning || choice.thinking.is_empty() { return "" }
+    if choice.thinking == "off" {
+        return if choice.qwen { ",\"chat_template_kwargs\":{\"enable_thinking\":false}" } else { "" }
+    }
+    let effort: str = if choice.thinking == "xhigh" { "high" } else { choice.thinking.clone() }
+    ",\"reasoning_effort\":${quote(effort)}"
+}
+
 pub fn request_body(choice: Choice, messages: [Message], tools: bool) -> str {
     let out: str = "{\"model\":${quote(choice.model)},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_tokens\":${reply_limit(choice)}"
+    out.push(thinking_params(choice))
     if tools {
         out.push(",\"tools\":")
         out.push(TOOL_SPECS)

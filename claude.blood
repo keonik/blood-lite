@@ -101,6 +101,10 @@ pub fn claude_args(choice: Choice, mode: Mode, resume: str, context: str) -> Vec
         args.push("--model")
         args.push(choice.model.clone())
     }
+    if !choice.thinking.is_empty() && choice.thinking != "off" {
+        args.push("--effort")
+        args.push(if choice.thinking == "minimal" { "low" } else { choice.thinking.clone() })
+    }
     if !resume.is_empty() {
         args.push("--resume")
         args.push(resume.clone())

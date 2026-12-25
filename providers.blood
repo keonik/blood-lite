@@ -14,6 +14,10 @@ pub struct ModelSpec {
     /// Tokens; 0 when nothing says.
     pub window: u64 = 0
     pub images: bool = false
+    /// Takes a thinking level.
+    pub reasoning: bool = false
+    /// Qwen's servers also need `enable_thinking` to turn it off.
+    pub qwen: bool = false
 }
 
 pub struct Provider {
@@ -36,6 +40,10 @@ pub struct Choice {
     pub model: str = ""
     pub window: u64 = 0
     pub images: bool = false
+    pub reasoning: bool = false
+    pub qwen: bool = false
+    /// `off` to `xhigh`; empty leaves it to the server.
+    pub thinking: str = ""
 }
 
 pub struct Catalog {
@@ -58,7 +66,10 @@ priv fn expand_env(value: str) -> str needs { std.sys.Env } {
 }
 
 priv fn read_spec(item: std.json.Cursor) -> ModelSpec fails { std.json.Bad } {
-    let spec = ModelSpec { id: item.field("id")?.as_str()?, window: item.u64_or("contextWindow", 0)? }
+    let spec = ModelSpec { id: item.field("id")?.as_str()?, window: item.u64_or("contextWindow", 0)?, reasoning: item.bool_or("reasoning", false)? }
+    if item.str_or("thinkingFormat", "")? == "qwen" {
+        spec.qwen = true
+    }
     if item.get_field("input")? is .Some(list) {
         let kinds = list
         while kinds.next_elem()? is .Some(kind) {
@@ -129,9 +140,9 @@ pub fn claude_provider() -> Provider {
         name: "claude-code",
         kind: ProviderKind.ClaudeCli,
         models: [
-            ModelSpec { id: "sonnet", window: 200000, images: true },
-            ModelSpec { id: "opus", window: 200000, images: true },
-            ModelSpec { id: "haiku", window: 200000, images: true },
+            ModelSpec { id: "sonnet", window: 200000, images: true, reasoning: true },
+            ModelSpec { id: "opus", window: 200000, images: true, reasoning: true },
+            ModelSpec { id: "haiku", window: 200000, images: true, reasoning: true },
         ],
     }
 }
@@ -155,6 +166,43 @@ pub fn parse_model_list(raw: [u8]) -> Vec<ModelSpec> {
         std.json.Bad { .. } => {},
     }
     found
+}
+
+/// What is known about the local gateway's own models and the server's list does not say.
+pub fn Provider.hint(mut p: Provider) {
+    for i in 0..p.models.len() {
+        if p.models[i].id.starts_with("Qwen4") {
+            p.models[i].reasoning = true
+            p.models[i].qwen = true
+            p.models[i].images = true
+        }
+    }
+}
+
+pub const LEVELS: [str; 6] = ["off", "minimal", "low", "medium", "high", "xhigh"]
+
+pub fn is_level(name: str) -> bool {
+    for level in LEVELS {
+        if level == name { return true }
+    }
+    false
+}
+
+/// The level after `now`, going round.
+pub fn next_level(now: str) -> str {
+    for i in 0..LEVELS.len() {
+        if LEVELS[i] == now { return LEVELS[(i + 1) % LEVELS.len()].clone() }
+    }
+    "off"
+}
+
+/// `name:level` split, when what follows the last colon is a level.
+pub fn split_level(name: str) -> (str, str) {
+    let parts = name.split(":")
+    if parts.len() < 2 || !is_level(parts[parts.len() - 1]) { return (name.clone(), "") }
+    let level = parts[parts.len() - 1].clone()
+    let model: str = name[0..name.len() - level.len() - 1].clone()
+    (model, level)
 }
 
 /// Adds what the server lists; what the config says about a model wins.
@@ -184,6 +232,8 @@ priv fn pick(c: Catalog, provider: u64, id: str) -> Choice {
         if spec.id == id {
             choice.window = spec.window
             choice.images = spec.images
+            choice.reasoning = spec.reasoning
+            choice.qwen = spec.qwen
         }
     }
     if c.window_override > 0 { choice.window = c.window_override }

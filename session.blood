@@ -17,6 +17,7 @@ pub struct Session {
     pub grants: Vec<Grant> = []
     /// The model last switched to, if any.
     pub model: str = ""
+    pub thinking: str = ""
     /// Claude Code's own session, and how many of our messages it has seen.
     pub claude_id: str = ""
     pub claude_seen: u64 = 0
@@ -121,6 +122,8 @@ priv fn replay(mut s: Session, line: str) fails { std.json.Bad } {
         s.grants.push(Grant { kind: text_field(root, "kind"), value: text_field(root, "value"), cwd: text_field(root, "cwd") })
     } else if event == "model" {
         s.model = text_field(root, "name")
+    } else if event == "thinking" {
+        s.thinking = text_field(root, "level")
     } else if event == "claude" {
         s.claude_id = text_field(root, "id")
         s.claude_seen = root.u64_or("seen", 0)?
@@ -195,6 +198,11 @@ pub fn Session.branch(mut s: Session, node: Option<u64>) needs { std.sys.Fs } fa
 pub fn Session.allow(mut s: Session, kind: str, value: str, cwd: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     s.grants.push(Grant { kind: kind.clone(), value: value.clone(), cwd: cwd.clone() })
     s.record("{\"event\":\"grant\",\"kind\":${quote(kind)},\"value\":${quote(value)},\"cwd\":${quote(cwd)}}")?
+}
+
+pub fn Session.use_thinking(mut s: Session, level: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    s.thinking = level.clone()
+    s.record("{\"event\":\"thinking\",\"level\":${quote(level)}}")?
 }
 
 pub fn Session.use_model(mut s: Session, name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
