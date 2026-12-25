@@ -375,7 +375,7 @@ the working directory is searched.
 ## Context trimming
 
 Usage comes from the API's token counts, or an estimate from bytes if there are none. Past 75% of
-the window:
+the window, until it is under 50%:
 
 1. Tool results older than the last 3 model turns are replaced by a stub: what was cut, the first
    line and the last two, and an instruction to rerun the tool rather than guess.
@@ -386,6 +386,19 @@ A tool call is never separated from its result. Both steps are reported on stder
 session, so `--resume` restores the trimmed history. If the summary request fails, the history is
 left as it was. The local gateway reports very large windows, so set
 `BLOOD_LIGHT_CONTEXT_WINDOW` if the model's real one is smaller.
+
+## Prompt cache
+
+A model server that caches prompts reuses the longest unchanged start of a request, so:
+
+- Each request is the previous one with messages added, byte for byte, across `--resume` too
+  (tested). The system prompt holds no clock, and the tool list keeps one order: the four built in,
+  extensions by folder name, then `mcp`. Switching model or changing `/skills` starts afresh.
+- Trimming rewrites history, so it runs rarely and cuts deep: at three quarters of the window,
+  down to half.
+- The token line shows what the server says it cached: `tokens 2287 prompt (1813 cached)` for a
+  two-request task on `local/chat`.
+- What is always sent has a budget test: system prompt ≤ 700 bytes, the four tools ≤ 1,600.
 
 ## Architecture
 

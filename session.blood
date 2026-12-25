@@ -10,6 +10,7 @@ pub struct Session {
     pub meter: Meter = Meter {}
     pub prompt_tokens: u64 = 0
     pub completion_tokens: u64 = 0
+    pub cached_tokens: u64 = 0
     /// Every message there has been; `messages` is the path from a root to the current leaf.
     pub nodes: Vec<Node> = []
     pub path_nodes: Vec<u64> = []

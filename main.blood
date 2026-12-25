@@ -871,7 +871,8 @@ priv fn report(outcome: Outcome, max_turns: u64) needs { std.sys.Stdio } {
 
 priv fn report_usage(session: Session) needs { std.sys.Stdio } {
     if session.prompt_tokens > 0 {
-        std.sys.Stdio.eprintln("blood-light: tokens ${session.prompt_tokens} prompt, ${session.completion_tokens} completion")
+        let cached: str = if session.cached_tokens > 0 { " (${session.cached_tokens} cached)" } else { "" }
+        std.sys.Stdio.eprintln("blood-light: tokens ${session.prompt_tokens} prompt$cached, ${session.completion_tokens} completion")
     }
 }
 

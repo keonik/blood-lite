@@ -87,6 +87,7 @@ pub fn run_turn(
             session.meter = Meter { tokens: reply.prompt_tokens, bytes: sent }
             session.prompt_tokens += reply.prompt_tokens
             session.completion_tokens += reply.completion_tokens
+            session.cached_tokens += reply.cached_tokens
         }
         if reply.interrupted || Interrupt.pending() {
             session.add(Message { role: "assistant", content: "[interrupted by the user]" })?

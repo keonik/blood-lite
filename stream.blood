@@ -9,6 +9,8 @@ pub struct Reply {
     pub finish: str = ""
     pub prompt_tokens: u64 = 0
     pub completion_tokens: u64 = 0
+    /// Of the prompt tokens, how many the server says it had cached.
+    pub cached_tokens: u64 = 0
     /// Why the request failed; empty when it didn't.
     pub error: str = ""
     /// A failed request worth sending again: nothing arrived and the fault looks passing.
@@ -68,6 +70,9 @@ priv fn apply_chunk(mut reply: Reply, data: str, mut added: str) fails { std.jso
         if counts.kind()? is .Object {
             reply.prompt_tokens = counts.u64_or("prompt_tokens", 0)?
             reply.completion_tokens = counts.u64_or("completion_tokens", 0)?
+            if counts.get_field("prompt_tokens_details")? is .Some(details) {
+                if details.kind()? is .Object { reply.cached_tokens = details.u64_or("cached_tokens", 0)? }
+            }
         }
     }
     let choices = root.get_field("choices")?

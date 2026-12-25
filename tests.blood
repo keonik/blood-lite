@@ -99,6 +99,7 @@ test "sse: text survives any split, comments and CRLF included" {
         assert reply.finish == "stop"
         assert reply.prompt_tokens == 12
         assert reply.completion_tokens == 3
+        assert reply.cached_tokens == 0
     }
 }
 
