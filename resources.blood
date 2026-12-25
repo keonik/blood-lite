@@ -12,6 +12,10 @@ pub struct Skill {
     pub hidden: bool = false
     /// Found in the repository rather than in the user's own folders.
     pub project: bool = false
+    /// The skill's folder with links resolved, which is what the model is allowed to read.
+    pub real: str = ""
+    /// What the file looked like when read, so an unchanged one is not read again.
+    pub stamp: str = ""
 }
 
 pub struct Template {
@@ -101,68 +105,228 @@ priv fn text_of(path: str) -> Option<str> needs { std.sys.Fs } {
     }
 }
 
-priv fn add_skill(path: str, folder: str, text: str, project: bool, mut found: Vec<Skill>) {
+priv fn read_skill(path: str, folder: str, text: str) -> Skill {
     let meta = front_matter(text)
     let name = meta.get("name")
     if name.is_empty() { name = folder.clone() }
     let description = meta.get("description")
-    if description.is_empty() { return }
-    // The first one found keeps the name.
-    for old in found {
-        if old.name == name { return }
-    }
     if description.len() > 1024 { description = description[0..description.floor_char_boundary(1024)].clone() }
-    found.push(Skill { name, description, path: path.clone(), hidden: meta.get("disable-model-invocation") == "true", project })
+    Skill { name, description, path: path.clone(), hidden: meta.get("disable-model-invocation") == "true" }
 }
 
-priv fn scan_skills(dir: str, depth: u64, project: bool, mut found: Vec<Skill>) needs { std.sys.Fs } {
+/// Changes when the file's content, or the file a link leads to, does.
+priv fn stamp_of(path: str) -> str needs { std.sys.Fs } {
+    try {
+        let info = std.sys.Fs.stat(path)?
+        "${info.modified.ns}.${info.len}.${info.inode}.${info.dev}"
+    } catch {
+        std.sys.IoError { .. } => "",
+    }
+}
+
+struct Scan {
+    cache: Vec<Skill>
+    found: Vec<Skill> = []
+    /// Every file looked at, duplicates too, which is what the index holds.
+    seen: Vec<Skill> = []
+    read: u64 = 0
+}
+
+priv fn cached(cache: [Skill], path: str, stamp: str) -> Option<Skill> {
+    for i in 0..cache.len {
+        if cache[i].path == path && cache[i].stamp == stamp { return .Some(cache[i].clone()) }
+    }
+    .None
+}
+
+priv fn scan_skills(mut scan: Scan, dir: str, depth: u64, project: bool, root: str) needs { std.sys.Fs } {
     for name in names_in(dir) {
         if name.starts_with(".") || name == "node_modules" { continue }
         let child = std.path.join(dir, name)
         let file = std.path.join(child, "SKILL.md")
-        if text_of(file) is .Some(text) {
-            add_skill(file, name, text, project, mut found)
-        } else if depth > 0 {
-            scan_skills(child, depth - 1, project, mut found)
+        let stamp = stamp_of(file)
+        if stamp.is_empty() {
+            if depth > 0 { scan_skills(mut scan, child, depth - 1, project, root) }
+            continue
         }
+        let skill = if cached(scan.cache, file, stamp) is .Some(known) {
+            known.clone()
+        } else {
+            let .Some(text) = text_of(file) else { continue }
+            scan.read += 1
+            let fresh = read_skill(file, name, text)
+            fresh.real = canonical(root, child)
+            fresh.stamp = stamp.clone()
+            fresh
+        }
+        skill.project = project
+        scan.seen.push(skill.clone())
+        if skill.description.is_empty() { continue }
+        // The first one found keeps the name.
+        let taken = false
+        for old in scan.found {
+            if old.name == skill.name { taken = true }
+        }
+        if !taken { scan.found.push(move skill) }
     }
 }
 
-/// The user's skills, then the project's, from the nearest directory up to its root.
-pub fn load_skills(home: str, dirs: [str]) -> Vec<Skill> needs { std.sys.Fs } {
-    let found: Vec<Skill> = []
-    let own: [str; 3] = [".blood-light/skills", ".claude/skills", ".agents/skills"]
-    for folder in own {
-        scan_skills(std.path.join(home, folder), 2, false, mut found)
+priv fn index_line(s: Skill) -> str {
+    "{\"path\":${quote(s.path)},\"stamp\":${quote(s.stamp)},\"name\":${quote(s.name)},\"description\":${quote(s.description)},\"hidden\":${s.hidden},\"real\":${quote(s.real)}}"
+}
+
+/// The parsed index from the last run; a missing or damaged one is just empty.
+priv fn read_index(file: str) -> Vec<Skill> needs { std.sys.Fs } {
+    let known: Vec<Skill> = []
+    let .Some(text) = text_of(file) else { return known }
+    try {
+        let items = std.json.Cursor.new(std.bytes.of_str(text))
+        while items.next_elem()? is .Some(item) {
+            known.push(Skill {
+                name: item.field("name")?.as_str()?,
+                description: item.field("description")?.as_str()?,
+                path: item.field("path")?.as_str()?,
+                hidden: item.field("hidden")?.as_bool()?,
+                real: item.field("real")?.as_str()?,
+                stamp: item.field("stamp")?.as_str()?,
+            })
+        }
+    } catch {
+        std.json.Bad { .. } => return [],
     }
-    for i in 0..dirs.len {
-        if dirs[i] != home { scan_skills(std.path.join(dirs[i], ".claude/skills"), 2, true, mut found) }
+    known
+}
+
+priv fn write_index(file: str, skills: [Skill]) needs { std.sys.Fs } {
+    let lines: Vec<str> = []
+    for i in 0..skills.len {
+        lines.push(index_line(skills[i]))
+    }
+    try {
+        let dir: str = std.path.parent(file) ?? ""
+        if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
+        std.sys.write_text(file, "[\n${std.text.join(lines, ",\n")}\n]\n")?
+    } catch {
+        // Without the index the next start reads the files again.
+        std.sys.IoError { .. } => {},
+    }
+}
+
+/// Every skill in the places `sources` names, the first of a name winning. Parsed files are kept in
+/// `~/.blood-light/cache/skills.json`, so only changed ones are read.
+pub fn load_skills(home: str, dirs: [str], sources: [str]) -> Vec<Skill> needs { std.sys.Fs } {
+    let index = std.path.join(home, ".blood-light/cache/skills.json")
+    let known = read_index(index)
+    let had = known.len()
+    let scan = Scan { cache: move known }
+    let root: str = if dirs.len > 0 { dirs[dirs.len - 1].clone() } else { home.clone() }
+    for i in 0..sources.len {
+        let source = sources[i].clone()
+        if source == "blood-light" {
+            scan_skills(mut scan, std.path.join(home, ".blood-light/skills"), 2, false, root)
+        } else if source == "claude" {
+            scan_skills(mut scan, std.path.join(home, ".claude/skills"), 2, false, root)
+        } else if source == "agents" {
+            scan_skills(mut scan, std.path.join(home, ".agents/skills"), 2, false, root)
+        } else if source == "project" {
+            for d in 0..dirs.len {
+                if dirs[d] != home { scan_skills(mut scan, std.path.join(dirs[d], ".claude/skills"), 2, true, root) }
+            }
+        } else {
+            scan_skills(mut scan, expand_home(source, home), 2, false, root)
+        }
+    }
+    if scan.read > 0 || scan.seen.len() != had { write_index(index, scan.seen) }
+    scan.found.clone()
+}
+
+/// Why each skill is left out of the prompt; empty for one that is offered.
+pub fn skill_status(skills: [Skill], prefs: SkillPrefs) -> Vec<str> {
+    let status: Vec<str> = []
+    let offered: u64 = 0
+    for i in 0..skills.len {
+        let name = skills[i].name.clone()
+        let why: str = ""
+        if matches_any(prefs.off, name) {
+            why = "turned off"
+        } else if !matches_any(prefs.on, name) {
+            if skills[i].hidden {
+                why = "only as /skill:$name"
+            } else if matches_any(prefs.exclude, name) {
+                why = "excluded"
+            } else {
+                for list in prefs.include {
+                    if !matches_any(list, name) { why = "not included" }
+                }
+                if why.is_empty() && prefs.max > 0 && offered >= prefs.max { why = "over skills.max" }
+            }
+        }
+        if why.is_empty() { offered += 1 }
+        status.push(why)
+    }
+    status
+}
+
+pub fn offered_skills(skills: [Skill], prefs: SkillPrefs) -> Vec<Skill> {
+    let status = skill_status(skills, prefs)
+    let found: Vec<Skill> = []
+    for i in 0..skills.len {
+        if status[i].is_empty() { found.push(skills[i].clone()) }
     }
     found
 }
 
 /// Directories the model may read so it can follow a skill. A project's skill that is really a
 /// link to somewhere outside the project gets no such permission.
-pub fn skill_grants(skills: [Skill], home: str, root: str) -> Vec<str> needs { std.sys.Fs } {
+pub fn skill_grants(skills: [Skill], home: str, root: str) -> Vec<str> {
     let grants: Vec<str> = []
     for i in 0..skills.len {
-        let dir: str = std.path.parent(skills[i].path) ?? ""
-        let real = canonical(root, dir)
-        if real == "/" || real == home { continue }
+        let real = skills[i].real.clone()
+        if real.is_empty() || real == "/" || real == home { continue }
         if skills[i].project && below(root, real).is_none() { continue }
         grants.push(real)
     }
     grants
 }
 
-/// The system prompt section that offers the skills.
-pub fn skill_section(skills: [Skill]) -> str {
+/// Names only, on one line per folder they live in.
+priv fn name_lines(skills: [Skill]) -> str {
+    let folders: Vec<str> = []
+    let names: Vec<str> = []
+    for i in 0..skills.len {
+        let dir: str = std.path.parent(skills[i].path) ?? ""
+        let base: str = std.path.parent(dir) ?? ""
+        let folder: str = std.path.file_name(dir) ?? ""
+        let name: str = if folder == skills[i].name { folder.clone() } else { "${skills[i].name} (in $folder/)" }
+        let at: u64 = folders.len()
+        for f in 0..folders.len() {
+            if folders[f] == base { at = f }
+        }
+        if at == folders.len() {
+            folders.push(base)
+            names.push(name)
+        } else {
+            names[at].push(", ")
+            names[at].push(name)
+        }
+    }
+    let out: str = ""
+    for f in 0..folders.len() {
+        out.push("\n- ${folders[f]}: ${names[f]}")
+    }
+    out
+}
+
+/// The system prompt section that offers `skills`.
+pub fn skill_section(skills: [Skill], mode: SkillPrompt) -> str {
+    if skills.len == 0 || mode == .Off { return "" }
+    if mode == .Names {
+        return "\n\nSkills are instructions for particular kinds of work, listed below by name. When a task matches one, first read <folder>/<name>/SKILL.md with the read tool and follow it.${name_lines(skills)}"
+    }
     let lines: str = ""
     for i in 0..skills.len {
-        if skills[i].hidden { continue }
         lines.push("\n- ${skills[i].name}: ${skills[i].description} (${skills[i].path})")
     }
-    if lines.is_empty() { return "" }
     "\n\nSkills are instructions for particular kinds of work. When a task matches one of these, read its file with the read tool before starting and follow it; paths in it are relative to its directory.$lines"
 }
 

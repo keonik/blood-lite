@@ -1,0 +1,167 @@
+/// `settings.json`: the user's `~/.blood-light/settings.json`, then the project's. A project's
+/// file arrives with the repository, so it can only narrow what the user's allows.
+namespace blood_light
+
+@derive(Copy, Eq)
+pub enum SkillPrompt {
+    Off
+    /// Names only, grouped by folder. The default: a few hundred tokens for dozens of skills.
+    Names
+    /// Name, description and path of each.
+    Full
+}
+
+pub struct SkillPrefs {
+    /// A skill must match one pattern of every list here.
+    pub include: Vec<Vec<str>> = []
+    pub exclude: Vec<str> = []
+    /// Where to look: `blood-light`, `claude`, `agents`, `project`, or a directory.
+    pub sources: Vec<str> = []
+    /// Most skills offered; 0 for no limit.
+    pub max: u64 = 0
+    pub prompt: SkillPrompt = SkillPrompt.Names
+    /// Turned on or off for this session with `/skills`; they beat everything above.
+    pub on: Vec<str> = []
+    pub off: Vec<str> = []
+}
+
+pub struct Settings {
+    pub skills: SkillPrefs
+}
+
+pub fn default_settings() -> Settings {
+    Settings { skills: SkillPrefs { sources: ["blood-light", "claude", "agents", "project"] } }
+}
+
+/// `*` is any run of characters and `?` any one.
+pub fn glob_match(pattern: str, name: str) -> bool {
+    let p: u64 = 0
+    let n: u64 = 0
+    let star: u64 = pattern.len()
+    let resume: u64 = 0
+    while n < name.len() {
+        if p < pattern.len() && (pattern.byte(p) == '?' || (pattern.byte(p) != '*' && pattern.byte(p) == name.byte(n))) {
+            p += 1
+            n += 1
+        } else if p < pattern.len() && pattern.byte(p) == '*' {
+            star = p
+            resume = n
+            p += 1
+        } else if star < pattern.len() {
+            p = star + 1
+            resume += 1
+            n = resume
+        } else {
+            return false
+        }
+    }
+    while p < pattern.len() && pattern.byte(p) == '*' { p += 1 }
+    p == pattern.len()
+}
+
+pub fn matches_any(patterns: [str], name: str) -> bool {
+    for i in 0..patterns.len {
+        if glob_match(patterns[i], name) { return true }
+    }
+    false
+}
+
+pub fn parse_skill_prompt(name: str) -> Option<SkillPrompt> {
+    if name == "off" || name == "none" { return .Some(.Off) }
+    if name == "names" { return .Some(.Names) }
+    if name == "full" { return .Some(.Full) }
+    .None
+}
+
+pub fn SkillPrompt.label(p: SkillPrompt) -> str {
+    match p {
+        .Off => "off",
+        .Names => "names",
+        .Full => "full",
+    }
+}
+
+priv fn leanness(p: SkillPrompt) -> u64 {
+    match p {
+        .Off => 0,
+        .Names => 1,
+        .Full => 2,
+    }
+}
+
+priv fn strings(at: std.json.Cursor, key: str) -> Vec<str> fails { std.json.Bad } {
+    let found: Vec<str> = []
+    if at.get_field(key)? is .Some(list) {
+        let items = list
+        while items.next_elem()? is .Some(item) {
+            found.push(item.as_str()?)
+        }
+    }
+    found
+}
+
+priv fn read_skills(mut prefs: SkillPrefs, at: std.json.Cursor, project: bool) fails { std.json.Bad } {
+    let include = strings(at, "include")?
+    if include.len() > 0 { prefs.include.push(move include) }
+    for pattern in strings(at, "exclude")? {
+        prefs.exclude.push(pattern.clone())
+    }
+    let sources = strings(at, "sources")?
+    if at.get_field("sources")? is .Some(_) {
+        if project {
+            // Only fewer places, never new ones: a skill's folder becomes readable.
+            prefs.sources.retain { s => sources.contains(s.clone()) }
+        } else {
+            prefs.sources = sources
+        }
+    }
+    let max = at.u64_or("max", 0)?
+    if max > 0 && (prefs.max == 0 || max < prefs.max || !project) { prefs.max = max }
+    if parse_skill_prompt(at.str_or("prompt", "")?) is .Some(mode) {
+        if !project || leanness(mode) < leanness(prefs.prompt) { prefs.prompt = mode }
+    }
+}
+
+/// Adds one file's settings. False when it is not valid JSON of this shape.
+pub fn add_settings(mut settings: Settings, raw: [u8], project: bool) -> bool {
+    try {
+        let root = std.json.Cursor.new(raw)
+        if root.get_field("skills")? is .Some(skills) { read_skills(mut settings.skills, skills, project)? }
+        true
+    } catch {
+        std.json.Bad { .. } => false,
+    }
+}
+
+/// `--skills`: `off`, `names`, `full`, or the names and patterns to offer, separated by commas.
+pub fn apply_skills_flag(mut prefs: SkillPrefs, flag: str) {
+    if flag.is_empty() { return }
+    if parse_skill_prompt(flag) is .Some(mode) {
+        prefs.prompt = mode
+        return
+    }
+    prefs.include = [flag.split(",")]
+    prefs.exclude = []
+    if prefs.prompt == .Off { prefs.prompt = .Names }
+}
+
+pub fn load_settings(home: str, root: str) -> Settings needs { std.sys.Fs, std.sys.Stdio } {
+    let settings = default_settings()
+    let own = std.path.join(home, ".blood-light/settings.json")
+    let theirs = std.path.join(root, ".blood-light/settings.json")
+    let files: Vec<(str, bool)> = [(own.clone(), false)]
+    if theirs != own { files.push((theirs, true)) }
+    for file in files {
+        try {
+            if std.sys.Fs.exists(file.0)? {
+                let raw = std.sys.Fs.read(file.0)?
+                if !add_settings(mut settings, raw.view_of(), file.1) {
+                    std.sys.Stdio.eprintln("blood-light: ignoring ${file.0}: not a settings file")
+                }
+            }
+        } catch {
+            std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("blood-light: cannot read ${file.0}: ${kind.message()}"),
+        }
+    }
+    settings
+}

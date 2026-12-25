@@ -88,10 +88,28 @@ it started.
 ## Skills and prompt templates
 
 Skills are `SKILL.md` files under `~/.blood-light/skills`, `~/.claude/skills`, `~/.agents/skills`
-and the project's `.claude/skills`. Their names, descriptions and paths go into the system prompt
-and the model reads the rest with `read`, which is allowed into those folders. `/skill:name args`
-loads one directly; `disable-model-invocation: true` offers it only that way. **The list costs
-tokens on every request: 69 skills on Glazed take about 6,000.**
+and the project's `.claude/skills`. By default **only their names** go into the system prompt, one
+line per folder, and the model reads the rest with `read` when a task matches.
+
+| 69 skills installed, 43 offered | tokens added to each request |
+|---|---|
+| `full` (name, description, path) | 5,992 |
+| `names` (default) | 278 |
+| `off` | 0 |
+
+Parsed skills are kept in `~/.blood-light/cache/skills.json` and only changed files are read again,
+so 69 skills add about 3 ms to start-up. `~/.blood-light/settings.json` chooses:
+
+```json
+{"skills": {"prompt": "names", "include": ["git*", "tdd"], "exclude": ["seo-*"],
+            "sources": ["blood-light", "claude", "agents", "project", "~/more-skills"], "max": 30}}
+```
+
+A project's `.blood-light/settings.json` can only narrow this: exclude more, include fewer, lower
+the cap, pick a leaner prompt or drop sources. `--skills off|names|full` or `--skills 'a,b*'`
+overrides it for a run. `/skills` lists what is offered and why the rest is not, with the token
+cost; `/skills off NAME`, `on NAME` or a mode changes it for the session. `/skill:name args` loads
+any skill directly. `disable-model-invocation: true` offers one only that way.
 
 A template is `~/.blood-light/prompts/name.md` or `.blood-light/prompts/name.md` in the project,
 called as `/name args`, with pi's `$1`, `$@`, `$ARGUMENTS`, `${1:-default}` and `${@:2}`. A user

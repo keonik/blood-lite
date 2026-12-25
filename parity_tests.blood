@@ -120,15 +120,27 @@ test "skills and templates: found, preferred, offered and expanded" {
         std.sys.write_text("/h/.blood-light/prompts/review.md", "---\ndescription: Review\nargument-hint: \"[focus]\"\n---\nReview for $${1:-bugs}.")?
         std.sys.write_text("/p/.blood-light/prompts/review.md", "the project's, which loses")?
         std.sys.write_text("/p/.blood-light/prompts/ship.md", "Ship $$@ now.")?
-        let skills = load_skills("/h", ["/p"])
+        let all: [str; 4] = ["blood-light", "claude", "agents", "project"]
+        let skills = load_skills("/h", ["/p"], all)
         assert skills.len() == 3
         assert skills[0].description == "Tidies things. Use when untidy."
         assert skills[1].name == "hid" && skills[1].hidden
         assert skills[2].project
-        let section = skill_section(skills)
+        let section = skill_section(offered_skills(skills, default_settings().skills), .Full)
         assert section.contains("- tidy: Tidies things. Use when untidy. (/h/.claude/skills/tidy/SKILL.md)")
         assert !section.contains("Quiet")
         assert skill_grants(skills, "/h", "/p").len() == 3
+        let names = skill_section(offered_skills(skills, default_settings().skills), .Names)
+        assert names.contains("- /h/.claude/skills: tidy") && names.contains("- /p/.claude/skills: local")
+        assert !names.contains("Tidies") && skill_section(skills, .Off).is_empty()
+        // The second load comes from the index, and an edit is noticed.
+        assert std.sys.Fs.read_text("/h/.blood-light/cache/skills.json")?.contains("Tidies")
+        assert load_skills("/h", ["/p"], all).len() == 3
+        std.sys.write_text("/h/.claude/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: Tidies much more than before.\n---\n")?
+        assert load_skills("/h", ["/p"], all)[0].description == "Tidies much more than before."
+        std.sys.write_text("/h/.claude/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: Tidies things. Use when untidy.\n---\n# Tidy\nSweep.")?
+        let only: [str; 1] = ["project"]
+        assert load_skills("/h", ["/p"], only).len() == 1
         let templates = load_templates("/h", "/p")
         assert templates.len() == 2
         assert templates[0].description == "[focus] Review"
@@ -319,7 +331,7 @@ test "screen: a list to pick from" {
 }
 
 test "claude is not told twice about its own skills" {
-    let context = "rules\n- a: one (/h/.claude/skills/a/SKILL.md)\n- b: two (/h/.agents/skills/b/SKILL.md)"
+    let context = "rules\n- a: one (/h/.claude/skills/a/SKILL.md)\n- /h/.claude/skills: x, y\n- b: two (/h/.agents/skills/b/SKILL.md)"
     assert without_own_skills(context, "/h") == "rules\n- b: two (/h/.agents/skills/b/SKILL.md)"
 }
 
@@ -328,4 +340,30 @@ test "claude: everything below the process is found" {
     let found = descendants(table, 10)
     assert found.len() == 3
     assert found.contains(11) && found.contains(14) && !found.contains(13)
+}
+
+test "skills: settings narrow, a project only further, and a flag or a toggle decides" {
+    assert glob_match("git*", "git-guardrails") && glob_match("*-review", "code-review") && glob_match("t?d", "tdd")
+    assert !glob_match("git", "git-x") && !glob_match("*x*y", "axb")
+    let settings = default_settings()
+    assert add_settings(mut settings, std.bytes.of_str("{\"skills\":{\"exclude\":[\"seo*\"],\"max\":2,\"prompt\":\"full\"}}"), false)
+    assert add_settings(mut settings, std.bytes.of_str("{\"skills\":{\"sources\":[\"claude\",\"/etc\"],\"max\":9,\"prompt\":\"names\"}}"), true)
+    assert settings.skills.max == 2
+    assert settings.skills.prompt == .Names
+    // A project cannot add a place to look.
+    assert settings.skills.sources.len() == 1 && settings.skills.sources[0] == "claude"
+    let skills: Vec<Skill> = []
+    for name in ["a", "seo-x", "b", "c"] {
+        skills.push(Skill { name: name.clone(), description: "d", path: "/s/x/SKILL.md" })
+    }
+    let status = skill_status(skills, settings.skills)
+    assert status[0].is_empty() && status[1] == "excluded" && status[2].is_empty() && status[3] == "over skills.max"
+    settings.skills.on = ["c"]
+    settings.skills.off = ["a"]
+    let now = offered_skills(skills, settings.skills)
+    assert now.len() == 2 && now[0].name == "b" && now[1].name == "c"
+    apply_skills_flag(mut settings.skills, "seo*")
+    assert skill_status(skills, settings.skills)[1].is_empty()
+    apply_skills_flag(mut settings.skills, "off")
+    assert settings.skills.prompt == .Off
 }

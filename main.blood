@@ -21,6 +21,7 @@ const USAGE: str = """
                       yolo: allow everything
       --allow-bash PREFIX  run commands starting with PREFIX without asking
       --allow-path DIR     allow writes under DIR, even outside the working directory
+      --skills WHAT   off, names, full, or names and globs to offer (comma-separated)
 
     env: BLOOD_LIGHT_BASE_URL (default http://127.0.0.1:4010/v1),
          BLOOD_LIGHT_MODEL, BLOOD_LIGHT_API_KEY,
@@ -40,6 +41,7 @@ pub struct Args {
     pub allow_paths: Vec<str> = []
     /// The line-by-line REPL instead of the full screen.
     pub plain: bool = false
+    pub skills: str = ""
 }
 
 pub struct UsageError {
@@ -66,7 +68,7 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             i += 1
             continue
         }
-        let known: [str; 7] = ["-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path"]
+        let known: [str; 8] = ["-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills"]
         let found = false
         for k in known {
             if flag == k { found = true }
@@ -82,6 +84,8 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             args.prompt = .Some(value)
         } else if flag == "--resume" {
             args.resume = .Some(value)
+        } else if flag == "--skills" {
+            args.skills = value
         } else if flag == "--model" {
             args.model = .Some(value)
         } else if flag == "--permissions" {
@@ -197,6 +201,9 @@ struct Workspace {
     home: str
     cwd: str
     system: str
+    /// `system` without the skills, to rebuild it when `/skills` changes them.
+    preamble: str
+    prefs: SkillPrefs
     catalog: Catalog
     /// The flags' and files' grants; a session adds what was answered "always" in it.
     base: Policy
@@ -243,17 +250,25 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
         if total > cap { std.sys.Stdio.eprintln("blood-light: context files are $total bytes; truncated to $cap") }
         system.push(context_section(files, cap))
     }
-    let skills = load_skills(home, dirs)
+    let settings = load_settings(home, root)
+    let prefs = settings.skills.clone()
+    apply_skills_flag(mut prefs, args.skills)
+    let skills = load_skills(home, dirs, prefs.sources)
     let templates = load_templates(home, root)
-    for grant in skill_grants(skills, home, root) {
-        base.allow_read.push(grant.clone())
+    let preamble = system.clone()
+    let offered = offered_skills(skills, prefs)
+    // With skills off nothing about them is readable beyond the usual rules.
+    if prefs.prompt != .Off {
+        for grant in skill_grants(offered, home, root) {
+            base.allow_read.push(grant.clone())
+        }
     }
-    system.push(skill_section(skills))
+    system.push(skill_section(offered, prefs.prompt))
     if skills.len() > 0 || templates.len() > 0 {
-        std.sys.Stdio.eprintln("blood-light: ${skills.len()} skills, ${templates.len()} prompt templates")
+        std.sys.Stdio.eprintln("blood-light: ${offered.len()} of ${skills.len()} skills (${prefs.prompt.label()}), ${templates.len()} prompt templates")
     }
     let policy = with_session_grants(base, session)
-    Setup { work: Workspace { dir, home: home.clone(), cwd, system, catalog: catalog.clone(), base, templates, skills }, session, policy }
+    Setup { work: Workspace { dir, home: home.clone(), cwd, system, preamble, prefs, catalog: catalog.clone(), base, templates, skills }, session, policy }
 }
 
 /// Reads an image for the next prompt, or says why not.
@@ -587,7 +602,47 @@ priv fn run_command(
         }
     } else if name == "/expand" {
         Screen.toggle_expanded()
+    } else if name == "/skills" {
+        Screen.note(skills_command(mut work, mut policy, arg))
     }
+}
+
+/// `/skills` lists them; `on`, `off`, `names` and `full` change what this session offers.
+priv fn skills_command(mut work: Workspace, mut policy: Policy, arg: str) -> str needs { std.sys.Fs } {
+    let words = split_args(arg)
+    if words.len() == 2 && (words[0] == "on" || words[0] == "off") {
+        let pattern = words[1].clone()
+        if words[0] == "on" {
+            work.prefs.off.retain { p => p != pattern }
+            work.prefs.on.push(pattern.clone())
+            if work.prefs.prompt == .Off { work.prefs.prompt = .Names }
+        } else {
+            work.prefs.on.retain { p => p != pattern }
+            work.prefs.off.push(pattern.clone())
+        }
+    } else if words.len() == 1 {
+        let .Some(mode) = parse_skill_prompt(words[0]) else { return "/skills [off|names|full | on NAME | off NAME]" }
+        work.prefs.prompt = mode
+    } else if words.len() > 0 {
+        return "/skills [off|names|full | on NAME | off NAME]"
+    }
+    let offered = offered_skills(work.skills, work.prefs)
+    if words.len() > 0 {
+        let dirs = project_dirs(work.cwd)
+        for grant in skill_grants(offered, work.home, dirs[dirs.len() - 1]) {
+            if !work.base.allow_read.contains(grant.clone()) { work.base.allow_read.push(grant.clone()) }
+            if !policy.allow_read.contains(grant.clone()) { policy.allow_read.push(grant.clone()) }
+        }
+        work.system = "${work.preamble}${skill_section(offered, work.prefs.prompt)}"
+    }
+    let status = skill_status(work.skills, work.prefs)
+    let names: Vec<str> = []
+    let skipped: Vec<str> = []
+    for i in 0..work.skills.len() {
+        if status[i].is_empty() { names.push(work.skills[i].name.clone()) } else { skipped.push("${work.skills[i].name} (${status[i]})") }
+    }
+    let about = skill_section(offered, work.prefs.prompt).len() / 4
+    "skills: ${work.prefs.prompt.label()}, ${names.len()} of ${work.skills.len()} offered, about $about tokens a request\noffered: ${std.text.join(names, ", ")}\nskipped: ${std.text.join(skipped, ", ")}"
 }
 
 /// A message the user typed, as against a summary of earlier ones.

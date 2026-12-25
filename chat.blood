@@ -71,7 +71,7 @@ pub fn new_chat() -> Chat {
 }
 
 /// The slash commands, as `name` and what it does.
-pub const COMMANDS: [(str, str); 13] = [
+pub const COMMANDS: [(str, str); 14] = [
     ("/help", "keys and commands"),
     ("/model", "pick a model, or /model provider/id"),
     ("/permissions", "show or set the mode: /permissions ask|auto|yolo"),
@@ -83,6 +83,7 @@ pub const COMMANDS: [(str, str); 13] = [
     ("/clone", "copy this session"),
     ("/export", "write it out: /export [file.html or file.md]"),
     ("/image", "attach an image: /image PATH"),
+    ("/skills", "list skills, or /skills off|names|full|on NAME|off NAME"),
     ("/expand", "show or fold all tool output (Ctrl+O)"),
     ("/quit", "leave"),
 ]

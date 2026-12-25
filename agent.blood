@@ -29,10 +29,12 @@ pub fn system_prompt(cwd: str) -> str {
 /// Claude Code lists the skills under `~/.claude` itself.
 pub fn without_own_skills(context: str, home: str) -> str {
     if home.is_empty() { return context.clone() }
-    let own = "($home/.claude/skills/"
+    let folder = "- $home/.claude/skills:"
+    let file = "($home/.claude/skills/"
     let kept: Vec<str> = []
     for line in context.split("\n") {
-        if !(line.starts_with("- ") && line.contains(own)) { kept.push(line.clone()) }
+        if line.starts_with(folder) || (line.starts_with("- ") && line.contains(file)) { continue }
+        kept.push(line.clone())
     }
     std.text.join(kept, "\n")
 }
