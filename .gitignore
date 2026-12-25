@@ -8,3 +8,4 @@
 *.obj
 /blood_lite
 /blood-lite
+__pycache__/
