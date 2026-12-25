@@ -41,6 +41,12 @@ pub service Screen {
     /// Replaces the transcript with a session's.
     fn show(messages: [Message]);
     fn toggle_expanded();
+    /// Shows a list and returns the row chosen.
+    fn pick(title: str, items: [str]) -> Option<u64>;
+    /// Puts text in the input box.
+    fn set_input(text: str);
+    fn set_commands(extra: [(str, str)]);
+    fn attached(count: u64);
 }
 
 pub layer Screen.Terminal(move inbox: std.sync.Channel<UiEvent>): Screen needs { std.sys.Env, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
@@ -151,6 +157,48 @@ pub layer Screen.Terminal(move inbox: std.sync.Channel<UiEvent>): Screen needs {
     fn toggle_expanded() {
         ui.with { mut u =>
             u.chat.expanded = !u.chat.expanded
+            u.dirty = true
+        }
+    }
+
+    fn pick(title: str, items: [str]) -> Option<u64> {
+        let rows: Vec<str> = []
+        for i in 0..items.len {
+            rows.push(items[i].clone())
+        }
+        ui.with { mut u =>
+            receive_events(mut u)
+            // Lists of history read newest at the bottom; start there.
+            let at = if title == "model" || title == "resume" { 0u64 } else { rows.len() }
+            u.chat.open_picker(title, rows, at)
+            u.dirty = true
+            while u.chat.picked.is_none() && !u.chat.quit {
+                step(mut u, 0)
+            }
+            u.chat.picker.clear()
+            u.dirty = true
+            std.mem.replace(mut u.chat.picked, .None) ?? .None
+        }
+    }
+
+    fn set_input(text: str) {
+        ui.with { mut u =>
+            u.chat.input.set_text(text.clone())
+            u.dirty = true
+        }
+    }
+
+    fn set_commands(extra: [(str, str)]) {
+        let all: Vec<(str, str)> = []
+        for i in 0..extra.len {
+            all.push(extra[i].clone())
+        }
+        ui.with { mut u => u.chat.extra = all.clone() }
+    }
+
+    fn attached(count: u64) {
+        ui.with { mut u =>
+            u.chat.attached = count
             u.dirty = true
         }
     }

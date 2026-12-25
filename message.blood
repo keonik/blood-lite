@@ -14,6 +14,8 @@ pub struct Message {
     pub content: str = ""
     pub tool_calls: Vec<ToolCall> = []
     pub tool_call_id: str = ""
+    /// `data:` URLs sent with a user message.
+    pub images: Vec<str> = []
 }
 
 pub fn user_message(text: str) -> Message {
@@ -30,7 +32,16 @@ pub fn quote(text: str) -> str {
 }
 
 pub fn encode_message(m: Message) -> str {
-    let out: str = "{\"role\":${quote(m.role)},\"content\":${quote(m.content)}"
+    let out: str = "{\"role\":${quote(m.role)},\"content\":"
+    if m.images.len() == 0 {
+        out.push(quote(m.content))
+    } else {
+        out.push("[{\"type\":\"text\",\"text\":${quote(m.content)}}")
+        for url in m.images {
+            out.push(",{\"type\":\"image_url\",\"image_url\":{\"url\":${quote(url)}}}")
+        }
+        out.push("]")
+    }
     if m.tool_calls.len() > 0 {
         out.push(",\"tool_calls\":[")
         for i in 0..m.tool_calls.len() {
@@ -70,6 +81,16 @@ pub fn decode_message(line: str) -> Message fails { std.json.Bad } {
         content: text_field(root, "content"),
         tool_call_id: text_field(root, "tool_call_id"),
     }
+    if root.get_field("content")? is .Some(content) {
+        if content.kind()? is .Array {
+            let parts = content
+            while parts.next_elem()? is .Some(part) {
+                let kind = text_field(part, "type")
+                if kind == "text" { m.content.push(text_field(part, "text")) }
+                if kind == "image_url" { m.images.push(part.field("image_url")?.field("url")?.as_str()?) }
+            }
+        }
+    }
     let calls = root.get_field("tool_calls")?
     if calls is .Some(list) {
         let items = list
@@ -83,4 +104,14 @@ pub fn decode_message(line: str) -> Message fails { std.json.Bad } {
         }
     }
     m
+}
+
+/// The message for a model that takes only text.
+pub fn without_images(m: Message) -> Message {
+    let plain = m.clone()
+    if plain.images.len() > 0 {
+        plain.content.push("\n[${plain.images.len()} image(s) left out: this model takes only text]")
+        plain.images = []
+    }
+    plain
 }

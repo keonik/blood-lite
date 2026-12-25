@@ -3,7 +3,9 @@ namespace blood_light
 
 /// Answers with the scripted replies in order, checking nothing was asked beyond them.
 layer Model.Script(move replies: Vec<Reply>): Model {
-    fn name() -> str { "scripted" }
+    fn choice() -> Choice { Choice { model: "m", window: 131072 } }
+    fn choose(choice: Choice) {}
+    fn echo() -> bool { false }
 
     let next: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
 
@@ -138,7 +140,7 @@ test "messages round trip through the wire form" {
 }
 
 test "the request carries the tools and the history" {
-    let config = ModelConfig { base_url: "http://x/v1", model: "m" }
+    let config = Choice { base_url: "http://x/v1", model: "m", window: 131072 }
     let body = request_body(config, [user_message("hi")], true)
     let root = std.json.Cursor.new(std.bytes.of_str(body))
     assert root.field("model")?.as_str()? == "m"

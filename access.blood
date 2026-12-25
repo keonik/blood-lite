@@ -2,7 +2,7 @@
 /// are in permissions.blood.
 namespace blood_light
 
-priv fn lower(text: str) -> str {
+pub fn lower_case(text: str) -> str {
     let out = std.bytes.Bytes.new()
     for i in 0..text.len() {
         let c = text.byte(i)
@@ -13,7 +13,7 @@ priv fn lower(text: str) -> str {
 
 /// Whether `path` looks like it holds a key or token. By name only; contents are not read.
 pub fn is_secret(path: str) -> bool {
-    let parts = lower(path).split("/")
+    let parts = lower_case(path).split("/")
     let config = false
     for i in 0..parts.len() {
         let part = parts[i].clone()
@@ -26,6 +26,8 @@ pub fn is_secret(path: str) -> bool {
     let name = parts[parts.len() - 1].clone()
     // pi keeps the gateway key here.
     if name == "models.json" && parts.len() > 2 && parts[parts.len() - 3] == ".pi" { return true }
+    // And our own provider file may hold keys.
+    if name == "models.json" && parts.len() > 1 && parts[parts.len() - 2] == ".blood-light" { return true }
     name.starts_with(".env") || name.starts_with("id_") || name.ends_with(".pem") || name.ends_with(".key") || name == ".netrc"
 }
 

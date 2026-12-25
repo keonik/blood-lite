@@ -1,0 +1,319 @@
+/// The `claude-cli` provider: a turn is one run of `claude -p`, which holds its own session and
+/// runs its own tools under its own permission rules. We show what it says it did.
+namespace blood_light
+
+pub enum ClaudeEvent {
+    Session(str)
+    Delta(str)
+    Thought(str)
+    /// A whole block of reply text, after its deltas.
+    Text(str)
+    ToolUse(ToolCall)
+    ToolResult(str, str)
+    /// The end: the final answer, whether it is an error, and the tokens used.
+    Finished(str, bool, u64, u64)
+}
+
+priv fn content_text(at: std.json.Cursor) -> str fails { std.json.Bad } {
+    if at.kind()? is .Str { return at.as_str()? }
+    let out: str = ""
+    if at.kind()? is .Array {
+        let items = at
+        while items.next_elem()? is .Some(item) {
+            if !out.is_empty() { out.push("\n") }
+            out.push(text_field(item, "text"))
+        }
+    }
+    out
+}
+
+priv fn read_line_events(line: str, mut events: Vec<ClaudeEvent>) fails { std.json.Bad } {
+    let root = std.json.Cursor.new(std.bytes.of_str(line))
+    let kind = text_field(root, "type")
+    // What a subagent does inside its own conversation is not ours to show.
+    if !text_field(root, "parent_tool_use_id").is_empty() { return }
+    if kind == "system" {
+        let id = text_field(root, "session_id")
+        if text_field(root, "subtype") == "init" && !id.is_empty() { events.push(ClaudeEvent.Session(id)) }
+    } else if kind == "stream_event" {
+        let event = root.field("event")?
+        if text_field(event, "type") != "content_block_delta" { return }
+        let delta = event.field("delta")?
+        let what = text_field(delta, "type")
+        if what == "text_delta" { events.push(ClaudeEvent.Delta(text_field(delta, "text"))) }
+        if what == "thinking_delta" { events.push(ClaudeEvent.Thought(text_field(delta, "thinking"))) }
+    } else if kind == "assistant" || kind == "user" {
+        let content = root.field("message")?.field("content")?
+        if !(content.kind()? is .Array) { return }
+        let items = content
+        while items.next_elem()? is .Some(item) {
+            let block = text_field(item, "type")
+            if block == "text" && kind == "assistant" {
+                events.push(ClaudeEvent.Text(text_field(item, "text")))
+            } else if block == "tool_use" {
+                let input = item.field("input")?.raw()?
+                events.push(ClaudeEvent.ToolUse(ToolCall {
+                    id: text_field(item, "id"),
+                    name: text_field(item, "name"),
+                    arguments: std.text.from_utf8_lossy(input),
+                }))
+            } else if block == "tool_result" {
+                let output: str = ""
+                if item.get_field("content")? is .Some(found) { output = content_text(found)? }
+                events.push(ClaudeEvent.ToolResult(text_field(item, "tool_use_id"), output))
+            }
+        }
+    } else if kind == "result" {
+        let failed = root.bool_or("is_error", false)?
+        let text = text_field(root, "result")
+        if text.is_empty() && failed { text = text_field(root, "subtype") }
+        let sent: u64 = 0
+        let made: u64 = 0
+        if root.get_field("usage")? is .Some(usage) {
+            sent = usage.u64_or("input_tokens", 0)? + usage.u64_or("cache_read_input_tokens", 0)? + usage.u64_or("cache_creation_input_tokens", 0)?
+            made = usage.u64_or("output_tokens", 0)?
+        }
+        events.push(ClaudeEvent.Finished(text, failed, sent, made))
+    }
+}
+
+/// The events in one line of `--output-format stream-json`. Lines that are not JSON say nothing.
+pub fn claude_events(line: str) -> Vec<ClaudeEvent> {
+    let events: Vec<ClaudeEvent> = []
+    try { read_line_events(line, mut events)? } catch { std.json.Bad { .. } => {} }
+    events
+}
+
+/// Our permission mode as Claude Code's. In `-p` it denies whatever would need an answer.
+pub fn claude_mode(mode: Mode) -> str {
+    match mode {
+        .Ask => "default",
+        .Auto => "acceptEdits",
+        .Yolo => "bypassPermissions",
+    }
+}
+
+/// What `claude` is run with. Only the user's own settings are loaded: a repository's settings can
+/// run hooks, and nothing here has asked whether to trust it.
+pub fn claude_args(choice: Choice, mode: Mode, resume: str, context: str) -> Vec<str> {
+    let args: Vec<str> = ["-u", "BLOOD_LIGHT_API_KEY", choice.command.clone(), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--setting-sources", "user", "--permission-mode", claude_mode(mode)]
+    if !choice.model.is_empty() && choice.model != "default" {
+        args.push("--model")
+        args.push(choice.model.clone())
+    }
+    if !resume.is_empty() {
+        args.push("--resume")
+        args.push(resume.clone())
+    }
+    if !context.is_empty() {
+        args.push("--append-system-prompt")
+        args.push(context.clone())
+    }
+    args
+}
+
+/// Claude Code keeps its own history, so it is told only what it has not seen: whatever another
+/// model did since its last turn.
+pub fn claude_prompt(session: Session, prompt: str) -> str {
+    let seen = std.num.min(session.claude_seen, session.messages.len())
+    if seen >= session.messages.len() { return prompt.clone() }
+    let missed: Vec<Message> = []
+    for i in seen..session.messages.len() {
+        missed.push(session.messages[i].clone())
+    }
+    "For context, here is what happened in this conversation before this message:\n\n${render_transcript(missed, 32000)}\n\nThe message:\n\n$prompt"
+}
+
+struct Turn {
+    text: str = ""
+    calls: Vec<ToolCall> = []
+    answer: str = ""
+    failed: str = ""
+    finished: bool = false
+}
+
+priv fn flush(mut session: Session, mut turn: Turn) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if turn.text.is_empty() && turn.calls.len() == 0 { return }
+    session.add(Message { role: "assistant", content: turn.text.clone(), tool_calls: turn.calls.clone() })?
+    turn.text = ""
+    turn.calls = []
+}
+
+priv fn apply(
+    mut session: Session,
+    mut turn: Turn,
+    event: ClaudeEvent,
+    echo: bool,
+    window: u64,
+) needs { Observer, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    match event {
+        .Session(id) => session.claude_id = id.clone(),
+        .Delta(text) => {
+            if echo { std.sys.Stdio.write_out(std.bytes.of_str(text))? }
+        },
+        .Thought(text) => {},
+        .Text(text) => {
+            if !turn.text.is_empty() { turn.text.push("\n") }
+            turn.text.push(text)
+            if echo { std.sys.Stdio.eprintln("") }
+        },
+        .ToolUse(call) => {
+            Observer.tool_started(call.id, call.name, call.arguments)
+            turn.calls.push(call.clone())
+        },
+        .ToolResult(id, output) => {
+            flush(mut session, mut turn)?
+            Observer.tool_finished(id, output)
+            session.add(tool_message(id, output))?
+        },
+        .Finished(answer, failed, sent, made) => {
+            turn.finished = true
+            if failed { turn.failed = answer.clone() } else { turn.answer = answer.clone() }
+            session.prompt_tokens += sent
+            session.completion_tokens += made
+            Observer.context(sent, window)
+        },
+    }
+}
+
+/// Every process below `root`, from `ps -axo pid=,ppid=` output.
+pub fn descendants(table: str, root: u64) -> Vec<u64> {
+    let rows: Vec<(u64, u64)> = []
+    for line in table.split("\n") {
+        let words = split_args(line)
+        if words.len() != 2 { continue }
+        rows.push((std.num.parse_u64(words[0]) ?? 0, std.num.parse_u64(words[1]) ?? 0))
+    }
+    let found: Vec<u64> = [root]
+    let at: u64 = 0
+    while at < found.len() {
+        for row in rows {
+            if row.1 == found[at] && row.0 > 1 && !found.contains(row.0) { found.push(row.0) }
+        }
+        at += 1
+    }
+    found.retain { pid => pid != root }
+    found
+}
+
+/// Claude Code starts its commands in process groups of their own, which killing it would leave
+/// running. It is asked to stop first; whatever it started and did not end is killed.
+priv fn stop_tree(mut child: std.sys.IoChild) needs { std.sys.Process, std.sys.Clock } {
+    let cmd = std.sys.command("ps")
+    cmd.args = ["-axo", "pid=,ppid="]
+    let below: Vec<u64> = try {
+        let listed = std.sys.run_bytes(cmd, 1_000_000)?
+        descendants(std.text.from_utf8_lossy(listed.stdout.view_of()), child.pid().to_u64())
+    } catch {
+        std.sys.IoError { .. } => [],
+    }
+    signal(child.pid().to_u64(), 2)
+    let out = std.bytes.Bytes.new()
+    for _ in 0..100 {
+        let ended: Option<std.sys.Exit> = try { child.try_wait()? } catch { std.sys.IoError { .. } => .None }
+        if ended.is_some() { break }
+        // Keep the pipe drained so it can finish writing.
+        let _ = try child.read_stdout_within(mut out, 0)
+        out.clear()
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    for pid in below {
+        signal(pid, 9)
+    }
+}
+
+/// A process that is already gone needs no signal.
+priv fn signal(pid: u64, number: i32) needs { std.sys.Process } {
+    let _ = try std.sys.Process.kill(pid, number)
+}
+
+/// Reads what `claude` says until it exits. True when the user interrupted.
+priv fn follow_claude(
+    mut session: Session,
+    mut turn: Turn,
+    mut child: std.sys.IoChild,
+    mut errors: std.bytes.Bytes,
+    echo: bool,
+    window: u64,
+) -> bool needs { Observer, Interrupt, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let pending = std.bytes.Bytes.new()
+    let exited = false
+    let quiet: u64 = 0
+    while true {
+        let n: u64 = try { child.read_stdout_within(mut pending, 20_000_000)? } catch { std.sys.IoError { .. } => 0 }
+        let m: u64 = try { child.read_stderr_within(mut errors, 0)? } catch { std.sys.IoError { .. } => 0 }
+        if errors.len() > 4096 { errors.consume(errors.len() - 4096) }
+        while true {
+            let data = pending.view_of()
+            let end = std.bytes.find_byte(data, 0, data.len, '\n')
+            if end >= data.len { break }
+            let line = std.text.from_utf8_lossy(data[0..end])
+            pending.consume(end + 1)
+            for event in claude_events(line) {
+                apply(mut session, mut turn, event, echo, window)?
+            }
+        }
+        if Interrupt.pending() { return true }
+        if exited {
+            quiet = if n + m == 0 { quiet + 1 } else { 0 }
+            if quiet >= 3 { break }
+        } else {
+            let ended: Option<std.sys.Exit> = try { child.try_wait()? } catch { std.sys.IoError { .. } => .None }
+            exited = ended.is_some()
+            if !exited && n == 0 { std.sys.Clock.sleep(std.time.millis(5)) }
+        }
+    }
+    false
+}
+
+/// Hands `prompt` to Claude Code and follows it to the end.
+pub fn claude_turn(
+    mut session: Session,
+    mode: Mode,
+    prompt: str,
+    context: str,
+    choice: Choice,
+    echo: bool,
+) -> Outcome needs { Observer, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let asked = claude_prompt(session, prompt)
+    let args = claude_args(choice, mode, session.claude_id, context)
+    session.add(Message { role: "user", content: prompt.clone(), images: std.mem.replace(mut session.attach, []) })?
+    let cmd = std.sys.command("env")
+    cmd.args = args
+    let options = std.sys.SpawnOptions.piped()
+    options.own_group = true
+    let child = std.sys.spawn_io(cmd, options)?
+    // On stdin, so a prompt is never read as a flag.
+    let sent = try child.write_all(std.bytes.of_str(asked))
+    child.close_stdin()
+
+    let turn = Turn {}
+    let errors = std.bytes.Bytes.new()
+    // The process is ended on every way out, a failed write to the session included.
+    let followed = try follow_claude(mut session, mut turn, mut child, mut errors, echo, choice.window)
+    if followed is .Ok(true) { stop_tree(mut child) }
+    std.sys.IoChild.abort(move child)
+    let interrupted: bool = match followed {
+        .Ok(stopped) => stopped,
+        .Err(e) => fail e,
+    }
+    flush(mut session, mut turn)?
+    if interrupted {
+        session.add(Message { role: "assistant", content: "[interrupted by the user]" })?
+    }
+    session.repair()?
+    session.claude_seen = session.messages.len()
+    if !session.claude_id.is_empty() {
+        session.record("{\"event\":\"claude\",\"id\":${quote(session.claude_id)},\"seen\":${session.claude_seen}}")?
+    }
+    if interrupted { return .Interrupted }
+    if !turn.failed.is_empty() { return .Failed("claude: ${turn.failed}") }
+    if !turn.finished {
+        let why = std.text.from_utf8_lossy(errors.view_of())
+        let text: str = why.trim().clone()
+        if text.is_empty() && sent is .Err(e) { text = e.kind.message() }
+        if text.is_empty() { text = "it ended without a result" }
+        return .Failed("claude: $text")
+    }
+    .Done(turn.answer.clone())
+}

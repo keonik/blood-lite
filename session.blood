@@ -10,6 +10,32 @@ pub struct Session {
     pub meter: Meter = Meter {}
     pub prompt_tokens: u64 = 0
     pub completion_tokens: u64 = 0
+    /// Every message there has been; `messages` is the path from a root to the current leaf.
+    pub nodes: Vec<Node> = []
+    pub path_nodes: Vec<u64> = []
+    /// What the user answered "always" to.
+    pub grants: Vec<Grant> = []
+    /// The model last switched to, if any.
+    pub model: str = ""
+    /// Claude Code's own session, and how many of our messages it has seen.
+    pub claude_id: str = ""
+    pub claude_seen: u64 = 0
+    /// Images for the next prompt.
+    pub attach: Vec<str> = []
+}
+
+/// A message and the one it followed. Editing history adds nodes and never removes them.
+pub struct Node {
+    pub message: Message
+    pub parent: Option<u64> = .None
+}
+
+pub struct Grant {
+    /// `bash`, `write` or `read`.
+    pub kind: str
+    pub value: str
+    /// Where it was given; it holds only there.
+    pub cwd: str
 }
 
 pub struct SessionError {
@@ -87,7 +113,17 @@ priv fn replay(mut s: Session, line: str) fails { std.json.Bad } {
     let event = text_field(root, "event")
     if event == "stub" {
         let index = root.field("index")?.as_u64()?
-        if index < s.messages.len() { s.messages[index].content = root.field("content")?.as_str()? }
+        if index < s.messages.len() { set_content(mut s, index, root.field("content")?.as_str()?) }
+    } else if event == "leaf" {
+        let node: u64 = root.field("node")?.as_u64()?
+        select(mut s, if node == 0 { .None } else { .Some(node - 1) })
+    } else if event == "grant" {
+        s.grants.push(Grant { kind: text_field(root, "kind"), value: text_field(root, "value"), cwd: text_field(root, "cwd") })
+    } else if event == "model" {
+        s.model = text_field(root, "name")
+    } else if event == "claude" {
+        s.claude_id = text_field(root, "id")
+        s.claude_seen = root.u64_or("seen", 0)?
     } else if event == "compact" {
         let cut = root.field("replaced")?.as_u64()?
         let raw = root.field("message")?.raw()?
@@ -95,16 +131,75 @@ priv fn replay(mut s: Session, line: str) fails { std.json.Bad } {
         apply_compaction(mut s, cut, move summary)
     } else if event.is_empty() {
         // Other events (permission decisions) are a record, not history.
-        s.messages.push(decode_message(line)?)
+        push_node(mut s, decode_message(line)?)
     }
 }
 
+priv fn push_node(mut s: Session, move m: Message) {
+    let parent: Option<u64> = if s.path_nodes.len() == 0 { .None } else { .Some(s.path_nodes[s.path_nodes.len() - 1]) }
+    s.messages.push(m.clone())
+    s.path_nodes.push(s.nodes.len())
+    s.nodes.push(Node { message: move m, parent })
+}
+
+priv fn set_content(mut s: Session, index: u64, content: str) {
+    s.messages[index].content = content.clone()
+    s.nodes[s.path_nodes[index]].message.content = content.clone()
+}
+
+/// Makes `node` the leaf, or starts over from nothing. Claude Code's session followed the old path.
+priv fn select(mut s: Session, node: Option<u64>) {
+    let chain: Vec<u64> = []
+    let at = node
+    while at is .Some(i) {
+        if i >= s.nodes.len() { break }
+        chain.push(i)
+        at = s.nodes[i].parent
+    }
+    s.messages = []
+    s.path_nodes = []
+    let n = chain.len()
+    while n > 0 {
+        n -= 1
+        s.path_nodes.push(chain[n])
+        s.messages.push(s.nodes[chain[n]].message.clone())
+    }
+    s.claude_id = ""
+    s.claude_seen = 0
+}
+
+/// The summary starts a new root, with copies of the kept messages under it, so the whole history
+/// is still there to go back to.
 priv fn apply_compaction(mut s: Session, cut: u64, move summary: Message) {
-    let kept: Vec<Message> = [move summary]
+    let kept: Vec<Message> = []
     for i in cut..s.messages.len() {
         kept.push(s.messages[i].clone())
     }
-    s.messages = kept
+    s.messages = []
+    s.path_nodes = []
+    push_node(mut s, move summary)
+    for m in kept {
+        push_node(mut s, m.clone())
+    }
+    // Claude Code keeps its own history, which this does not touch.
+    s.claude_seen = s.messages.len()
+}
+
+/// Goes back so that the next message follows `node`, or starts the conversation afresh.
+pub fn Session.branch(mut s: Session, node: Option<u64>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let number: u64 = if node is .Some(i) { i + 1 } else { 0 }
+    select(mut s, node)
+    append_line(s.path, "{\"event\":\"leaf\",\"node\":$number}\n")?
+}
+
+pub fn Session.allow(mut s: Session, kind: str, value: str, cwd: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    s.grants.push(Grant { kind: kind.clone(), value: value.clone(), cwd: cwd.clone() })
+    s.record("{\"event\":\"grant\",\"kind\":${quote(kind)},\"value\":${quote(value)},\"cwd\":${quote(cwd)}}")?
+}
+
+pub fn Session.use_model(mut s: Session, name: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    s.model = name.clone()
+    s.record("{\"event\":\"model\",\"name\":${quote(name)}}")?
 }
 
 priv fn append_line(path: str, line: str) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -121,7 +216,7 @@ pub fn Session.record(s: Session, event: str) needs { std.sys.Fs } fails { std.s
 
 /// Cuts one message's content. The file keeps the original line and records the cut.
 pub fn Session.stub(mut s: Session, index: u64, content: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    s.messages[index].content = content.clone()
+    set_content(mut s, index, content)
     append_line(s.path, "{\"event\":\"stub\",\"index\":$index,\"content\":${quote(content)}}\n")?
 }
 
@@ -135,7 +230,7 @@ pub fn Session.compact(mut s: Session, cut: u64, move summary: Message) needs { 
 pub fn Session.add(mut s: Session, move m: Message) needs { std.sys.Fs } fails { std.sys.IoError } {
     let line = encode_message(m)
     line.push("\n")
-    s.messages.push(move m)
+    push_node(mut s, move m)
     append_line(s.path, line)?
 }
 

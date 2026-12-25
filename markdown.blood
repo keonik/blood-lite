@@ -1,0 +1,108 @@
+/// Enough Markdown for a transcript: headings, lists, fenced code, quotes, bold and inline code.
+/// Anything else stays as it was written.
+namespace blood_light
+
+@derive(Copy, Eq)
+pub enum BlockKind {
+    Text
+    Heading
+    Item
+    Code
+    Quote
+}
+
+/// A styled stretch of a block's text, in bytes.
+@derive(Copy)
+pub struct Mark {
+    pub start: u64
+    pub end: u64
+    pub code: bool = false
+}
+
+pub struct Block {
+    pub kind: BlockKind
+    pub text: str
+    /// The heading level.
+    pub level: u64 = 0
+    /// Bold and code stretches.
+    pub marks: Vec<Mark> = []
+}
+
+priv fn find_from(text: str, needle: str, at: u64) -> Option<u64> {
+    try {
+        .Some(text.find_from(needle, at)?)
+    } catch {
+        NotFound { .. } => .None,
+    }
+}
+
+/// `text` without its `**` and backticks, and where they were.
+pub fn inline_marks(text: str) -> (str, Vec<Mark>) {
+    let out: str = ""
+    let marks: Vec<Mark> = []
+    let i: u64 = 0
+    let plain: u64 = 0
+    while i < text.len() {
+        let c = text.byte(i)
+        let code = c == '`'
+        let bold = c == '*' && i + 1 < text.len() && text.byte(i + 1) == '*'
+        if !code && !bold {
+            i += 1
+            continue
+        }
+        let fence: str = if code { "`" } else { "**" }
+        let open = i + fence.len()
+        let close = find_from(text, fence, open) ?? text.len()
+        if close >= text.len() || close == open {
+            i = open
+            continue
+        }
+        out.push(text[plain..i])
+        let start = out.len()
+        out.push(text[open..close])
+        marks.push(Mark { start, end: out.len(), code })
+        i = close + fence.len()
+        plain = i
+    }
+    out.push(text[plain..text.len()])
+    (out, marks)
+}
+
+priv fn styled(kind: BlockKind, text: str, level: u64) -> Block {
+    let (plain, marks) = inline_marks(text)
+    Block { kind, text: plain, level, marks }
+}
+
+pub fn parse_markdown(text: str) -> Vec<Block> {
+    let blocks: Vec<Block> = []
+    let fenced = false
+    for line in text.replace("\r", "").split("\n") {
+        let bare: str = line.trim().clone()
+        if bare.starts_with("```") {
+            fenced = !fenced
+            continue
+        }
+        if fenced {
+            blocks.push(Block { kind: .Code, text: line.clone() })
+            continue
+        }
+        let level: u64 = 0
+        while level < bare.len() && bare.byte(level) == '#' { level += 1 }
+        if level > 0 && level <= 6 && level < bare.len() && bare.byte(level) == ' ' {
+            let title: str = bare[level + 1..bare.len()].clone()
+            blocks.push(styled(.Heading, title, level))
+            continue
+        }
+        let indent: str = line[0..line.len() - line.trim_start().len()].clone()
+        if bare.starts_with("- ") || bare.starts_with("* ") || bare.starts_with("+ ") {
+            let rest: str = bare[2..bare.len()].clone()
+            blocks.push(styled(.Item, "$indent• $rest", 0))
+        } else if bare.starts_with("> ") {
+            let rest: str = bare[2..bare.len()].clone()
+            blocks.push(styled(.Quote, "│ $rest", 0))
+        } else {
+            blocks.push(styled(.Text, line, 0))
+        }
+    }
+    blocks
+}

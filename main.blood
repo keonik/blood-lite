@@ -8,7 +8,8 @@ const USAGE: str = """
 
       -p PROMPT       run one task, print the final answer, exit 0 (done) or 1
       --resume ID     continue a saved session
-      --model NAME    model id (else BLOOD_LIGHT_MODEL, else local/chat)
+      --model NAME    a model id or provider/id (else BLOOD_LIGHT_MODEL, else the
+                      default in ~/.blood-light/models.json, else local/chat)
       --max-turns N   model requests allowed per prompt (default 30)
       --plain         line-by-line REPL instead of the full-screen interface
       --no-context-files
@@ -107,7 +108,7 @@ priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
     fallback.clone()
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
     let args: Args = try { parse_args(std.os.args())? } catch {
         UsageError { reason } => {
             std.sys.Stdio.eprintln("blood-light: $reason\n\n$USAGE")
@@ -119,16 +120,12 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
         return 0
     }
     let home = env_or("HOME", ".")
-    let base = env_or("BLOOD_LIGHT_BASE_URL", "http://127.0.0.1:4010/v1")
-    let model = env_or("BLOOD_LIGHT_MODEL", "local/chat")
-    if args.model is .Some(m) { model = m.clone() }
-    let config = ModelConfig {
-        base_url: trim_slash(base),
-        model,
-        api_key: env_or("BLOOD_LIGHT_API_KEY", ""),
-        echo: args.prompt.is_none(),
+    let catalog: Catalog = try { read_catalog(home)? } catch {
+        ConfigError { reason } => {
+            std.sys.Stdio.eprintln("blood-light: $reason")
+            return 2
+        },
     }
-    let client = client_config()
     if args.permissions.is_empty() {
         args.permissions = env_or("BLOOD_LIGHT_PERMISSIONS", if args.prompt.is_none() { "ask" } else { "auto" })
         if parse_mode(args.permissions).is_none() {
@@ -136,18 +133,24 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
             return 2
         }
     }
-    let asked = std.num.parse_u64(env_or("BLOOD_LIGHT_CONTEXT_WINDOW", "0")) ?? 0
+    let name = env_or("BLOOD_LIGHT_MODEL", catalog.default_model)
+    if args.model is .Some(m) { name = m.clone() }
+    if name.is_empty() { name = if catalog.providers[0].models.len() > 0 { catalog.providers[0].models[0].id.clone() } else { "local/chat" } }
+    let client = client_config()
     provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(client), std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
-        let window = if asked > 0 { asked } else { fetch_window(config) }
-        if window == 0 { window = DEFAULT_WINDOW }
-        // Leave a small window room for the history as well as the reply.
-        config.max_tokens = std.num.min(config.max_tokens, window / 4)
+        for i in 0..catalog.providers.len() {
+            if catalog.providers[i].kind != .OpenAi { continue }
+            let listed = fetch_models(catalog.providers[i].base_url, catalog.providers[i].api_key)
+            catalog.providers[i].merge(listed)
+        }
+        let choice = catalog.resolve(name)
         let screen = args.prompt.is_none() && !args.plain && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
         if screen {
-            run_screen(args, home, window, move config)
+            run_screen(args, home, move catalog, move choice)
         } else {
-            provide { Model.Http(move config) } {
-                run(args, home, window)
+            let echo = args.prompt.is_none()
+            provide { Model.Http(move choice, echo) } {
+                run(args, home, catalog)
             }
         }
     }
@@ -157,25 +160,77 @@ priv fn trim_slash(url: str) -> str {
     if url.ends_with("/") { url[0..url.len() - 1].clone() } else { url.clone() }
 }
 
-struct Setup {
-    dir: str
-    session: Session
-    policy: Policy
-    system: str
+/// The providers from `~/.blood-light/models.json`, or the local gateway alone, plus Claude Code
+/// when the `claude` program is installed.
+priv fn read_catalog(home: str) -> Catalog needs { std.sys.Env, std.sys.Fs } fails { ConfigError } {
+    let file = std.path.join(home, ".blood-light/models.json")
+    let catalog = Catalog {}
+    let raw: Option<Vec<u8>> = try {
+        if std.sys.Fs.exists(file)? { .Some(std.sys.Fs.read(file)?) } else { .None }
+    } catch {
+        std.sys.IoError { kind, .. } => fail ConfigError { reason: "cannot read $file: ${kind.message()}" },
+    }
+    if raw is .Some(bytes) { catalog = parse_catalog(bytes.view_of())? }
+    let base = env_or("BLOOD_LIGHT_BASE_URL", "")
+    let key = env_or("BLOOD_LIGHT_API_KEY", "")
+    if catalog.providers.len() == 0 {
+        catalog.providers.push(gateway_provider(trim_slash(env_or("BLOOD_LIGHT_BASE_URL", "http://127.0.0.1:4010/v1")), key))
+    } else {
+        // The environment's address and key are for the first provider only, never the others.
+        if !base.is_empty() { catalog.providers[0].base_url = trim_slash(base) }
+        if catalog.providers[0].api_key.is_empty() { catalog.providers[0].api_key = key }
+    }
+    let claude = false
+    for provider in catalog.providers {
+        if provider.kind == .ClaudeCli { claude = true }
+    }
+    if !claude && std.sys.which("claude", std.sys.WhichMode.BinaryOnly).is_some() {
+        catalog.providers.push(claude_provider())
+    }
+    catalog.window_override = std.num.parse_u64(env_or("BLOOD_LIGHT_CONTEXT_WINDOW", "0")) ?? 0
+    catalog
 }
 
-priv fn set_up(args: Args, home: str, window: u64) -> Setup needs { Approver, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
+/// What stays the same however many sessions come and go.
+struct Workspace {
+    dir: str
+    home: str
+    cwd: str
+    system: str
+    catalog: Catalog
+    /// The flags' and files' grants; a session adds what was answered "always" in it.
+    base: Policy
+    templates: Vec<Template>
+    skills: Vec<Skill>
+}
+
+struct Setup {
+    work: Workspace
+    session: Session
+    policy: Policy
+}
+
+priv fn stamp() -> str needs { std.sys.Clock } {
+    session_id(std.time.format_rfc3339(std.sys.Clock.wall()))
+}
+
+priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approver, Model, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
     let cwd = std.sys.Fs.resolve(".")?
     let dir = std.path.join(home, ".blood-light/sessions")
     let session = if args.resume is .Some(id) {
         Session.load(dir, id)?
     } else {
-        Session.create(dir, session_id(std.time.format_rfc3339(std.sys.Clock.wall())))?
+        Session.create(dir, stamp())?
     }
     session.repair()?
+    // A resumed session goes on with the model it was using, unless one was named now.
+    if args.model.is_none() && !session.model.is_empty() { Model.choose(catalog.resolve(session.model)) }
     let system = system_prompt(cwd)
     std.sys.Stdio.eprintln("blood-light: session ${session.id}")
-    let policy = build_policy(args, cwd, home)?
+    let base = build_policy(args, cwd, home)?
+    let dirs = project_dirs(cwd)
+    let root = dirs[dirs.len() - 1].clone()
+    let window = Model.choice().window
     if args.context_files {
         let files = find_context_files(cwd, home)
         // At most about a quarter of a small window.
@@ -188,17 +243,62 @@ priv fn set_up(args: Args, home: str, window: u64) -> Setup needs { Approver, st
         if total > cap { std.sys.Stdio.eprintln("blood-light: context files are $total bytes; truncated to $cap") }
         system.push(context_section(files, cap))
     }
-    Setup { dir, session, policy, system }
+    let skills = load_skills(home, dirs)
+    let templates = load_templates(home, root)
+    for grant in skill_grants(skills, home, root) {
+        base.allow_read.push(grant.clone())
+    }
+    system.push(skill_section(skills))
+    if skills.len() > 0 || templates.len() > 0 {
+        std.sys.Stdio.eprintln("blood-light: ${skills.len()} skills, ${templates.len()} prompt templates")
+    }
+    let policy = with_session_grants(base, session)
+    Setup { work: Workspace { dir, home: home.clone(), cwd, system, catalog: catalog.clone(), base, templates, skills }, session, policy }
 }
 
-priv fn run(args: Args, home: str, window: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
+/// Reads an image for the next prompt, or says why not.
+priv fn attach(mut session: Session, path: str) needs { Model, std.sys.Fs, std.sys.Stdio } {
+    let choice = Model.choice()
+    if !choice.images {
+        std.sys.Stdio.eprintln("blood-light: not attached: ${choice.provider}/${choice.model} takes only text. Switch models with /model, or add \"input\": [\"text\", \"image\"] to it in models.json if it does see images.")
+        return
+    }
+    try {
+        // Claude Code reads files itself; it only needs the name.
+        if choice.kind == .ClaudeCli {
+            std.sys.Stdio.eprintln("blood-light: Claude Code reads $path itself")
+            return
+        }
+        session.attach.push(load_image(path)?)
+        std.sys.Stdio.eprintln("blood-light: attached $path")
+    } catch {
+        ImageError { reason } => std.sys.Stdio.eprintln("blood-light: not attached: $reason"),
+    }
+}
+
+/// A prompt as the model will get it: `/name` expanded, and images named in full attached.
+priv fn prepare(work: Workspace, mut session: Session, typed: str) -> str needs { Model, std.sys.Fs, std.sys.Stdio } {
+    let prompt = typed.clone()
+    if expand_command(typed, work.templates, work.skills) is .Some(expanded) {
+        prompt = expanded.clone()
+        std.sys.Stdio.eprintln("blood-light: ${split_args(typed)[0]} stands for:\n${preview(expanded)}")
+    }
+    for path in image_paths(typed, work.home) {
+        let there: bool = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+        if there { attach(mut session, path) }
+    }
+    prompt
+}
+
+priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
     try {
         // Setup may ask whether to trust the project's permission file.
-        let Setup { dir, session, policy, system } = provide { Approver.Tty } { set_up(args, home, window)? }
+        let Setup { work, session, policy } = provide { Approver.Tty } { set_up(args, home, catalog)? }
         if args.prompt is .Some(task) {
-            one_shot(mut session, mut policy, task, system, args.max_turns, window)?
+            let prompt = prepare(work, mut session, task)
+            one_shot(mut session, mut policy, prompt, work.system, args.max_turns)?
         } else {
-            repl(mut session, mut policy, system, args.max_turns, window)?
+            repl(work, mut session, mut policy, args.max_turns)?
         }
     } catch {
         std.sys.IoError { path, kind } => {
@@ -213,7 +313,7 @@ priv fn run(args: Args, home: str, window: u64) -> u8 needs { Model, std.sys.Fs,
 }
 
 /// The full-screen interface. The screen stays on this thread; a worker task talks to the model.
-priv fn run_screen(args: Args, home: str, window: u64, move config: ModelConfig) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, http.Client, std.sys.Env, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
+priv fn run_screen(args: Args, home: str, move catalog: Catalog, move choice: Choice) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, http.Client, std.sys.Env, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
     let events = std.sync.Channel.new<UiEvent>(0)
     let output = events.sink()
     let requests = std.sync.Channel.new<Request>(0)
@@ -226,13 +326,11 @@ priv fn run_screen(args: Args, home: str, window: u64, move config: ModelConfig)
     let status = provide { Screen.Terminal(move events) } {
         let waker = Screen.waker()
         provide { std.sys.Stdio.ToScreen(move output, waker) } {
-            let served = config.clone()
-            let model = config.model.clone()
             scope {
-                let worker = fork { serve_model(served, requests, cancels, reply_sink, waker) }
+                let worker = fork { serve_model(requests, cancels, reply_sink, waker) }
                 // Leaving this block drops the senders, which ends the worker.
-                let ended = provide { Model.Screen(move config, move request_sink, move cancel_sink, move replies), Interrupt.Screen, Approver.Screen, Observer.Screen } {
-                    session_on_screen(args, home, model, window, mut id)
+                let ended = provide { Model.Screen(move choice, true, move request_sink, move cancel_sink, move replies), Interrupt.Screen, Approver.Screen, Observer.Screen } {
+                    session_on_screen(args, home, catalog, mut id)
                 }
                 std.tasks.Task.join_ok(move worker)
                 ended
@@ -246,14 +344,23 @@ priv fn run_screen(args: Args, home: str, window: u64, move config: ModelConfig)
     status
 }
 
-priv fn session_on_screen(args: Args, home: str, model: str, window: u64, mut id: str) -> u8 needs { Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+priv fn session_on_screen(args: Args, home: str, catalog: Catalog, mut id: str) -> u8 needs { Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
     try {
         // Setup may ask a question, which the status line should already describe.
-        Screen.describe(model, args.permissions, "", window)
-        let Setup { dir, session, policy, system } = set_up(args, home, window)?
+        let first = Model.choice()
+        Screen.describe(first.model, args.permissions, "", first.window)
+        let Setup { work, session, policy } = set_up(args, home, catalog)?
         id = session.id.clone()
+        let extra: Vec<(str, str)> = []
+        for template in work.templates {
+            extra.push(("/${template.name}", template.description.clone()))
+        }
+        for skill in work.skills {
+            extra.push(("/skill:${skill.name}", skill.description.clone()))
+        }
+        Screen.set_commands(extra)
         if session.messages.len() > 0 { Screen.show(session.messages) }
-        converse(dir, mut session, mut policy, system, args.max_turns, window)?
+        converse(mut work, mut session, mut policy, args.max_turns)?
         id = session.id.clone()
         0u8
     } catch {
@@ -270,44 +377,94 @@ priv fn session_on_screen(args: Args, home: str, model: str, window: u64, mut id
     }
 }
 
-priv fn describe(session: Session, policy: Policy, system: str, model: str, window: u64) needs { Screen } {
-    Screen.describe(model, policy.mode.label(), session.id, window)
-    Screen.context(session.meter.estimate(request_bytes(system, session.messages)))
+priv fn describe(work: Workspace, session: Session, policy: Policy) needs { Screen, Model } {
+    let choice = Model.choice()
+    Screen.describe(choice.model, policy.mode.label(), session.id, choice.window)
+    if choice.kind == .OpenAi { Screen.context(session.meter.estimate(request_bytes(work.system, session.messages))) }
+    Screen.attached(session.attach.len())
 }
 
-priv fn converse(dir: str, mut session: Session, mut policy: Policy, system: str, max_turns: u64, window: u64) needs { Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn converse(mut work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     while true {
-        describe(session, policy, system, Screen.model(), window)
-        let .Some(prompt) = Screen.prompt() else { break }
-        if parse_command(prompt) is .Some(command) {
-            run_command(command.name, command.arg, dir, mut session, mut policy, system, window)?
-        } else {
-            report(run_turn(mut session, mut policy, prompt, system, max_turns, window)?, max_turns)
+        describe(work, session, policy)
+        let .Some(typed) = Screen.prompt() else { break }
+        let command = parse_command(typed)
+        if command is .Some(c) {
+            if is_command(c.name) {
+                run_command(c.name, c.arg, mut work, mut session, mut policy)?
+                continue
+            }
         }
+        let prompt = prepare(work, mut session, typed)
+        if command is .Some(c) {
+            if prompt == typed {
+                Screen.note("there is no command ${c.name}; /help lists them")
+                continue
+            }
+        }
+        report(run_turn(mut session, mut policy, prompt, work.system, max_turns, Model.choice().window)?, max_turns)
     }
+}
+
+priv fn switch_model(work: Workspace, mut session: Session, name: str) needs { Screen, Model, std.sys.Fs } fails { std.sys.IoError } {
+    let choice = work.catalog.resolve(name)
+    Model.choose(choice)
+    session.use_model("${choice.provider}/${choice.model}")?
+    let about: str = "model: ${choice.provider}/${choice.model}, ${choice.window / 1000}k context, ${if choice.images { "sees images" } else { "text only" }}"
+    if choice.kind == .ClaudeCli {
+        about.push("\nEach turn now goes to Claude Code. It runs its own tools under its own rules; Blood Light's permission gate does not apply, and what it does is shown read-only.")
+    }
+    Screen.note(about)
+}
+
+/// Makes `session` the one on screen, with the grants and the model it had.
+priv fn open_session(work: Workspace, session: Session, mut policy: Policy) needs { Screen, Model } {
+    let mode = policy.mode
+    policy = with_session_grants(work.base, session)
+    policy.mode = mode
+    if !session.model.is_empty() { Model.choose(work.catalog.resolve(session.model)) }
+    Screen.show(session.messages)
+}
+
+/// A new session holding the first `count` messages of this one.
+priv fn copy_session(work: Workspace, session: Session, count: u64) -> Session needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let copy = Session.create(work.dir, stamp())?
+    for i in 0..count {
+        copy.add(session.messages[i].clone())?
+    }
+    for grant in session.grants {
+        copy.allow(grant.kind, grant.value, grant.cwd)?
+    }
+    if !session.model.is_empty() { copy.use_model(session.model)? }
+    copy
 }
 
 priv fn run_command(
     name: str,
     arg: str,
-    dir: str,
+    mut work: Workspace,
     mut session: Session,
     mut policy: Policy,
-    system: str,
-    window: u64,
 ) needs { Screen, Model, Interrupt, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     if name == "/help" {
         let help: str = KEY_HELP.clone()
         for command in COMMANDS {
             help.push("\n  ${command.0}  ${command.1}")
         }
+        help.push("\n  /skill:NAME and your prompt templates appear as you type /")
         Screen.note(help)
     } else if name == "/model" {
         if arg.is_empty() {
-            Screen.note("model: ${Screen.model()} (/model NAME to change it)")
+            let now = Model.choice()
+            let rows = work.catalog.listing()
+            let items: Vec<str> = []
+            for row in rows {
+                let mark = if row.0 == "${now.provider}/${now.model}" { "*" } else { " " }
+                items.push("$mark ${row.0}  (${row.1})")
+            }
+            if Screen.pick("model", items) is .Some(i) { switch_model(work, mut session, rows[i].0)? }
         } else {
-            Screen.describe(arg, policy.mode.label(), session.id, window)
-            Screen.note("model: $arg. The context window stays at $window tokens.")
+            switch_model(work, mut session, arg)?
         }
     } else if name == "/permissions" {
         if !arg.is_empty() {
@@ -330,58 +487,167 @@ priv fn run_command(
         Screen.note(text)
     } else if name == "/compact" {
         Screen.begin()
-        if !compact_now(mut session, system, window)? { Screen.note("compaction interrupted") }
+        if !compact_now(mut session, work.system, Model.choice().window)? { Screen.note("compaction interrupted") }
     } else if name == "/clear" {
         try {
-            session = Session.create(dir, session_id(std.time.format_rfc3339(std.sys.Clock.wall())))?
-            Screen.show([])
+            let fresh = Session.create(work.dir, stamp())?
+            fresh.model = session.model.clone()
+            session = fresh
+            open_session(work, session, mut policy)
             Screen.note("new session ${session.id}")
         } catch {
             std.sys.IoError { path, kind } => Screen.note("cannot start a session: $path: ${kind.message()}"),
         }
     } else if name == "/resume" {
-        if arg.is_empty() {
-            Screen.note(session_list(dir))
-        } else {
-            try {
-                let other = Session.load(dir, arg)?
-                other.repair()?
-                session = other
-                Screen.show(session.messages)
-                Screen.note("resumed ${session.id}")
-            } catch {
-                SessionError { reason } => Screen.note(reason),
-                std.sys.IoError { path, kind } => Screen.note("$path: ${kind.message()}"),
+        let id = arg.clone()
+        if id.is_empty() {
+            let found = sessions(work.dir, 30)
+            let items: Vec<str> = []
+            for row in found {
+                items.push("${row.0}  ${row.1}")
             }
+            if items.len() == 0 {
+                Screen.note("no saved sessions")
+                return
+            }
+            let .Some(i) = Screen.pick("resume", items) else { return }
+            id = found[i].0.clone()
+        }
+        try {
+            let other = Session.load(work.dir, id)?
+            other.repair()?
+            session = other
+            open_session(work, session, mut policy)
+            Screen.note("resumed ${session.id}")
+        } catch {
+            SessionError { reason } => Screen.note(reason),
+            std.sys.IoError { path, kind } => Screen.note("$path: ${kind.message()}"),
+        }
+    } else if name == "/tree" {
+        let rows = tree_rows(session)
+        if rows.len() == 0 {
+            Screen.note("nothing has been asked yet")
+            return
+        }
+        let items: Vec<str> = []
+        for row in rows {
+            items.push(row.1.clone())
+        }
+        let .Some(i) = Screen.pick("tree: go back to before a prompt", items) else { return }
+        let node = rows[i].0
+        let text = session.nodes[node].message.content.clone()
+        let parent = session.nodes[node].parent
+        session.branch(parent)?
+        Screen.show(session.messages)
+        Screen.set_input(text)
+        Screen.note("back to before that prompt; edit it and send, and the old branch stays in /tree")
+    } else if name == "/fork" {
+        let at: Vec<u64> = []
+        let items: Vec<str> = []
+        for i in 0..session.messages.len() {
+            if !is_prompt(session.messages[i]) { continue }
+            at.push(i)
+            items.push(one_line(session.messages[i].content))
+        }
+        if items.len() == 0 {
+            Screen.note("nothing has been asked yet")
+            return
+        }
+        let .Some(i) = Screen.pick("fork: new session from before a prompt", items) else { return }
+        let text = session.messages[at[i]].content.clone()
+        let old = session.id.clone()
+        session = copy_session(work, session, at[i])?
+        open_session(work, session, mut policy)
+        Screen.set_input(text)
+        Screen.note("forked into ${session.id}; $old is unchanged")
+    } else if name == "/clone" {
+        let old = session.id.clone()
+        session = copy_session(work, session, session.messages.len())?
+        open_session(work, session, mut policy)
+        Screen.note("cloned into ${session.id}; $old is unchanged")
+    } else if name == "/export" {
+        let path: str = if arg.is_empty() { "blood-light-${session.id}.html" } else { expand_home(arg, work.home) }
+        let text = if path.ends_with(".md") { to_markdown(session.id, session.messages) } else { to_html(session.id, session.messages) }
+        try {
+            if std.sys.Fs.exists(path)? && !arg.is_empty() {
+                Screen.note("$path exists; choose another name")
+            } else {
+                std.sys.write_text(path, text)?
+                Screen.note("exported to $path. It holds prompts, file contents and command output; look before sharing it.")
+            }
+        } catch {
+            std.sys.IoError { path, kind } => Screen.note("cannot export: $path: ${kind.message()}"),
+        }
+    } else if name == "/image" {
+        let words = split_args(arg)
+        if words.len() == 0 {
+            Screen.note("/image PATH attaches it to your next prompt")
+        } else {
+            attach(mut session, expand_home(words[0], work.home))
         }
     } else if name == "/expand" {
         Screen.toggle_expanded()
-    } else {
-        Screen.note("there is no command $name; /help lists them")
     }
 }
 
-/// The ten newest sessions with the first thing asked in each.
-pub fn session_list(dir: str) -> str needs { std.sys.Fs } {
+/// A message the user typed, as against a summary of earlier ones.
+priv fn is_prompt(m: Message) -> bool {
+    m.role == "user" && !m.content.starts_with(SUMMARY_PREFIX)
+}
+
+priv fn one_line(text: str) -> str {
+    let flat = text.replace("\n", " ")
+    if flat.len() <= 70 { return flat }
+    flat[0..flat.floor_char_boundary(70)].clone()
+}
+
+/// Every prompt ever sent in this session as `(node, line)`, indented once for each fork above it.
+/// `*` marks the branch in use.
+pub fn tree_rows(session: Session) -> Vec<(u64, str)> {
+    let children: Vec<u64> = []
+    for _ in 0..session.nodes.len() {
+        children.push(0)
+    }
+    for node in session.nodes {
+        if node.parent is .Some(p) { children[p] += 1 }
+    }
+    let rows: Vec<(u64, str)> = []
+    for i in 0..session.nodes.len() {
+        if !is_prompt(session.nodes[i].message) { continue }
+        let depth: u64 = 0
+        let at = session.nodes[i].parent
+        while at is .Some(p) {
+            if children[p] > 1 { depth += 1 }
+            at = session.nodes[p].parent
+        }
+        let mark: str = if session.path_nodes.contains(i) { "*" } else { " " }
+        let indent: str = ""
+        for _ in 0..depth {
+            indent.push("  ")
+        }
+        rows.push((i, "$mark $indent${one_line(session.nodes[i].message.content)}"))
+    }
+    rows
+}
+
+/// The newest sessions with the first thing asked in each.
+pub fn sessions(dir: str, most: u64) -> Vec<(str, str)> needs { std.sys.Fs } {
     let ids: Vec<str> = []
     try {
         for entry in std.sys.Fs.list(dir)? {
             if entry.name.ends_with(".jsonl") { ids.push(entry.name[0..entry.name.len() - 6].clone()) }
         }
     } catch {
-        std.sys.IoError { .. } => return "no saved sessions",
+        std.sys.IoError { .. } => return [],
     }
     ids.sort()
-    if ids.len() == 0 { return "no saved sessions" }
-    let text: str = "sessions, newest first (/resume ID):"
+    let found: Vec<(str, str)> = []
     let at = ids.len()
-    let shown: u64 = 0
-    while at > 0 && shown < 10 {
+    while at > 0 && found.len() < most {
         at -= 1
-        shown += 1
-        text.push("\n  ${ids[at]}  ${first_prompt(session_path(dir, ids[at]))}")
+        found.push((ids[at].clone(), first_prompt(session_path(dir, ids[at]))))
     }
-    text
+    found
 }
 
 priv fn first_prompt(path: str) -> str needs { std.sys.Fs } {
@@ -390,10 +656,7 @@ priv fn first_prompt(path: str) -> str needs { std.sys.Fs } {
         let text = std.text.from_utf8_lossy(raw.view_of())
         for line in text.split("\n") {
             if !line.starts_with("{\"role\":\"user\"") { continue }
-            let message = decode_message(line)?
-            let flat = message.content.replace("\n", " ")
-            if flat.len() <= 60 { return flat }
-            return flat[0..flat.floor_char_boundary(60)].clone()
+            return one_line(decode_message(line)?.content)
         }
         ""
     } catch {
@@ -440,10 +703,10 @@ priv fn build_policy(args: Args, cwd: str, home: str) -> Policy needs { Approver
     policy
 }
 
-priv fn turn(mut session: Session, mut policy: Policy, prompt: str, system: str, max_turns: u64, window: u64) -> Outcome needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+priv fn turn(mut session: Session, mut policy: Policy, prompt: str, system: str, max_turns: u64) -> Outcome needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
     // Ctrl+C is watched only while a turn runs; at the prompt it quits as usual.
     provide { Interrupt.Signal, Approver.Tty, Observer.Lines } {
-        run_turn(mut session, mut policy, prompt, system, max_turns, window)?
+        run_turn(mut session, mut policy, prompt, system, max_turns, Model.choice().window)?
     }
 }
 
@@ -462,8 +725,8 @@ priv fn report_usage(session: Session) needs { std.sys.Stdio } {
     }
 }
 
-priv fn one_shot(mut session: Session, mut policy: Policy, task: str, system: str, max_turns: u64, window: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
-    let outcome = turn(mut session, mut policy, task, system, max_turns, window)?
+priv fn one_shot(mut session: Session, mut policy: Policy, task: str, system: str, max_turns: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+    let outcome = turn(mut session, mut policy, task, system, max_turns)?
     report(outcome, max_turns)
     report_usage(session)
     if outcome is .Done(answer) {
@@ -476,7 +739,7 @@ priv fn one_shot(mut session: Session, mut policy: Policy, task: str, system: st
     }
 }
 
-priv fn repl(mut session: Session, mut policy: Policy, system: str, max_turns: u64, window: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+priv fn repl(work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
     let pending = std.bytes.Bytes.new()
     while true {
         std.sys.Stdio.write_out(std.bytes.of_str("> "))?
@@ -485,7 +748,17 @@ priv fn repl(mut session: Session, mut policy: Policy, system: str, max_turns: u
         let prompt = text.trim().clone()
         if prompt == "exit" || prompt == "quit" { break }
         if prompt.is_empty() { continue }
-        report(turn(mut session, mut policy, prompt, system, max_turns, window)?, max_turns)
+        if parse_command(prompt) is .Some(command) {
+            if command.name == "/model" && !command.arg.is_empty() {
+                let choice = work.catalog.resolve(command.arg)
+                Model.choose(choice)
+                session.use_model("${choice.provider}/${choice.model}")?
+                std.sys.Stdio.eprintln("blood-light: model ${choice.provider}/${choice.model}")
+                continue
+            }
+        }
+        let asked = prepare(work, mut session, prompt)
+        report(turn(mut session, mut policy, asked, work.system, max_turns)?, max_turns)
     }
     report_usage(session)
     std.sys.Stdio.eprintln("\nblood-light: resume with --resume ${session.id}")

@@ -1,0 +1,234 @@
+/// Which models there are and where they live. `~/.blood-light/models.json` is the user's; a
+/// project cannot add a provider, so it cannot send the conversation or a key elsewhere.
+namespace blood_light
+
+@derive(Copy, Eq)
+pub enum ProviderKind {
+    OpenAi
+    /// Each turn goes to the `claude` program, which runs its own tools.
+    ClaudeCli
+}
+
+pub struct ModelSpec {
+    pub id: str
+    /// Tokens; 0 when nothing says.
+    pub window: u64 = 0
+    pub images: bool = false
+}
+
+pub struct Provider {
+    pub name: str
+    pub kind: ProviderKind = ProviderKind.OpenAi
+    pub base_url: str = ""
+    pub api_key: str = ""
+    /// The program a `claude-cli` provider runs.
+    pub command: str = "claude"
+    pub models: Vec<ModelSpec> = []
+}
+
+/// Everything one request needs.
+pub struct Choice {
+    pub provider: str = ""
+    pub kind: ProviderKind = ProviderKind.OpenAi
+    pub base_url: str = ""
+    pub api_key: str = ""
+    pub command: str = ""
+    pub model: str = ""
+    pub window: u64 = 0
+    pub images: bool = false
+}
+
+pub struct Catalog {
+    pub providers: Vec<Provider> = []
+    /// The model used when none is named.
+    pub default_model: str = ""
+    /// Overrides every window when not 0.
+    pub window_override: u64 = 0
+}
+
+pub struct ConfigError {
+    pub reason: str
+}
+
+priv fn expand_env(value: str) -> str needs { std.sys.Env } {
+    if !value.starts_with("$$") { return value.clone() }
+    let name: str = value[1..value.len()].clone()
+    if name.starts_with("{") && name.ends_with("}") { name = name[1..name.len() - 1].clone() }
+    std.sys.Env.var(name) ?? ""
+}
+
+priv fn read_spec(item: std.json.Cursor) -> ModelSpec fails { std.json.Bad } {
+    let spec = ModelSpec { id: item.field("id")?.as_str()?, window: item.u64_or("contextWindow", 0)? }
+    if item.get_field("input")? is .Some(list) {
+        let kinds = list
+        while kinds.next_elem()? is .Some(kind) {
+            if kind.as_str()? == "image" { spec.images = true }
+        }
+    }
+    spec
+}
+
+priv fn read_provider(name: str, body: std.json.Cursor) -> Provider needs { std.sys.Env } fails { std.json.Bad } {
+    let provider = Provider {
+        name: name.clone(),
+        kind: if body.str_or("type", "openai")? == "claude-cli" { ProviderKind.ClaudeCli } else { ProviderKind.OpenAi },
+        base_url: body.str_or("baseUrl", "")?,
+        api_key: expand_env(body.str_or("apiKey", "")?),
+        command: body.str_or("command", "claude")?,
+    }
+    if provider.base_url.ends_with("/") {
+        provider.base_url = provider.base_url[0..provider.base_url.len() - 1].clone()
+    }
+    if body.get_field("models")? is .Some(list) {
+        let items = list
+        while items.next_elem()? is .Some(item) {
+            provider.models.push(read_spec(item)?)
+        }
+    }
+    provider
+}
+
+priv fn read_catalog_json(raw: [u8]) -> Catalog needs { std.sys.Env } fails { std.json.Bad } {
+    let catalog = Catalog {}
+    let root = std.json.Cursor.new(raw)
+    catalog.default_model = root.str_or("default", "")?
+    let providers = root.field("providers")?
+    while providers.next_field()? is .Some(field) {
+        let name = std.text.from_utf8_lossy(field.key_raw).replace("\"", "")
+        catalog.providers.push(read_provider(name, field.value)?)
+    }
+    catalog
+}
+
+/// `{"default": "name", "providers": {"name": {"type", "baseUrl", "apiKey", "command", "models"}}}`.
+/// `type` is `openai` (the default) or `claude-cli`; `apiKey` may be `$$NAME`, read from the
+/// environment.
+pub fn parse_catalog(raw: [u8]) -> Catalog needs { std.sys.Env } fails { ConfigError } {
+    let catalog: Catalog = try { read_catalog_json(raw)? } catch {
+        std.json.Bad { .. } => fail ConfigError { reason: "models.json is not {\"providers\": {\"name\": {..}}}" },
+    }
+    for provider in catalog.providers {
+        if provider.kind == .OpenAi && provider.base_url.is_empty() {
+            fail ConfigError { reason: "models.json: provider ${provider.name} needs a baseUrl" }
+        }
+    }
+    catalog
+}
+
+pub fn gateway_provider(base_url: str, api_key: str) -> Provider {
+    Provider {
+        name: "gateway",
+        base_url: base_url.clone(),
+        api_key: api_key.clone(),
+        models: [ModelSpec { id: "local/chat", images: true }],
+    }
+}
+
+pub fn claude_provider() -> Provider {
+    Provider {
+        name: "claude-code",
+        kind: ProviderKind.ClaudeCli,
+        models: [
+            ModelSpec { id: "sonnet", window: 200000, images: true },
+            ModelSpec { id: "opus", window: 200000, images: true },
+            ModelSpec { id: "haiku", window: 200000, images: true },
+        ],
+    }
+}
+
+/// The models a server lists: ids, and windows where it says. Embedding models are left out.
+pub fn parse_model_list(raw: [u8]) -> Vec<ModelSpec> {
+    let found: Vec<ModelSpec> = []
+    try {
+        let root = std.json.Cursor.new(raw)
+        let items = root.field("data")?
+        while items.next_elem()? is .Some(item) {
+            if item.str_or("mode", "")? == "embedding" { continue }
+            let window: u64 = 0
+            let keys: [str; 4] = ["max_input_tokens", "context_window", "max_model_len", "context_length"]
+            for key in keys {
+                if window == 0 { window = item.u64_or(key, 0) ?? 0 }
+            }
+            found.push(ModelSpec { id: item.field("id")?.as_str()?, window })
+        }
+    } catch {
+        std.json.Bad { .. } => {},
+    }
+    found
+}
+
+/// Adds what the server lists; what the config says about a model wins.
+pub fn Provider.merge(mut p: Provider, listed: Vec<ModelSpec>) {
+    for spec in listed {
+        let known = false
+        for i in 0..p.models.len() {
+            if p.models[i].id == spec.id {
+                known = true
+                if p.models[i].window == 0 { p.models[i].window = spec.window }
+            }
+        }
+        if !known { p.models.push(spec.clone()) }
+    }
+}
+
+priv fn pick(c: Catalog, provider: u64, id: str) -> Choice {
+    let choice = Choice {
+        provider: c.providers[provider].name.clone(),
+        kind: c.providers[provider].kind,
+        base_url: c.providers[provider].base_url.clone(),
+        api_key: c.providers[provider].api_key.clone(),
+        command: c.providers[provider].command.clone(),
+        model: id.clone(),
+    }
+    for spec in c.providers[provider].models {
+        if spec.id == id {
+            choice.window = spec.window
+            choice.images = spec.images
+        }
+    }
+    if c.window_override > 0 { choice.window = c.window_override }
+    if choice.window == 0 { choice.window = DEFAULT_WINDOW }
+    choice
+}
+
+priv fn has_model(p: Provider, id: str) -> bool {
+    for spec in p.models {
+        if spec.id == id { return true }
+    }
+    false
+}
+
+/// `provider/id`, a listed id (the first provider wins), or any other name, taken to be a model
+/// of the first provider. Ids may contain `/` themselves.
+pub fn Catalog.resolve(c: Catalog, name: str) -> Choice {
+    if c.providers.len() > 0 && has_model(c.providers[0], name) { return pick(c, 0, name) }
+    for i in 0..c.providers.len() {
+        let prefix = "${c.providers[i].name}/"
+        if name.starts_with(prefix) {
+            let id: str = name[prefix.len()..name.len()].clone()
+            return pick(c, i, id)
+        }
+        if name == c.providers[i].name && c.providers[i].models.len() > 0 {
+            return pick(c, i, c.providers[i].models[0].id)
+        }
+    }
+    for i in 0..c.providers.len() {
+        if has_model(c.providers[i], name) { return pick(c, i, name) }
+    }
+    pick(c, 0, name)
+}
+
+/// Every model as `provider/id`, with what is known about it.
+pub fn Catalog.listing(c: Catalog) -> Vec<(str, str)> {
+    let rows: Vec<(str, str)> = []
+    for i in 0..c.providers.len() {
+        for spec in c.providers[i].models {
+            let choice = pick(c, i, spec.id)
+            let about: str = "${choice.window / 1000}k"
+            if choice.images { about.push(", images") }
+            if choice.kind == .ClaudeCli { about.push(", Claude Code runs the tools") }
+            rows.push(("${choice.provider}/${choice.model}", about))
+        }
+    }
+    rows
+}

@@ -346,6 +346,25 @@ priv fn refusal(policy: Policy, reason: str) -> str {
     "Error: permission denied: $reason. Nothing was run.$how Do not work around this; do what is allowed, or finish and tell the user what was denied and why."
 }
 
+priv fn remember_grant(mut policy: Policy, kind: str, value: str) {
+    if kind == "bash" {
+        policy.allow_bash.push(value.clone())
+    } else if kind == "write" {
+        policy.allow_paths.push(value.clone())
+    } else if kind == "read" {
+        policy.allow_read.push(value.clone())
+    }
+}
+
+/// The policy a session runs under: the base one and what was answered "always" in it, here.
+pub fn with_session_grants(base: Policy, session: Session) -> Policy {
+    let policy = base.clone()
+    for grant in session.grants {
+        if grant.cwd == policy.cwd { remember_grant(mut policy, grant.kind, grant.value) }
+    }
+    policy
+}
+
 /// Decides one tool call, asking if need be, and records the decision in the session.
 pub fn gate(
     mut policy: Policy,
@@ -405,15 +424,9 @@ pub fn gate(
                         .Always => {
                             allowed = true
                             reason = "the user said always '$remember'"
-                            if !reads && bash {
-                                policy.allow_bash.push(remember)
-                            } else if !reads {
-                                policy.allow_paths.push(remember)
-                            } else if bash && remember == subject.trim() {
-                                policy.allow_bash.push(remember)
-                            } else {
-                                policy.allow_read.push(remember)
-                            }
+                            let kind: str = if bash && (!reads || remember == subject.trim()) { "bash" } else if !reads { "write" } else { "read" }
+                            remember_grant(mut policy, kind, remember)
+                            session.allow(kind, remember, policy.cwd)?
                         },
                     }
                 }

@@ -2,9 +2,10 @@
 
 *Grab yourself a Blood Light.*
 
-A minimal coding agent written in [Blood](https://github.com/anomalyco/blood) v0.0.22: one
-model, four tools (`read`, `write`, `edit`, `bash`), a loop. About 3,500 lines plus 1,200 of tests.
-It talks to any OpenAI-compatible `/v1/chat/completions` endpoint with streaming and tool calls.
+A small coding agent written in [Blood](https://github.com/anomalyco/blood) v0.0.22: four tools
+(`read`, `write`, `edit`, `bash`) and a loop, after [pi](https://pi.dev). About 5,300 lines plus
+1,500 of tests. It talks to any OpenAI-compatible `/v1/chat/completions` endpoint with streaming and
+tool calls, or hands turns to Claude Code.
 
 A permission gate asks before, or denies, commands, writes and reads outside the project. There is no sandbox: what you allow
 runs as you. In a terminal it opens a full-screen interface.
@@ -12,7 +13,7 @@ runs as you. In a terminal it opens a full-screen interface.
 ## Build
 
 ```sh
-blood test                                      # 64 tests, no model needed
+blood test                                      # 81 tests, no model or claude needed
 blood build blood_light.main -o blood-light     # needs Clang 16+
 ```
 
@@ -23,7 +24,7 @@ blood-light                          # full-screen interface
 blood-light --plain                  # line-by-line REPL; Ctrl+C cancels the turn, at the prompt it quits
 blood-light -p "fix the failing test" # one task; final answer on stdout, exit 0 or 1
 blood-light --resume <id>            # continue a session (also with -p)
-blood-light --model NAME --max-turns 50
+blood-light --model NAME --max-turns 50   # NAME is an id or provider/id
 blood-light --permissions ask|auto|yolo
 blood-light -p "..." --allow-bash 'blood test' --allow-path ../shared
 blood-light --no-context-files       # ignore AGENTS.md and CLAUDE.md
@@ -35,23 +36,83 @@ for bad arguments.
 
 | Variable | Default | |
 |---|---|---|
-| `BLOOD_LIGHT_BASE_URL` | `http://127.0.0.1:4010/v1` | plain HTTP and private addresses are allowed |
-| `BLOOD_LIGHT_MODEL` | `local/chat` | `--model` overrides it |
-| `BLOOD_LIGHT_API_KEY` | none | sent as a bearer token; removed from the environment of `bash` commands |
-| `BLOOD_LIGHT_CONTEXT_WINDOW` | from `/v1/models`, else 131072 | the model's context window, in tokens |
+| `BLOOD_LIGHT_BASE_URL` | `http://127.0.0.1:4010/v1` | the first provider's address; plain HTTP and private addresses are allowed |
+| `BLOOD_LIGHT_MODEL` | `default` in `models.json`, else `local/chat` | `--model` overrides it |
+| `BLOOD_LIGHT_API_KEY` | none | bearer token for the first provider only; removed from the environment of `bash` commands |
+| `BLOOD_LIGHT_CONTEXT_WINDOW` | per model: `models.json`, else `/v1/models`, else 131072 | overrides every model's window |
 | `BLOOD_LIGHT_PERMISSIONS` | `ask` in the REPL, `auto` with `-p` | `--permissions` overrides it |
 
 Sessions are JSONL in `~/.blood-light/sessions/<id>.jsonl`, one OpenAI-format message or event
-(stub, compaction, permission decision) per line, appended as they happen. The system prompt is not stored. Ids are UTC timestamps.
+(stub, compaction, permission decision, grant, branch, model) per line, appended as they happen. The system prompt is not stored. Ids are UTC timestamps.
+
+## Models and providers
+
+With no configuration there is one provider, `gateway`, at `BLOOD_LIGHT_BASE_URL`, with whatever
+`/v1/models` lists, plus `claude-code` when `claude` is on `PATH`. `~/.blood-light/models.json`
+replaces the first and can add more:
+
+```json
+{
+  "default": "local/chat",
+  "providers": {
+    "gateway": {
+      "baseUrl": "http://127.0.0.1:4010/v1",
+      "models": [{"id": "local/chat", "contextWindow": 131072, "input": ["text", "image"]}]
+    },
+    "other": {"baseUrl": "http://127.0.0.1:8000/v1", "apiKey": "$OTHER_KEY"}
+  }
+}
+```
+
+The first provider is the default one and uses `BLOOD_LIGHT_API_KEY` if it names none. Listed
+`models` are added to what the server lists, and their settings win. A model sees images only if its
+entry says `"input": ["text", "image"]` (the built-in default says so for `local/chat`). A project
+cannot add providers. `/model` picks from the list, `/model provider/id` or `--model` names one, and
+a resumed session goes back to the model it was using. The conversation carries across a switch.
+
+### Claude Code
+
+A `claude-cli` provider (`claude-code/sonnet`, `opus`, `haiku`) runs `claude -p` for each turn,
+with `--resume` for continuity, and uses your Claude login and plan. A custom one is
+`{"type": "claude-cli", "command": "/path/to/claude", "models": [{"id": "sonnet"}]}`.
+
+**Claude Code runs its own tools, under its own rules. Blood Light's permission gate, secret guard
+and `--allow-*` flags do not apply to it.** The screen shows its tool calls and results read-only.
+The mode is passed through as `--permission-mode`: `ask` is `default` (in `-p` Claude Code refuses
+whatever it would have asked about), `auto` is `acceptEdits`, `yolo` is `bypassPermissions`. Only
+your user settings are loaded (`--setting-sources user`), so a repository's hooks and permission
+rules do not run. It gets our context files and project skills as an appended system prompt, and is
+told what other models did since its last turn. Interrupting asks it to stop, then kills whatever
+it started.
+
+## Skills and prompt templates
+
+Skills are `SKILL.md` files under `~/.blood-light/skills`, `~/.claude/skills`, `~/.agents/skills`
+and the project's `.claude/skills`. Their names, descriptions and paths go into the system prompt
+and the model reads the rest with `read`, which is allowed into those folders. `/skill:name args`
+loads one directly; `disable-model-invocation: true` offers it only that way. **The list costs
+tokens on every request: 69 skills on Glazed take about 6,000.**
+
+A template is `~/.blood-light/prompts/name.md` or `.blood-light/prompts/name.md` in the project,
+called as `/name args`, with pi's `$1`, `$@`, `$ARGUMENTS`, `${1:-default}` and `${@:2}`. A user
+template wins over a project one. Templates and skills also work with `-p`. A project's own come
+with the repository and are not behind a trust prompt, like `AGENTS.md`.
+
+## Images
+
+Write an image's path in the prompt (dropping a file on the terminal does that) or use
+`/image PATH`. PNG, JPEG, GIF and WebP up to 5 MB are sent as `image_url` data URLs and kept in the
+session. Only full paths (`/…`, `./…`, `~/…`) are picked up from a prompt. A text-only model gets a
+note instead, and history with images is sent to it without them.
 
 ## The screen
 
 In a terminal, `blood-light` opens a full-screen interface built on Blood's `pkg/tui`; `-p`,
 `--plain` and a redirected stdin or stdout don't use it. [A text capture of a session](docs/tui-session.md).
 
-- Transcript: prompts, streamed replies, tool calls with their output folded to 5 lines (`bash`
-  shows the end, others the start), reasoning dimmed when the server sends `reasoning_content`, and
-  trimming, compaction and denial notices.
+- Transcript: prompts, replies with headings, lists, bold, inline code and code blocks, tool calls
+  with their output folded to 5 lines (`bash` shows the end, others the start), reasoning dimmed
+  when the server sends `reasoning_content`, and trimming, compaction and denial notices.
 - A multi-line input box, a state line with a spinner, and a status line with model, mode, context
   used and session id.
 
@@ -60,27 +121,56 @@ In a terminal, `blood-light` opens a full-screen interface built on Blood's `pkg
 | Enter / Shift+Enter or Alt+Enter | send / new line |
 | Arrows | move in the text; Up on the first line and Down on the last recall prompts |
 | PgUp, PgDn | scroll |
-| Ctrl+O | show or fold tool output |
+| Ctrl+O | show or fold all tool output |
+| Alt+Up, Alt+Down / Ctrl+T | choose a tool call / unfold that one |
 | Tab | complete a slash command |
 | `y`, `n`, `a` | answer a permission prompt |
-| Esc | interrupt the turn |
+| Esc | interrupt the turn, or leave a list |
 | Ctrl+C | interrupt, or clear the input; twice within 2 s quits |
 | Ctrl+D (empty input) | quit |
 
 | Command | |
 |---|---|
 | `/help` | keys and commands |
-| `/model [NAME]` | show or set the model (the context window stays as it was) |
+| `/model [NAME]` | pick or name a model |
 | `/permissions [ask\|auto\|yolo]` | show the mode and grants, or change the mode |
-| `/compact` | summarise the older history now |
-| `/clear` | start a new session |
-| `/resume [ID]` | list recent sessions, or continue one |
+| `/compact`, `/clear` | summarise the older history; start a new session |
+| `/resume [ID]` | pick a session, or continue one by id |
+| `/tree` | go back to before an earlier prompt in this session; both branches stay |
+| `/fork`, `/clone` | a new session from before a prompt, or a copy |
+| `/export [FILE]` | HTML, or Markdown for `.md`; an existing file is not overwritten |
+| `/image PATH` | attach to the next prompt |
 | `/expand`, `/quit` | |
 
-You can type the next prompt while a turn runs. The screen stays on the main thread and a worker
-task talks to the model, with cancel by request id. `chat.blood` holds what is shown and takes the
-keys, and is tested with `tui.TestApp`; `tui.blood` owns the terminal and supplies `Stdio`,
-`Approver`, `Interrupt` and `Observer` layers, so the agent loop is the same in all three modes.
+`--plain` takes `/model NAME`, templates, skills and image paths, but not the other commands. The
+screen stays on the main thread and a worker task talks to the model, with cancel by request id.
+`chat.blood` holds what is shown and takes the keys, and is tested with `tui.TestApp`; `tui.blood`
+owns the terminal and supplies `Stdio`, `Approver`, `Interrupt` and `Observer` layers, so the agent
+loop is the same in all three modes.
+
+## Compared with pi
+
+pi 1.2.0, from its documentation.
+
+| Feature | Blood Light | Notes |
+|---|---|---|
+| `read`, `write`, `edit`, `bash` | have | pi also has optional `grep`, `find`, `ls` |
+| Permission gate, secret guard | have | pi has project trust, no per-call gate |
+| OpenAI-compatible providers, `/model`, per-model window | partial | no Anthropic or Google APIs, no `modelOverrides`, `!command` keys or Ctrl+P cycling |
+| Subscriptions and `/login` | partial | Claude through `claude -p` only |
+| Thinking levels | missing | reasoning is shown if the server sends it |
+| Skills | partial | no `.agents/skills` in the project, no `/reload` |
+| Prompt templates | have | no `/reload` |
+| Sessions, resume, `/tree`, `/fork`, `/clone` | partial | no search, rename or delete in the picker; no branch summaries |
+| `/export` | partial | HTML and Markdown; no JSONL, `/share` or `/import` |
+| Images | partial | paths only: no clipboard paste, resizing or inline display |
+| Compaction | partial | `/compact` takes no instructions |
+| Context files | have | |
+| Markdown in the transcript | partial | no tables, links, italics or syntax colouring |
+| Folded tool output, per call | have | |
+| `@` file completion, message queueing | missing | a draft can be typed while a turn runs |
+| `--mode json`, RPC, SDK | missing | |
+| Extensions, packages, MCP, themes, keybinding settings | missing | Claude Code turns have Claude Code's own MCP |
 
 ## Permissions
 
@@ -91,13 +181,13 @@ keys, and is tested with `tui.TestApp`; `tui.blood` owns the terminal and suppli
 | `yolo` | allowed | allowed | allowed | allowed | allowed |
 
 "Inside" is the working directory. At a prompt, `y` allows once, `n` denies, and `a` remembers the
-command prefix or the path for the rest of the session. An `a` on a read grants reading only. Where
+command prefix or the path for the session, `--resume` included, in the same directory. An `a` on a read grants reading only. Where
 nothing can be asked (`-p`, or stdin is not a terminal), anything that would ask is denied, and the
 model is told why. The exit status is still 0.
 
 **Secrets** ask for both reading and writing, even inside the directory: `.env*`, `*.pem`, `*.key`,
 `id_*`, `.netrc`, anything under `.ssh`, `.aws` or a keychain, names containing `token` or `key`
-under `.config`, and pi's `models.json`. A directory grant does not cover them; `--allow-path` must
+under `.config`, and pi's and Blood Light's `models.json`. A directory grant does not cover them; `--allow-path` must
 name the file, or the whole command must be an `--allow-bash` rule.
 
 **Commands that read** (`cat`, `head`, `tail`, `less`, `grep`, `rg`, `ls`, `find`, `wc`, `sed`,
@@ -130,6 +220,7 @@ What the gate does not cover:
 - Secrets are recognised by name only. One in `config.yaml` is read like any file.
 - `AGENTS.md` is read at startup without the gate, even if it is a link elsewhere.
 - `auto` started in `$HOME` allows writes to all of it.
+- None of this covers Claude Code turns; see above.
 
 ## Context files
 
@@ -157,16 +248,19 @@ left as it was. The local gateway reports very large windows, so set
 ## Architecture
 
 ```
-main.blood       args, env, REPL, one-shot; wires the layers
+main.blood       args, env, REPL, one-shot, session commands; wires the layers
+  ├ providers.blood  models.json, model lists, names   resources.blood: skills, templates
+  ├ export.blood     Markdown and HTML                 markdown.blood, images.blood
   ├ tui.blood        the terminal and its layers   (chat.blood: what is shown, pure)
   ├ project.blood    AGENTS.md discovery
   └ agent.blood      the loop: model -> tool calls -> results -> model
+      ├ claude.blood     a turn through `claude -p`
       ├ context.blood    trimming and compaction
       ├ permissions.blood  the gate   (access.blood: secrets and reads, trust.blood: project files)
       ├ Model          model.blood   HTTP + retry + Ctrl+C race    (stream.blood: SSE -> Reply, pure)
       ├ Interrupt      interrupt.blood   "was Ctrl+C pressed?"
       ├ tools.blood    read/write/edit on std.sys.Fs, bash on std.sys.Process
-      └ session.blood  JSONL append, load, repair   (message.blood: the wire form)
+      └ session.blood  JSONL tree: append, branch, load, repair   (message.blood: the wire form)
 ```
 
 `Model` and `Interrupt` are Blood services, so tests script the model and press Ctrl+C at a chosen
@@ -186,57 +280,44 @@ Choices worth knowing:
 
 ## Verified
 
-`blood test`: 64 passed. Against the live gateway, on `local/chat`:
+`blood test`: 81 passed. The model is scripted and `claude` is a shell script in the tests. Live:
 
-- v0: the [end-to-end run](docs/transcript.md), REPL Ctrl+C during streaming, during `sleep 40` and
-  at the prompt, `--resume`, a piped REPL, and the error paths.
-- Trimming, with an 8,000-token window: one session stubbed 6 results and compacted 23 messages into
-  about 2,560 tokens; the model reread the cut files and reported all four values correctly. A second
-  compacted a long pasted history and recalled three facts from it after `--resume`.
-- AGENTS.md: a rule in a parent directory was followed, and was not with `--no-context-files`.
-- Gate: in `-p`, a write outside the directory was denied and the model reported it; `ls` ran
-  unprompted in `auto`; `ls; touch x` was denied. In the REPL: `y`, `n`, `a` and Ctrl+C at the prompt.
-- Read gate, in `-p`: a read of `../outside.txt` and `cat .env` were denied with the reason, and an
-  unapproved project permission file was ignored with a warning.
-- Screen, in a pseudo-terminal: the trust prompt (not repeated on the second start), tool folding
-  and Ctrl+O, approve and deny, a secret read prompting, every slash command, a multi-line paste,
-  history, Esc during a streamed reply, Ctrl+C during `sleep 41` (no process left), and Ctrl+C
-  twice to quit. `local/chat` sends no `reasoning_content`, so the dimmed reasoning is covered by
-  tests only.
+- `local/chat`, `-p`: a `read` task; a two-colour PNG named in the prompt was answered correctly;
+  `local/chat-small` refused the image with the note.
+- Claude Code (`haiku`), `-p`: it ran `cat` and the call was shown; `--resume` recalled a word from
+  the first turn.
+- In an Orca terminal: the model picker, a Claude turn with folded tool output and a Markdown list,
+  back to `local/chat` which knew what had been said to Claude, a template raising an approval
+  prompt, "always" still holding after a restart, `/tree`, `/fork`, `/export`, the resume picker,
+  `/skill:` and the model reading a skill by itself, `/image`, and Esc during Claude's `sleep 47`,
+  which left no process behind after a fix for one found by this run.
+- Earlier passes: trimming, compaction, AGENTS.md, the gate and the screen's keys
+  ([transcript](docs/transcript.md)).
+
+Not run live: `/clone`, a second configured HTTP provider, `opus` and `sonnet`, and reasoning
+(`local/chat` sends none).
 
 ## Numbers
 
-v1 (`2e3352a`) and this build, measured alternately on Glazed (Apple silicon, macOS), 2026-12-25,
-5-minute load 2 to 3.
+The last pass (`f836530`) and this one, measured on Glazed (Apple silicon, macOS), 2026-12-25,
+alternating where it could be, 5-minute load under 4.
 
-| | v1 | now, `--plain` | now, screen |
-|---|---|---|---|
-| Start to first prompt, median of 10 | 10.1 ms | 10.6 ms | 11.0 ms |
-| Idle RSS, 3 runs | 3.3 MB | 3.9 MB | 4.8 MB |
-| Peak RSS, `-p` task, 5 runs | 4.1-4.3 MB | 4.6-4.8 MB | |
-| Peak RSS, 20 s of a long streamed reply | | | 5.7 MB |
-| Task wall time, `-p`, median of 5 | 1.89 s | 2.01 s | |
-| Binary | 2.31 MB | 3.22 MB | |
-
-The task is "create fizzbuzz.py, run it, tell me the output" in `yolo`; all 10 runs passed. Startup
-includes asking `/v1/models` for the context window, and these runs used an empty `HOME`. Peak RSS
-is the agent process only, sampled every 10 ms.
-
-For scale, pi 1.2.0 measured on 2026-12-24 against v0: 205 ms to first prompt, 160 MB idle,
-151-154 MB peak, 2.75 s for the task. pi does much more.
-
-### Compile times
-
-Cold object cache, precompiled `std`, dependencies already fetched, release build, median of 3.
-
-| | v1 | now |
+| | last pass | now |
 |---|---|---|
-| Clean | 3.3 s | 4.0 s |
-| Nothing changed | 0.04 s | 0.07 s |
-| One function body edited | 0.53 s | 0.76 s |
+| Binary | 3.22 MB | 3.42 MB |
+| Start, `--plain` / screen, empty `HOME`, median of 30 | 27.1 / 27.5 ms | 25.5 / 27.8 ms |
+| Start, `--plain` / screen, real `HOME` (69 skills) | 27.8 / 27.4 ms | 38.2 / 40.5 ms |
+| Idle RSS, `--plain` / screen, empty `HOME` | 3.9 / 4.8 MB | 3.9 / 4.9 MB |
+| Idle RSS, `--plain` / screen, real `HOME` | 3.9 / 4.8 MB | 5.0 / 6.0 MB |
+| Peak RSS, `-p` task, 5 runs | 4.7 MB | 4.8-4.9 MB |
+| Task wall time, `-p`, median of 5 | 2.00 s | 2.05 s |
+| Prompt tokens for "Reply ok", real `HOME` | about 800 | 6,800 |
+| Clean release build, median of 3 | 4.0 s | 4.2 s |
+| Rebuild, nothing changed | 0.08 s | 0.08 s |
+| Rebuild, one function body edited | 0.84 s | 0.91 s |
 
-The `.blood` store in the project had grown to 578 MB after two days of builds; the v0.0.22
-toolchain is 223 MB.
+Start-up times here are higher and noisier than the last pass recorded (10-11 ms) with the same
+binary, so compare only across a row. The `.blood` store has grown to 670 MB.
 
 ## Writing it in Blood
 
@@ -276,14 +357,17 @@ Rough edges and workarounds:
 - **A layer that needs both the screen and `http.Client` fails `blood build`** with
   `worker_violation`, though `blood check` passes. Each requirement alone builds. The model therefore
   runs in a worker task and reaches the screen's `Model` layer through channels.
+- **`View.span` does not strip control characters** as `text_untrusted` does, so model text is
+  cleaned before it goes into a styled line.
 - **`pkg/tui`:** a column that overflows squashes its lines rather than scrolling, and `Scroll` does
   not clamp a large offset, so the transcript wraps and slices its own lines.
 
 ## Next
 
-1. **Screen:** Markdown, mouse scrolling, expanding one tool call rather than all, a picker for
-   `/resume` and `/model`, and images. Scrolled-up text moves while a reply streams.
-2. **A sandbox** for `bash`.
-3. **Line editing** in `--plain`: pasted newlines send separate prompts there.
-4. A `--json` event stream for programmatic drivers.
-5. Parallel read-only tool calls, and `grep`/`glob` if the model keeps shelling out for them.
+1. **Skills cost:** a way to choose which are offered, or a shorter list.
+2. **Screen:** mouse scrolling, `@` completion, clipboard images, search in the pickers. Scrolled-up
+   text moves while a reply streams.
+3. **A sandbox** for `bash`.
+4. **Line editing** in `--plain`: pasted newlines send separate prompts there.
+5. A `--json` event stream for programmatic drivers.
+6. Parallel read-only tool calls, and `grep`/`glob` if the model keeps shelling out for them.

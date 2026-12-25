@@ -1,0 +1,93 @@
+/// A session as a Markdown or HTML file.
+namespace blood_light
+
+pub fn escape_html(text: str) -> str {
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+/// A fence longer than any run of backticks inside.
+priv fn fenced(text: str) -> str {
+    let fence: str = "```"
+    while text.contains(fence) { fence.push("`") }
+    "$fence\n${text.trim()}\n$fence"
+}
+
+pub fn to_markdown(id: str, messages: [Message]) -> str {
+    let out: str = "# Blood Light session $id\n"
+    for i in 0..messages.len {
+        let role = messages[i].role.clone()
+        if role == "user" {
+            out.push("\n## You\n\n${messages[i].content}\n")
+            if messages[i].images.len() > 0 { out.push("\n_${messages[i].images.len()} image(s) attached_\n") }
+        } else if role == "assistant" {
+            if !messages[i].content.is_empty() { out.push("\n## Blood Light\n\n${messages[i].content}\n") }
+            for call in messages[i].tool_calls {
+                out.push("\n**${call.name}**\n\n${fenced(call.arguments)}\n")
+            }
+        } else if role == "tool" {
+            out.push("\nResult:\n\n${fenced(messages[i].content)}\n")
+        }
+    }
+    out
+}
+
+priv fn inline_html(text: str, marks: [Mark]) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    for i in 0..marks.len {
+        let mark = marks[i]
+        out.push(escape_html(text[at..mark.start].clone()))
+        let inner = escape_html(text[mark.start..mark.end].clone())
+        out.push(if mark.code { "<code>$inner</code>" } else { "<strong>$inner</strong>" })
+        at = mark.end
+    }
+    out.push(escape_html(text[at..text.len()].clone()))
+    out
+}
+
+/// Everything from the model is escaped before any tag is added, so it cannot carry markup.
+pub fn markdown_html(text: str) -> str {
+    let out: str = ""
+    let code = false
+    for block in parse_markdown(text) {
+        if block.kind == .Code {
+            if !code { out.push("<pre>") }
+            code = true
+            out.push("${escape_html(block.text)}\n")
+            continue
+        }
+        if code { out.push("</pre>\n") }
+        code = false
+        let inner = inline_html(block.text, block.marks)
+        if block.kind == .Heading {
+            let n = std.num.min(block.level + 2, 6)
+            out.push("<h$n>$inner</h$n>\n")
+        } else if !block.text.is_empty() {
+            out.push("<p>$inner</p>\n")
+        }
+    }
+    if code { out.push("</pre>\n") }
+    out
+}
+
+pub fn to_html(id: str, messages: [Message]) -> str {
+    let out: str = "<!doctype html>\n<meta charset=\"utf-8\">\n<title>Blood Light $id</title>\n<style>body{font:15px/1.5 system-ui;max-width:52rem;margin:2rem auto;padding:0 1rem}pre{background:#8881;padding:.6rem;overflow-x:auto;white-space:pre-wrap}.you{border-left:3px solid #c33;padding-left:.8rem}p{margin:.4rem 0;white-space:pre-wrap}</style>\n<h1>Blood Light session ${escape_html(id)}</h1>\n"
+    for i in 0..messages.len {
+        let role = messages[i].role.clone()
+        if role == "user" {
+            out.push("<section class=\"you\">\n${markdown_html(messages[i].content)}")
+            for url in messages[i].images {
+                if url.starts_with("data:image/") { out.push("<img src=\"${escape_html(url)}\" style=\"max-width:100%\" alt=\"attached image\">\n") }
+            }
+            out.push("</section>\n")
+        } else if role == "assistant" {
+            if !messages[i].content.is_empty() { out.push("<section>\n${markdown_html(messages[i].content)}</section>\n") }
+            for call in messages[i].tool_calls {
+                out.push("<details><summary>${escape_html(tool_title(call.name, call.arguments))}</summary><pre>${escape_html(call.arguments)}</pre></details>\n")
+            }
+        } else if role == "tool" {
+            out.push("<details><summary>result</summary><pre>${escape_html(messages[i].content)}</pre></details>\n")
+        }
+    }
+    out
+}

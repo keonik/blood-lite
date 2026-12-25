@@ -160,12 +160,13 @@ test "tail_start never points at a tool result" {
     assert tail_start(messages, 3) == 0
 }
 
-test "the gateway's window is read from the model listing" {
-    let body = r#"{"data":[{"id":"a","max_input_tokens":5},{"id":"b","context_length":64000},{"id":"c"}]}"#
-    assert window_from_models(std.bytes.of_str(body), "b") == 64000
-    assert window_from_models(std.bytes.of_str(body), "c") == 0
-    assert window_from_models(std.bytes.of_str(body), "zz") == 0
-    assert window_from_models(std.bytes.of_str("nope"), "a") == 0
+test "a server's model list gives ids and windows, and leaves embeddings out" {
+    let body = "{\"data\":[{\"id\":\"a\",\"max_input_tokens\":128000},{\"id\":\"b\",\"context_window\":64000},{\"id\":\"e\",\"mode\":\"embedding\"}]}"
+    let found = parse_model_list(std.bytes.of_str(body))
+    assert found.len() == 2
+    assert found[0].window == 128000
+    assert found[1].window == 64000
+    assert parse_model_list(std.bytes.of_str("nope")).len() == 0
 }
 
 test "context files: global first, then git root down to the working directory" {

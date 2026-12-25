@@ -1,0 +1,331 @@
+/// Providers, the Claude Code backend, skills, templates, the session tree, export, images and
+/// the screen's new parts.
+namespace blood_light
+
+priv fn key(mut c: Chat, code: u32, mods: u8) {
+    c.handle(terminal.Event.Key { code, mods, kind: terminal.KEY_PRESS }, "", 24)
+}
+
+priv fn shown(mut c: Chat) -> str {
+    let app = tui.TestApp.new<TuiMsg>(80, 24)
+    app.draw { mut v => c.draw(mut v, 80, 24) }
+    app.rt.capture_text()
+}
+
+priv fn catalog() -> Catalog needs { std.sys.Env } {
+    let raw = "{\"default\":\"local/chat\",\"providers\":{\"here\":{\"baseUrl\":\"http://x/v1/\",\"apiKey\":\"$$BL_TEST_KEY\",\"models\":[{\"id\":\"local/chat\",\"contextWindow\":32000,\"input\":[\"text\",\"image\"]},{\"id\":\"small\"}]},\"there\":{\"baseUrl\":\"http://y/v1\",\"models\":[{\"id\":\"small\",\"contextWindow\":9000}]},\"cc\":{\"type\":\"claude-cli\",\"models\":[{\"id\":\"haiku\",\"contextWindow\":200000}]}}}"
+    try { parse_catalog(std.bytes.of_str(raw))? } catch {
+        ConfigError { reason } => Catalog { default_model: reason.clone() },
+    }
+}
+
+test "providers: config, resolving names and windows" {
+    provide { std.sys.Host } {
+        let c = catalog()
+        assert c.default_model == "local/chat"
+        assert c.providers.len() == 3
+        assert c.providers[0].base_url == "http://x/v1"
+        // Ids may hold a slash, so a listed id wins over reading it as provider/id.
+        let first = c.resolve("local/chat")
+        assert first.provider == "here"
+        assert first.window == 32000
+        assert first.images
+        // The same id at two providers: the first, unless the other is named.
+        assert c.resolve("small").provider == "here"
+        assert c.resolve("small").window == DEFAULT_WINDOW
+        assert !c.resolve("small").images
+        assert c.resolve("there/small").window == 9000
+        assert c.resolve("cc").model == "haiku"
+        assert c.resolve("cc/opus").kind == .ClaudeCli
+        assert c.resolve("unheard-of").provider == "here"
+        assert c.listing().len() == 4
+        c.window_override = 1000
+        assert c.resolve("there/small").window == 1000
+        assert reply_limit(c.resolve("there/small")) == 250
+        c.providers[1].merge(parse_model_list(std.bytes.of_str("{\"data\":[{\"id\":\"small\",\"max_input_tokens\":5},{\"id\":\"new\",\"max_input_tokens\":7}]}")))
+        assert c.providers[1].models.len() == 2
+        assert c.providers[1].models[0].window == 9000
+    }
+}
+
+test "providers: a bad config says so" {
+    provide { std.sys.Host } {
+        for raw in ["nope", "{\"providers\":{\"a\":{}}}"] {
+            let failed: bool = try {
+                let _ = parse_catalog(std.bytes.of_str(raw))?
+                false
+            } catch {
+                ConfigError { .. } => true,
+            }
+            assert failed
+        }
+    }
+}
+
+test "the provider file is a secret" {
+    assert is_secret("/home/u/.blood-light/models.json")
+    assert !is_secret("/home/u/project/models.json")
+}
+
+test "images: wire form, round trip, and text-only models" {
+    let m = Message { role: "user", content: "what is this", images: ["data:image/png;base64,AAAA"] }
+    let line = encode_message(m)
+    assert line.contains("\"type\":\"image_url\"")
+    let back = decode_message(line)?
+    assert back.content == "what is this"
+    assert back.images.len() == 1
+    let seeing = request_body(Choice { model: "v", window: 8000, images: true }, [back.clone()], false)
+    assert seeing.contains("image_url")
+    let blind = request_body(Choice { model: "t", window: 8000 }, [back.clone()], false)
+    assert !blind.contains("image_url")
+    assert blind.contains("this model takes only text")
+    assert request_bytes("", [back]) < 6000 + TOOL_SPECS.len()
+    let png: [u8; 9] = [137, 'P', 'N', 'G', 13, 10, 26, 10, 0]
+    assert image_mime(png) == "image/png"
+    assert image_mime(std.bytes.of_str("hello, world")).is_empty()
+}
+
+test "images: only paths written out in full are attached" {
+    let found = image_paths("look at /tmp/My\\ Shot.PNG and '/a b/c.jpg' ./d.webp ~/e.gif but not logo.png", "/home/u")
+    assert found.len() == 4
+    assert found[0] == "/tmp/My Shot.PNG"
+    assert found[1] == "/a b/c.jpg"
+    assert found[3] == "/home/u/e.gif"
+    assert image_paths("is /tmp/a.png, or (./b.jpg)? See /c.webp.", "/h").len() == 2
+}
+
+test "templates: arguments as pi fills them" {
+    let args = split_args("one \"two words\" three")
+    assert args.len() == 3
+    assert split_args("don't stop").len() == 2
+    assert expand_template("$$1|$$2|$$4|$$@|$$ARGUMENTS", args) == "one|two words||one two words three|one two words three"
+    assert expand_template("$${4:-none}|$${1:-x}|$${@:2}|$${@:2:1}|$${@:-empty}", args) == "none|one|two words three|two words|one two words three"
+    assert expand_template("$${@:-empty} costs $$ 5 and $$x", []) == "empty costs $$ 5 and $$x"
+    // An argument that looks like a placeholder stays text.
+    assert expand_template("$$1 $$2", ["$$2", "b"]) == "$$2 b"
+}
+
+test "skills and templates: found, preferred, offered and expanded" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/h/.claude/skills/tidy")?
+        std.sys.Fs.make_dir_all("/h/.agents/skills/tidy")?
+        std.sys.Fs.make_dir_all("/h/.agents/skills/deep/er/hid")?
+        std.sys.Fs.make_dir_all("/p/.claude/skills/local")?
+        std.sys.Fs.make_dir_all("/h/.blood-light/prompts")?
+        std.sys.Fs.make_dir_all("/p/.blood-light/prompts")?
+        std.sys.write_text("/h/.claude/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: >\n  Tidies things.\n  Use when untidy.\n---\n# Tidy\nSweep.")?
+        std.sys.write_text("/h/.agents/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: the other one\n---\n")?
+        std.sys.write_text("/h/.agents/skills/deep/er/hid/SKILL.md", "---\ndescription: \"Quiet\"\ndisable-model-invocation: true\n---\nShh.")?
+        std.sys.write_text("/p/.claude/skills/local/SKILL.md", "---\nname: local\ndescription: of this project\n---\nbody")?
+        std.sys.write_text("/h/.blood-light/prompts/review.md", "---\ndescription: Review\nargument-hint: \"[focus]\"\n---\nReview for $${1:-bugs}.")?
+        std.sys.write_text("/p/.blood-light/prompts/review.md", "the project's, which loses")?
+        std.sys.write_text("/p/.blood-light/prompts/ship.md", "Ship $$@ now.")?
+        let skills = load_skills("/h", ["/p"])
+        assert skills.len() == 3
+        assert skills[0].description == "Tidies things. Use when untidy."
+        assert skills[1].name == "hid" && skills[1].hidden
+        assert skills[2].project
+        let section = skill_section(skills)
+        assert section.contains("- tidy: Tidies things. Use when untidy. (/h/.claude/skills/tidy/SKILL.md)")
+        assert !section.contains("Quiet")
+        assert skill_grants(skills, "/h", "/p").len() == 3
+        let templates = load_templates("/h", "/p")
+        assert templates.len() == 2
+        assert templates[0].description == "[focus] Review"
+        assert (expand_command("/review", templates, skills) ?? "") == "Review for bugs."
+        assert (expand_command("/review naming", templates, skills) ?? "") == "Review for naming."
+        assert (expand_command("/ship it today", templates, skills) ?? "") == "Ship it today now."
+        let used = expand_command("/skill:tidy the desk", templates, skills) ?? ""
+        assert used.contains("Sweep.") && used.ends_with("the desk")
+        assert expand_command("/etc/hosts is odd", templates, skills).is_none()
+        assert expand_command("plain words", templates, skills).is_none()
+    }
+}
+
+test "session tree: branching keeps both, compaction too, and it all replays" {
+    provide { std.sys.MemFs } {
+        let s = Session.create("s", "t")?
+        for text in ["one", "two", "three"] {
+            s.add(user_message(text))?
+            s.add(Message { role: "assistant", content: "re $text" })?
+        }
+        // Back to before "two".
+        s.branch(.Some(1))?
+        assert s.messages.len() == 2
+        s.add(user_message("deux"))?
+        s.add(Message { role: "assistant", content: "re deux" })?
+        let rows = tree_rows(s)
+        assert rows.len() == 4
+        assert rows[0].1 == "* one"
+        assert rows[1].1 == "    two"
+        assert rows[3].1 == "*   deux"
+        let again = Session.load("s", "t")?
+        assert again.messages.len() == 4
+        assert again.messages[2].content == "deux"
+        assert again.nodes.len() == 8
+        again.compact(2, user_message("$SUMMARY_PREFIX\nsum"))?
+        again.add(user_message("four"))?
+        let third = Session.load("s", "t")?
+        assert third.messages.len() == 4
+        assert third.messages[3].content == "four"
+        // The history before the summary is still there.
+        assert tree_rows(third).len() == 6
+        third.branch(.None)?
+        assert Session.load("s", "t")?.messages.len() == 0
+    }
+}
+
+test "always answers come back with the session, where they were given" {
+    let script: Vec<Reply> = [
+        Reply { finish: "tool_calls", tool_calls: [ToolCall { id: "a", name: "bash", arguments: "{\"command\":\"make build\"}" }] },
+        Reply { content: "ok", finish: "stop" },
+    ]
+    provide { Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Always]), Model.Script(move script) } {
+        let session = Session.create("s", "g")?
+        let base = Policy { mode: Mode.Ask, cwd: "/work", can_prompt: true }
+        let policy = base.clone()
+        let _ = run_turn(mut session, mut policy, "go", "sys", 5, 131072)?
+        let loaded = Session.load("s", "g")?
+        assert loaded.grants.len() == 1
+        let resumed = with_session_grants(base, loaded)
+        assert resumed.allow_bash.len() == 1
+        assert base.allow_bash.len() == 0
+        let elsewhere = Policy { mode: Mode.Ask, cwd: "/other", can_prompt: true }
+        assert with_session_grants(elsewhere, loaded).allow_bash.len() == 0
+    }
+}
+
+test "claude: the stream's events" {
+    let started = claude_events("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"abc\"}")
+    assert started.len() == 1
+    assert claude_events("not json").len() == 0
+    assert claude_events("{\"type\":\"assistant\",\"parent_tool_use_id\":\"x\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"sub\"}]}}").len() == 0
+    let called = claude_events("{\"type\":\"assistant\",\"parent_tool_use_id\":null,\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"ls\"}}]}}")
+    assert called.len() == 1
+    let args = claude_args(Choice { command: "claude", model: "haiku" }, .Auto, "abc", "extra")
+    assert args.contains("--resume") && args.contains("acceptEdits") && args.contains("haiku")
+    assert args.contains("--setting-sources")
+    assert !claude_args(Choice { command: "claude", model: "default" }, .Ask, "", "").contains("--model")
+}
+
+const FAKE_CLAUDE: str = r#"#!/bin/sh
+here=${0%/*}
+printf '%s\n' "$*" >> "$here/args"
+cat >> "$here/stdin"
+if [ -f "$here/fail" ]; then echo "not logged in" >&2; exit 1; fi
+echo '{"type":"system","subtype":"init","session_id":"sess-9"}'
+echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Looking."}}}'
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Looking."}]}}'
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}'
+echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"a.txt"}]}]}}'
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"One file."}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"One file.","usage":{"input_tokens":10,"cache_read_input_tokens":5,"output_tokens":3}}'
+"#
+
+test "claude: a turn with a fake claude, then a resumed one" {
+    provide { std.sys.Host } {
+    provide { Observer.Lines, std.sys.Stdio.Null, Interrupt.Never } {
+        let dir = std.r#test.TempDir.keep(move std.r#test.TempDir.with_prefix("bl-claude")?)
+        let fake = std.path.join(dir, "claude")
+        std.sys.write_text(fake, FAKE_CLAUDE)?
+        let chmod = std.sys.command("chmod")
+        chmod.args = ["+x", fake.clone()]
+        let _ = std.sys.run_bytes(chmod, 100)?
+        let choice = Choice { kind: ProviderKind.ClaudeCli, command: fake.clone(), model: "haiku", window: 200000 }
+        let session = Session.create(dir, "s")?
+        session.add(user_message("earlier, another model was asked this"))?
+        let outcome = claude_turn(mut session, .Auto, "list files", "", choice, false)?
+        assert outcome is .Done("One file.")
+        assert session.claude_id == "sess-9"
+        // user, user, assistant with the call, its result, the closing text.
+        assert session.messages.len() == 5
+        assert session.messages[2].content == "Looking."
+        assert session.messages[2].tool_calls[0].name == "Bash"
+        assert session.messages[3].content == "a.txt"
+        assert session.messages[4].content == "One file."
+        assert session.prompt_tokens == 15
+        let asked = std.sys.Fs.read_text(std.path.join(dir, "stdin"))?
+        assert asked.contains("earlier, another model was asked this") && asked.ends_with("list files")
+        assert !std.sys.Fs.read_text(std.path.join(dir, "args"))?.contains("--resume")
+        let again = Session.load(dir, "s")?
+        let _ = claude_turn(mut again, .Auto, "and again", "", choice, false)?
+        assert std.sys.Fs.read_text(std.path.join(dir, "args"))?.contains("--resume sess-9")
+        // Nothing new happened elsewhere, so only the prompt is sent.
+        assert std.sys.Fs.read_text(std.path.join(dir, "stdin"))?.ends_with("list filesand again")
+        std.sys.write_text(std.path.join(dir, "fail"), "")?
+        let bad = claude_turn(mut again, .Auto, "x", "", choice, false)?
+        assert bad is .Failed("claude: not logged in")
+        std.sys.Fs.remove_tree(dir)?
+    }
+    }
+}
+
+test "markdown: blocks, marks and how they reach the screen" {
+    let blocks = parse_markdown("# Title\n- **bold** and `code`\n```\n**not** bold\n```\nodd ** star")
+    assert blocks.len() == 4
+    assert blocks[0].kind == .Heading && blocks[0].text == "Title"
+    assert blocks[1].text == "• bold and code"
+    assert blocks[1].marks.len() == 2
+    assert blocks[2].kind == .Code && blocks[2].text == "**not** bold"
+    assert blocks[3].text == "odd ** star"
+    let c = new_chat()
+    c.push(.Reply, "## Plan\n* first **thing**\n```sh\nls -l\n```")
+    let text = shown(mut c)
+    assert text.contains("Plan") && text.contains("• first thing") && text.contains("  ls -l")
+    assert !text.contains("**") && !text.contains("```")
+}
+
+test "export: Markdown and HTML, with nothing from the model left as markup" {
+    let messages: Vec<Message> = [
+        user_message("show <b>"),
+        Message { role: "assistant", content: "**<script>x</script>**", tool_calls: [ToolCall { id: "1", name: "bash", arguments: "{\"command\":\"echo '```'\"}" }] },
+        tool_message("1", "</pre><img src=x>"),
+    ]
+    let html = to_html("s", messages)
+    assert !html.contains("<script>") && !html.contains("<img src=x>") && !html.contains("<b>")
+    assert html.contains("<strong>&lt;script&gt;")
+    let md = to_markdown("s", messages)
+    assert md.contains("## You") && md.contains("````")
+}
+
+test "screen: one call unfolds by itself" {
+    let c = new_chat()
+    for id in ["a", "b"] {
+        c.tool_started(id, "read", "{\"path\":\"$id.txt\"}")
+        c.tool_finished(id, "${id}1\n${id}2\n${id}3\n${id}4\n${id}5\n${id}6\n${id}7")
+    }
+    assert !shown(mut c).contains("a7") && !shown(mut c).contains("b7")
+    key(mut c, 't', terminal.MOD_CTRL)
+    let newest = shown(mut c)
+    assert newest.contains("b7") && !newest.contains("a7")
+    key(mut c, terminal.KEY_UP, terminal.MOD_ALT)
+    key(mut c, 't', terminal.MOD_CTRL)
+    let both = shown(mut c)
+    assert both.contains("a7") && both.contains("> read a.txt")
+}
+
+test "screen: a list to pick from" {
+    let c = new_chat()
+    c.open_picker("model", ["here/a", "here/b", "cc/haiku"], 0)
+    assert shown(mut c).contains("> here/a")
+    key(mut c, terminal.KEY_DOWN, 0)
+    key(mut c, terminal.KEY_DOWN, 0)
+    assert shown(mut c).contains("> cc/haiku")
+    key(mut c, terminal.KEY_ENTER, 0)
+    assert c.picked is .Some(.Some(2))
+    c.open_picker("model", ["here/a"], 0)
+    key(mut c, terminal.KEY_ESCAPE, 0)
+    assert c.picked is .Some(.None)
+}
+
+test "claude is not told twice about its own skills" {
+    let context = "rules\n- a: one (/h/.claude/skills/a/SKILL.md)\n- b: two (/h/.agents/skills/b/SKILL.md)"
+    assert without_own_skills(context, "/h") == "rules\n- b: two (/h/.agents/skills/b/SKILL.md)"
+}
+
+test "claude: everything below the process is found" {
+    let table = "  10     1\n  11    10\n  12    11\n  13     1\n  14    12\n"
+    let found = descendants(table, 10)
+    assert found.len() == 3
+    assert found.contains(11) && found.contains(14) && !found.contains(13)
+}

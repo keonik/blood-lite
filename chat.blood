@@ -23,6 +23,8 @@ pub struct Entry {
     pub done: bool = false
     /// Show the end of long output rather than the start.
     pub tail: bool = false
+    /// Unfolded on its own.
+    pub open: bool = false
 }
 
 pub struct Chat {
@@ -48,6 +50,20 @@ pub struct Chat {
     pub used: u64 = 0
     pub window: u64 = 0
     pub tick: u64 = 0
+    /// A list being chosen from, when not empty.
+    pub picker: Vec<str> = []
+    pub picker_title: str = ""
+    pub picker_at: u64 = 0
+    /// `Some(None)` when the list was left without choosing.
+    pub picked: Option<Option<u64>> = .None
+    /// Commands beyond the built-in ones: templates and skills.
+    pub extra: Vec<(str, str)> = []
+    /// The tool call Ctrl+T unfolds, as an index into `log`.
+    pub selected: Option<u64> = .None
+    /// Scroll so the selected call is visible at the next draw.
+    pub reveal: bool = false
+    /// Images waiting for the next prompt.
+    pub attached: u64 = 0
 }
 
 pub fn new_chat() -> Chat {
@@ -55,18 +71,30 @@ pub fn new_chat() -> Chat {
 }
 
 /// The slash commands, as `name` and what it does.
-pub const COMMANDS: [(str, str); 8] = [
+pub const COMMANDS: [(str, str); 13] = [
     ("/help", "keys and commands"),
-    ("/model", "show or set the model: /model NAME"),
+    ("/model", "pick a model, or /model provider/id"),
     ("/permissions", "show or set the mode: /permissions ask|auto|yolo"),
     ("/compact", "summarise the older history now"),
     ("/clear", "start a new session"),
-    ("/resume", "list sessions, or continue one: /resume ID"),
-    ("/expand", "show or fold tool output (Ctrl+O)"),
+    ("/resume", "pick a session, or /resume ID"),
+    ("/tree", "go back to an earlier prompt, keeping both branches"),
+    ("/fork", "new session from before an earlier prompt"),
+    ("/clone", "copy this session"),
+    ("/export", "write it out: /export [file.html or file.md]"),
+    ("/image", "attach an image: /image PATH"),
+    ("/expand", "show or fold all tool output (Ctrl+O)"),
     ("/quit", "leave"),
 ]
 
-pub const KEY_HELP: str = "Enter sends. Shift+Enter or Alt+Enter adds a line. Up/Down recall earlier prompts. PgUp/PgDn scroll. Ctrl+O expands tool output. Esc or Ctrl+C interrupts. Ctrl+C twice, Ctrl+D or /quit leaves."
+pub fn is_command(name: str) -> bool {
+    for command in COMMANDS {
+        if command.0 == name { return true }
+    }
+    false
+}
+
+pub const KEY_HELP: str = "Enter sends. Shift+Enter or Alt+Enter adds a line. Up/Down recall earlier prompts. PgUp/PgDn scroll. Ctrl+O unfolds all tool output; Alt+Up/Alt+Down choose one call and Ctrl+T unfolds it. Esc or Ctrl+C interrupts. Ctrl+C twice, Ctrl+D or /quit leaves."
 
 pub struct Command {
     pub name: str
@@ -106,15 +134,17 @@ pub fn Chat.close_stream(mut c: Chat) {
 /// The line that stands for a call: the command, or the file.
 pub fn tool_title(name: str, arguments: str) -> str {
     let root = std.json.Cursor.new(std.bytes.of_str(arguments))
-    if name == "bash" { return "$$ ${text_field(root, "command")}" }
+    if name == "bash" || name == "Bash" { return "$$ ${text_field(root, "command")}" }
     let path = text_field(root, "path")
+    // Claude Code's tools call it this.
+    if path.is_empty() { path = text_field(root, "file_path") }
     if path.is_empty() { return "$name ${preview(arguments)}" }
     "$name $path"
 }
 
 pub fn Chat.tool_started(mut c: Chat, id: str, name: str, arguments: str) {
     c.close_stream()
-    c.log.push(Entry { kind: .Tool, text: tool_title(name, arguments), id: id.clone(), tail: name == "bash" })
+    c.log.push(Entry { kind: .Tool, text: tool_title(name, arguments), id: id.clone(), tail: name == "bash" || name == "Bash" })
 }
 
 pub fn Chat.tool_finished(mut c: Chat, id: str, output: str) {
@@ -131,6 +161,7 @@ pub fn Chat.tool_finished(mut c: Chat, id: str, output: str) {
 
 /// Redraws the transcript of a saved session.
 pub fn Chat.replay(mut c: Chat, messages: [Message]) {
+    c.selected = .None
     for i in 0..messages.len {
         let role = messages[i].role.clone()
         if role == "user" {
@@ -166,6 +197,7 @@ priv fn submit(mut c: Chat) {
     }
     c.history.push(text.clone())
     c.history_at = c.history.len()
+    c.selected = .None
     c.push(.Prompt, text)
     c.scroll_back = 0
     c.submitted = .Some(text)
@@ -184,13 +216,79 @@ priv fn recall(mut c: Chat, back: bool) {
 }
 
 /// The commands that complete what is being typed.
-pub fn matching_commands(input: str) -> Vec<str> {
-    let found: Vec<str> = []
+pub fn matching_commands(input: str, extra: [(str, str)]) -> Vec<(str, str)> {
+    let found: Vec<(str, str)> = []
     if !input.starts_with("/") || input.contains(" ") || input.contains("\n") { return found }
     for command in COMMANDS {
-        if command.0.starts_with(input) { found.push(command.0.clone()) }
+        if command.0.starts_with(input) { found.push((command.0.clone(), command.1.clone())) }
+    }
+    for i in 0..extra.len {
+        if extra[i].0.starts_with(input) { found.push(extra[i].clone()) }
     }
     found
+}
+
+priv fn pick_key(mut c: Chat, code: u32, page_size: u64) {
+    let last = c.picker.len() - 1
+    if code == terminal.KEY_UP {
+        c.picker_at = if c.picker_at > 0 { c.picker_at - 1 } else { last }
+    } else if code == terminal.KEY_DOWN {
+        c.picker_at = if c.picker_at < last { c.picker_at + 1 } else { 0 }
+    } else if code == terminal.KEY_PAGE_UP {
+        c.picker_at = if c.picker_at > page_size { c.picker_at - page_size } else { 0 }
+    } else if code == terminal.KEY_PAGE_DOWN {
+        c.picker_at = std.num.min(c.picker_at + page_size, last)
+    } else if code == terminal.KEY_ENTER {
+        c.picked = .Some(.Some(c.picker_at))
+    } else if code == terminal.KEY_ESCAPE {
+        c.picked = .Some(.None)
+    }
+}
+
+/// Opens a list, starting at its last row when the newest is at the bottom.
+pub fn Chat.open_picker(mut c: Chat, title: str, items: Vec<str>, at: u64) {
+    c.picker_title = title.clone()
+    c.picker_at = std.num.min(at, if items.len() > 0 { items.len() - 1 } else { 0 })
+    c.picker = items.clone()
+    c.picked = .None
+}
+
+/// Moves the selection to the tool call before or after it.
+priv fn select_tool(mut c: Chat, back: bool) {
+    let n = c.log.len()
+    let at = c.selected ?? n
+    if back {
+        let i = at
+        while i > 0 {
+            i -= 1
+            if c.log[i].kind == .Tool {
+                c.selected = .Some(i)
+                c.reveal = true
+                return
+            }
+        }
+    } else {
+        let i = at + 1
+        while i < n {
+            if c.log[i].kind == .Tool {
+                c.selected = .Some(i)
+                c.reveal = true
+                return
+            }
+            i += 1
+        }
+        c.selected = .None
+        c.scroll_back = 0
+    }
+}
+
+priv fn toggle_one(mut c: Chat) {
+    if c.selected.is_none() { select_tool(mut c, true) }
+    let .Some(i) = c.selected else { return }
+    if i < c.log.len() {
+        c.log[i].open = !c.log[i].open
+        c.reveal = true
+    }
 }
 
 priv fn page(rows: u64) -> u64 {
@@ -217,9 +315,14 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
             c.input.clear()
         }
         c.armed = true
+        if !c.picker.is_empty() { c.picked = .Some(.None) }
         return
     }
     c.armed = false
+    if !c.picker.is_empty() {
+        pick_key(mut c, code, page(rows))
+        return
+    }
     if code == terminal.KEY_PAGE_UP {
         c.scroll_back += page(rows)
         return
@@ -231,6 +334,14 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
     }
     if ctrl && code == 'o' {
         c.expanded = !c.expanded
+        return
+    }
+    if ctrl && code == 't' {
+        toggle_one(mut c)
+        return
+    }
+    if mods == terminal.MOD_ALT && (code == terminal.KEY_UP || code == terminal.KEY_DOWN) {
+        select_tool(mut c, code == terminal.KEY_UP)
         return
     }
     if ctrl && code == 'd' && c.input.is_empty() && !c.busy {
@@ -254,8 +365,8 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
         return
     }
     if code == terminal.KEY_TAB {
-        let found = matching_commands(c.input.text())
-        if found.len() > 0 { c.input.set_text("${found[0]} ") }
+        let found = matching_commands(c.input.text(), c.extra)
+        if found.len() > 0 { c.input.set_text("${found[0].0} ") }
         return
     }
     // Up and down move within the text, and reach for history from its first and last lines.
@@ -280,40 +391,61 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
 struct Line {
     kind: EntryKind
     text: str
+    bold: bool = false
+    code: bool = false
+    marks: Vec<Mark> = []
+}
+
+/// Appends `text` wrapped to `width` columns, each line keeping the styles that fall in it.
+priv fn wrap_marked(kind: EntryKind, text: str, bold: bool, code: bool, marks: [Mark], width: u64, mut out: Vec<Line>) {
+    let start: u64 = 0
+    while start < text.len() {
+        let brk = ui.tokens.wrap_break(text, start, text.len(), width)
+        let here: Vec<Mark> = []
+        for i in 0..marks.len {
+            let from = std.num.max(marks[i].start, start)
+            let to = std.num.min(marks[i].end, brk.end)
+            if from < to { here.push(Mark { start: from - start, end: to - start, code: marks[i].code }) }
+        }
+        out.push(Line { kind, text: text[start..brk.end].clone(), bold, code, marks: here })
+        if brk.next <= start { break }
+        start = brk.next
+    }
+    if text.is_empty() { out.push(Line { kind, text: "", bold, code }) }
 }
 
 /// Appends `text` wrapped to `width` columns.
 priv fn wrap(kind: EntryKind, text: str, width: u64, mut out: Vec<Line>) {
     let flat = text.replace("\t", "    ").replace("\r", "")
     for part in flat.split("\n") {
-        if part.is_empty() {
-            out.push(Line { kind, text: "" })
-            continue
-        }
-        let start: u64 = 0
-        while start < part.len() {
-            let brk = ui.tokens.wrap_break(part, start, part.len(), width)
-            out.push(Line { kind, text: part[start..brk.end].clone() })
-            if brk.next <= start { break }
-            start = brk.next
-        }
+        wrap_marked(kind, part, false, false, [], width, mut out)
     }
 }
 
 const FOLD: u64 = 5
 
-priv fn entry_lines(entry: Entry, width: u64, expanded: bool) -> Vec<Line> {
+priv fn entry_lines(entry: Entry, width: u64, expanded: bool, selected: bool) -> Vec<Line> {
     let out: Vec<Line> = []
     if entry.kind == .Prompt {
         out.push(Line { kind: .Note, text: "" })
         wrap(entry.kind, "> ${entry.text.trim()}", width, mut out)
         return out
     }
+    if entry.kind == .Reply {
+        for block in parse_markdown(entry.text.trim().replace("\t", "    ")) {
+            let code = block.kind == .Code
+            let text: str = if code { "  ${block.text}" } else { block.text.clone() }
+            wrap_marked(.Reply, text, block.kind == .Heading, code, block.marks, width, mut out)
+        }
+        return out
+    }
     if entry.kind != .Tool {
         wrap(entry.kind, entry.text.trim(), width, mut out)
         return out
     }
-    let title: str = if expanded { entry.text.clone() } else { preview(entry.text) }
+    let unfolded = expanded || entry.open
+    let title: str = if unfolded { entry.text.clone() } else { preview(entry.text) }
+    if selected { title = "> $title" }
     wrap(.Tool, title, width, mut out)
     if !entry.done {
         out.push(Line { kind: .Note, text: "  ..." })
@@ -322,14 +454,15 @@ priv fn entry_lines(entry: Entry, width: u64, expanded: bool) -> Vec<Line> {
     let body: Vec<Line> = []
     wrap(.Note, entry.output.trim(), if width > 2 { width - 2 } else { 1 }, mut body)
     let total = body.len()
-    let folded = !expanded && total > FOLD
+    let folded = !unfolded && total > FOLD
     let first = if folded && entry.tail { total - FOLD } else { 0 }
     let count = if folded { FOLD } else { total }
-    if folded && entry.tail { out.push(Line { kind: .Note, text: "  ... ${total - FOLD} earlier lines (Ctrl+O)" }) }
+    let key: str = if selected { "Ctrl+T" } else { "Ctrl+O" }
+    if folded && entry.tail { out.push(Line { kind: .Note, text: "  ... ${total - FOLD} earlier lines ($key)" }) }
     for i in first..first + count {
         out.push(Line { kind: .Note, text: "  ${body[i].text}" })
     }
-    if folded && !entry.tail { out.push(Line { kind: .Note, text: "  ... ${total - FOLD} more lines (Ctrl+O)" }) }
+    if folded && !entry.tail { out.push(Line { kind: .Note, text: "  ... ${total - FOLD} more lines ($key)" }) }
     out
 }
 
@@ -339,11 +472,19 @@ priv fn visible_lines(mut c: Chat, width: u64, height: u64) -> Vec<Line> {
     let blocks: Vec<Vec<Line>> = []
     let total: u64 = 0
     let at = c.log.len()
-    while at > 0 && total < height + c.scroll_back {
+    let chosen = c.selected ?? at
+    while at > 0 && (total < height + c.scroll_back || (c.reveal && at > chosen)) {
         at -= 1
-        let block = entry_lines(c.log[at], width, c.expanded)
+        let block = entry_lines(c.log[at], width, c.expanded, at == chosen)
         total += block.len()
         blocks.push(move block)
+        if c.reveal && at == chosen {
+            // Its title line `total` lines up from the newest must be on screen.
+            if total > height + c.scroll_back || total <= c.scroll_back {
+                c.scroll_back = if total > height { total - height } else { 0 }
+            }
+            c.reveal = false
+        }
     }
     let most = if total > height { total - height } else { 0 }
     c.scroll_back = std.num.min(c.scroll_back, most)
@@ -355,7 +496,7 @@ priv fn visible_lines(mut c: Chat, width: u64, height: u64) -> Vec<Line> {
         next -= 1
         for i in 0..blocks[next].len() {
             if index >= first && lines.len() < height {
-                lines.push(Line { kind: blocks[next][i].kind, text: blocks[next][i].text.clone() })
+                lines.push(Line { kind: blocks[next][i].kind, text: blocks[next][i].text.clone(), bold: blocks[next][i].bold, code: blocks[next][i].code, marks: blocks[next][i].marks.clone() })
             }
             index += 1
         }
@@ -371,6 +512,7 @@ priv fn spinner(tick: u64) -> str {
 priv fn state_line(c: Chat) -> str {
     if c.armed && !c.busy { return "Ctrl+C again to exit" }
     if !c.question.is_empty() { return "y yes | n no | a always | Esc stop" }
+    if !c.picker.is_empty() { return "Up/Down choose | Enter select | Esc cancel" }
     if c.scroll_back > 0 { return "scrolled up | PgDn for newer" }
     if c.busy { return "${spinner(c.tick)} working | Esc interrupts" }
     "Enter sends | Shift+Enter newline | /help"
@@ -378,24 +520,80 @@ priv fn state_line(c: Chat) -> str {
 
 priv fn info_line(c: Chat) -> str {
     let share = if c.window > 0 { c.used * 100 / c.window } else { 0 }
-    "${c.model} | ${c.mode} | ctx ${share}% of ${c.window / 1000}k | ${c.session}"
+    let line: str = "${c.model} | ${c.mode} | ctx ${share}% of ${c.window / 1000}k | ${c.session}"
+    if c.attached > 0 { line = "${c.attached} image(s) attached | $line" }
+    line
+}
+
+priv fn clean(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    terminal.push_sanitized(mut out, text, false)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn draw_line(mut v: tui.View<TuiMsg>, line: Line) {
+    let dim = line.kind == .Note || line.kind == .Reasoning
+    let italic = line.kind == .Reasoning
+    let bold = line.bold || line.kind == .Prompt || line.kind == .Tool
+    if line.marks.is_empty() && !line.code {
+        v.text_untrusted(if line.text.is_empty() { " " } else { line.text }, tui.TextOptions { dim, bold, italic })
+        return
+    }
+    let tint = tui.Color.ansi(6u8)
+    v.rich(tui.TextOptions { bold }) { mut v =>
+        if line.code {
+            v.span(clean(if line.text.is_empty() { " " } else { line.text }), tui.Style { foreground: tint })
+        } else {
+            let at: u64 = 0
+            for mark in line.marks {
+                if mark.start > at { v.span(clean(line.text[at..mark.start].clone()), tui.Style { bold }) }
+                let part = clean(line.text[mark.start..mark.end].clone())
+                if mark.code {
+                    v.span(part, tui.Style { bold, foreground: tint })
+                } else {
+                    v.span(part, tui.Style { bold: true })
+                }
+                at = mark.end
+            }
+            if line.text.len() > at { v.span(clean(line.text[at..line.text.len()].clone()), tui.Style { bold }) }
+        }
+    }
+}
+
+/// Rows offered below the transcript: a question, a list, or the commands being typed.
+priv fn offered(c: Chat, width: u64, room: u64) -> Vec<Line> {
+    let below: Vec<Line> = []
+    if !c.question.is_empty() {
+        wrap(.Prompt, c.question, width, mut below)
+    } else if !c.picker.is_empty() {
+        below.push(Line { kind: .Prompt, text: "${c.picker_title} (${c.picker_at + 1}/${c.picker.len()})" })
+        let shown = std.num.min(c.picker.len(), if room > 2 { std.num.min(room - 1, 12) } else { 1 })
+        // Keep the chosen row in the window of rows.
+        let first = if c.picker_at + 1 > shown { c.picker_at + 1 - shown } else { 0 }
+        for i in first..first + shown {
+            let chosen = i == c.picker_at
+            let row: str = "${if chosen { "> " } else { "  " }}${c.picker[i]}"
+            if row.len() > width { row = row[0..row.floor_char_boundary(width)].clone() }
+            below.push(Line { kind: if chosen { .Prompt } else { .Note }, text: row })
+        }
+    } else {
+        let found = matching_commands(c.input.text(), c.extra)
+        for i in 0..std.num.min(found.len(), 8) {
+            let row: str = "  ${found[i].0}  ${found[i].1}"
+            if row.len() > width { row = row[0..row.floor_char_boundary(width)].clone() }
+            below.push(Line { kind: .Note, text: row })
+        }
+        if found.len() > 8 { below.push(Line { kind: .Note, text: "  ... ${found.len() - 8} more; keep typing" }) }
+    }
+    below
 }
 
 pub fn Chat.draw(mut c: Chat, mut v: tui.View<TuiMsg>, cols: u64, rows: u64) {
     let width = if cols > 1 { cols - 1 } else { 1 }
     let box_rows = std.num.min(c.input.line_count(), 6) + 2
-    let below: Vec<Line> = []
-    if !c.question.is_empty() {
-        wrap(.Prompt, c.question, width, mut below)
-    } else {
-        for name in matching_commands(c.input.text()) {
-            for command in COMMANDS {
-                if command.0 == name { below.push(Line { kind: .Note, text: "  ${command.0}  ${command.1}" }) }
-            }
-        }
-    }
     // A long question must not push the input box off the screen.
     let room = if rows > box_rows + 4 { rows - box_rows - 4 } else { 1 }
+    let below = offered(c, width, room)
     let extra = std.num.min(below.len(), room)
     let taken = box_rows + 2 + extra
     let height = if rows > taken { rows - taken } else { 1 }
@@ -406,10 +604,7 @@ pub fn Chat.draw(mut c: Chat, mut v: tui.View<TuiMsg>, cols: u64, rows: u64) {
     v.col(tui.Box { width: .Fill, height: .Fill }) { mut v =>
         v.col(tui.Box { width: .Fill, height: .Fill, justify: .End, clip: true }) { mut v =>
             for line in lines {
-                let dim = line.kind == .Note || line.kind == .Reasoning
-                let italic = line.kind == .Reasoning
-                let bold = line.kind == .Prompt || line.kind == .Tool
-                v.text_untrusted(if line.text.is_empty() { " " } else { line.text }, tui.TextOptions { dim, bold, italic })
+                draw_line(mut v, line)
             }
         }
         for i in skip..below.len() {

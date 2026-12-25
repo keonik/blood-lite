@@ -9,8 +9,10 @@ const KEEP_STEPS: u64 = 3
 /// Outputs this short cost about as much as a stub would.
 const SMALL_OUTPUT: u64 = 240
 const STUB_PREFIX: str = "[cut to save context:"
-const SUMMARY_PREFIX: str = "[Summary of the earlier conversation, written to free context]"
+pub const SUMMARY_PREFIX: str = "[Summary of the earlier conversation, written to free context]"
 const RENDER_CAP: u64 = 2000
+/// An image counts as this many bytes of request, about a thousand tokens.
+const IMAGE_BYTES: u64 = 4000
 
 pub const SUMMARY_PROMPT: str = "You compress the history of a coding session so the work can continue without it. Write a factual summary, under 400 words: the user's goal and any constraints or preferences they stated, files created or changed (with paths), commands run and what they showed, facts learned (names, values, decisions), and what remains to be done. Do not address the user and do not continue the task."
 
@@ -37,6 +39,10 @@ pub fn request_bytes(system: str, messages: [Message]) -> u64 {
     let total = system.len() + TOOL_SPECS.len()
     for i in 0..messages.len {
         total += encode_message(messages[i]).len() + 1
+        // A picture costs what its pixels cost, not what its base64 weighs.
+        for url in messages[i].images {
+            total = total + IMAGE_BYTES - std.num.min(url.len(), total)
+        }
     }
     total
 }
@@ -231,26 +237,4 @@ priv fn summarise_first(
     let after = size_of(session, system)
     std.sys.Stdio.eprintln("blood-light: compacted $cut messages into a summary, now ~$after of $window tokens")
     true
-}
-
-/// The context window a `/v1/models` listing reports for `model`, or 0.
-pub fn window_from_models(body: [u8], model: str) -> u64 {
-    try {
-        let items = std.json.Cursor.new(body).field("data")?
-        let found: u64 = 0
-        while items.next_elem()? is .Some(item) {
-            if text_field(item, "id") != model { continue }
-            let keys: [str; 4] = ["max_input_tokens", "context_window", "context_length", "max_model_len"]
-            for key in keys {
-                let value = item.get_field(key)?
-                if value is .Some(v) {
-                    if v.kind()? is .Number { found = v.as_u64()? }
-                }
-                if found > 0 { break }
-            }
-        }
-        found
-    } catch {
-        std.json.Bad { .. } => 0,
-    }
 }

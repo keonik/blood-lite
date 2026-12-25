@@ -1,0 +1,342 @@
+/// Skills and prompt templates, the way pi and Claude Code find them. A skill's name and
+/// description go into the system prompt and the model reads the rest when it needs it; a
+/// template is text the user calls by `/name`.
+namespace blood_light
+
+pub struct Skill {
+    pub name: str
+    pub description: str
+    /// The `SKILL.md`.
+    pub path: str
+    /// Offered only as `/skill:name`.
+    pub hidden: bool = false
+    /// Found in the repository rather than in the user's own folders.
+    pub project: bool = false
+}
+
+pub struct Template {
+    pub name: str
+    pub description: str
+    pub body: str
+}
+
+pub struct FrontMatter {
+    pub fields: Vec<(str, str)> = []
+    pub body: str = ""
+}
+
+pub fn FrontMatter.get(f: FrontMatter, key: str) -> str {
+    for field in f.fields {
+        if field.0 == key { return field.1.clone() }
+    }
+    ""
+}
+
+priv fn unquote(value: str) -> str {
+    let n = value.len()
+    if n >= 2 && ((value.starts_with("\"") && value.ends_with("\"")) || (value.starts_with("'") && value.ends_with("'"))) {
+        return value[1..n - 1].clone()
+    }
+    value.clone()
+}
+
+/// The `key: value` lines between two `---`, and what follows. Indented lines continue a value,
+/// which covers YAML's `>` and `|` blocks well enough for a description.
+pub fn front_matter(text: str) -> FrontMatter {
+    let all = text.replace("\r", "")
+    let out = FrontMatter { body: all.clone() }
+    if !all.starts_with("---\n") { return out }
+    let lines = all.split("\n")
+    let at: u64 = 1
+    while at < lines.len() && lines[at] != "---" {
+        let line = lines[at].clone()
+        at += 1
+        if line.starts_with(" ") || line.starts_with("\t") {
+            let n = out.fields.len()
+            if n > 0 {
+                let more = line.trim().clone()
+                if out.fields[n - 1].1.is_empty() {
+                    out.fields[n - 1].1 = more
+                } else {
+                    out.fields[n - 1].1.push(" ")
+                    out.fields[n - 1].1.push(more)
+                }
+            }
+            continue
+        }
+        let colon: u64 = try { line.find(":")? } catch { NotFound { .. } => continue }
+        let value: str = line[colon + 1..line.len()].trim().clone()
+        if value == ">" || value == "|" || value == ">-" || value == "|-" { value = "" }
+        out.fields.push((line[0..colon].clone(), unquote(value)))
+    }
+    if at >= lines.len() { return FrontMatter { body: all.clone() } }
+    let rest: Vec<str> = []
+    for i in at + 1..lines.len() {
+        rest.push(lines[i].clone())
+    }
+    out.body = std.text.join(rest, "\n")
+    out
+}
+
+priv fn names_in(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    try {
+        for entry in std.sys.Fs.list(dir)? {
+            names.push(entry.name.clone())
+        }
+    } catch {
+        std.sys.IoError { .. } => return [],
+    }
+    names.sort()
+    names
+}
+
+priv fn text_of(path: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        if !std.sys.Fs.exists(path)? { return .None }
+        let raw = std.sys.Fs.read(path)?
+        .Some(std.text.from_utf8_lossy(raw.view_of()))
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
+priv fn add_skill(path: str, folder: str, text: str, project: bool, mut found: Vec<Skill>) {
+    let meta = front_matter(text)
+    let name = meta.get("name")
+    if name.is_empty() { name = folder.clone() }
+    let description = meta.get("description")
+    if description.is_empty() { return }
+    // The first one found keeps the name.
+    for old in found {
+        if old.name == name { return }
+    }
+    if description.len() > 1024 { description = description[0..description.floor_char_boundary(1024)].clone() }
+    found.push(Skill { name, description, path: path.clone(), hidden: meta.get("disable-model-invocation") == "true", project })
+}
+
+priv fn scan_skills(dir: str, depth: u64, project: bool, mut found: Vec<Skill>) needs { std.sys.Fs } {
+    for name in names_in(dir) {
+        if name.starts_with(".") || name == "node_modules" { continue }
+        let child = std.path.join(dir, name)
+        let file = std.path.join(child, "SKILL.md")
+        if text_of(file) is .Some(text) {
+            add_skill(file, name, text, project, mut found)
+        } else if depth > 0 {
+            scan_skills(child, depth - 1, project, mut found)
+        }
+    }
+}
+
+/// The user's skills, then the project's, from the nearest directory up to its root.
+pub fn load_skills(home: str, dirs: [str]) -> Vec<Skill> needs { std.sys.Fs } {
+    let found: Vec<Skill> = []
+    let own: [str; 3] = [".blood-light/skills", ".claude/skills", ".agents/skills"]
+    for folder in own {
+        scan_skills(std.path.join(home, folder), 2, false, mut found)
+    }
+    for i in 0..dirs.len {
+        if dirs[i] != home { scan_skills(std.path.join(dirs[i], ".claude/skills"), 2, true, mut found) }
+    }
+    found
+}
+
+/// Directories the model may read so it can follow a skill. A project's skill that is really a
+/// link to somewhere outside the project gets no such permission.
+pub fn skill_grants(skills: [Skill], home: str, root: str) -> Vec<str> needs { std.sys.Fs } {
+    let grants: Vec<str> = []
+    for i in 0..skills.len {
+        let dir: str = std.path.parent(skills[i].path) ?? ""
+        let real = canonical(root, dir)
+        if real == "/" || real == home { continue }
+        if skills[i].project && below(root, real).is_none() { continue }
+        grants.push(real)
+    }
+    grants
+}
+
+/// The system prompt section that offers the skills.
+pub fn skill_section(skills: [Skill]) -> str {
+    let lines: str = ""
+    for i in 0..skills.len {
+        if skills[i].hidden { continue }
+        lines.push("\n- ${skills[i].name}: ${skills[i].description} (${skills[i].path})")
+    }
+    if lines.is_empty() { return "" }
+    "\n\nSkills are instructions for particular kinds of work. When a task matches one of these, read its file with the read tool before starting and follow it; paths in it are relative to its directory.$lines"
+}
+
+/// The `.md` files directly in `dir`. The first one found keeps a name.
+priv fn scan_templates(dir: str, mut found: Vec<Template>) needs { std.sys.Fs } {
+    for file in names_in(dir) {
+        if !file.ends_with(".md") { continue }
+        let name: str = file[0..file.len() - 3].clone()
+        let taken = false
+        for old in found {
+            if old.name == name { taken = true }
+        }
+        if taken || name.contains(" ") { continue }
+        if text_of(std.path.join(dir, file)) is .Some(text) {
+            let meta = front_matter(text)
+            let description = meta.get("description")
+            if description.is_empty() {
+                for line in meta.body.split("\n") {
+                    if line.trim().is_empty() { continue }
+                    description = line.trim().clone()
+                    break
+                }
+            }
+            let hint = meta.get("argument-hint")
+            if !hint.is_empty() { description = "$hint $description" }
+            found.push(Template { name, description, body: meta.body.trim().clone() })
+        }
+    }
+}
+
+pub fn load_templates(home: str, root: str) -> Vec<Template> needs { std.sys.Fs } {
+    let found: Vec<Template> = []
+    scan_templates(std.path.join(home, ".blood-light/prompts"), mut found)
+    if root != home { scan_templates(std.path.join(root, ".blood-light/prompts"), mut found) }
+    found
+}
+
+/// Words as a shell would split them: quotes group, a backslash keeps the next byte. A quote
+/// inside a word, such as an apostrophe, is an ordinary character.
+pub fn split_args(text: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let word = std.bytes.Bytes.new()
+    let started = false
+    let quote_byte: u8 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        let c = text.byte(i)
+        if quote_byte != 0 {
+            if c == quote_byte { quote_byte = 0 } else { word.push_byte(c) }
+        } else if c == ' ' || c == '\n' || c == '\t' {
+            if started { words.push(std.text.from_utf8_lossy(word.view_of())) }
+            word.clear()
+            started = false
+        } else if c == '\\' && i + 1 < text.len() {
+            i += 1
+            word.push_byte(text.byte(i))
+            started = true
+        } else if (c == '"' || c == '\'') && !started {
+            quote_byte = c
+            started = true
+        } else {
+            word.push_byte(c)
+            started = true
+        }
+        i += 1
+    }
+    if started { words.push(std.text.from_utf8_lossy(word.view_of())) }
+    words
+}
+
+priv fn join_from(args: [str], first: u64, count: u64) -> str {
+    let out: str = ""
+    let i = first
+    while i < args.len && i - first < count {
+        if i > first { out.push(" ") }
+        out.push(args[i])
+        i += 1
+    }
+    out
+}
+
+/// The value of what is inside `${...}` or follows `$`: `2`, `@`, `ARGUMENTS`, `1:-x`, `@:2:1`.
+priv fn substitute(spec: str, args: [str]) -> Option<str> {
+    let parts = spec.split(":")
+    let head = parts[0].clone()
+    let all = head == "@" || head == "ARGUMENTS"
+    let n: u64 = std.num.parse_u64(head) ?? 0
+    if !all && n == 0 { return .None }
+    let value: str = if all { join_from(args, 0, args.len) } else if n <= args.len { args[n - 1].clone() } else { "" }
+    if parts.len() == 1 { return .Some(value) }
+    if parts[1].starts_with("-") {
+        if !value.is_empty() { return .Some(value) }
+        let fallback: str = spec[head.len() + 2..spec.len()].clone()
+        return .Some(fallback)
+    }
+    if !all { return .None }
+    let first: u64 = std.num.parse_u64(parts[1]) ?? 1
+    let count: u64 = args.len
+    if parts.len() > 2 { count = std.num.parse_u64(parts[2]) ?? args.len }
+    .Some(join_from(args, if first > 0 { first - 1 } else { 0 }, count))
+}
+
+/// Fills `$$1`, `$$@`, `$$ARGUMENTS`, `$${1:-default}` and `$${@:N:L}`. Arguments are not expanded
+/// again.
+pub fn expand_template(body: str, args: [str]) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < body.len() {
+        let c = body.byte(i)
+        if c != '$' || i + 1 >= body.len() {
+            out.push_byte(c)
+            i += 1
+            continue
+        }
+        let next = body.byte(i + 1)
+        let end = i + 1
+        let spec: str = ""
+        if next == '{' {
+            let close = i + 2
+            while close < body.len() && body.byte(close) != '}' { close += 1 }
+            if close < body.len() {
+                spec = body[i + 2..close].clone()
+                end = close + 1
+            }
+        } else if next == '@' {
+            spec = "@"
+            end = i + 2
+        } else if body[i + 1..body.len()].starts_with("ARGUMENTS") {
+            spec = "ARGUMENTS"
+            end = i + 10
+        } else {
+            while end < body.len() && body.byte(end) >= '0' && body.byte(end) <= '9' { end += 1 }
+            spec = body[i + 1..end].clone()
+        }
+        let value: Option<str> = if spec.is_empty() { .None } else { substitute(spec, args) }
+        if value is .Some(text) {
+            out.push_str(text)
+            i = end
+        } else {
+            out.push_byte(c)
+            i += 1
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// The prompt a `/name` or `/skill:name` stands for, or `None` if there is no such thing.
+pub fn expand_command(text: str, templates: [Template], skills: [Skill]) -> Option<str> needs { std.sys.Fs } {
+    if !text.starts_with("/") { return .None }
+    let words = split_args(text)
+    if words.len() == 0 { return .None }
+    let name: str = words[0][1..words[0].len()].clone()
+    let args: Vec<str> = []
+    for i in 1..words.len() {
+        args.push(words[i].clone())
+    }
+    if name.starts_with("skill:") {
+        let wanted: str = name[6..name.len()].clone()
+        for i in 0..skills.len {
+            if skills[i].name != wanted { continue }
+            let path = skills[i].path.clone()
+            let .Some(body) = text_of(path) else { return .None }
+            let asked: str = text[words[0].len()..text.len()].trim().clone()
+            let out: str = "Follow the skill '$wanted' from $path:\n\n${front_matter(body).body.trim()}"
+            if !asked.is_empty() {
+                out.push("\n\n")
+                out.push(asked)
+            }
+            return .Some(out)
+        }
+        return .None
+    }
+    for i in 0..templates.len {
+        if templates[i].name == name { return .Some(expand_template(templates[i].body, args)) }
+    }
+    .None
+}

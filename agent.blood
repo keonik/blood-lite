@@ -26,6 +26,17 @@ pub fn system_prompt(cwd: str) -> str {
     "You are a coding agent working in $cwd. You have four tools: read, write, edit and bash. Use them to do the task yourself rather than describing how. Refer to files in that directory by relative path. bash already starts there, so never prefix a command with cd; some commands, files outside that directory and files that hold secrets need the user's permission, and single plain commands are the most likely to be allowed. Read a file before you edit it, and run code to check that it works. When the task is done, reply with a short plain-text summary and no tool call."
 }
 
+/// Claude Code lists the skills under `~/.claude` itself.
+pub fn without_own_skills(context: str, home: str) -> str {
+    if home.is_empty() { return context.clone() }
+    let own = "($home/.claude/skills/"
+    let kept: Vec<str> = []
+    for line in context.split("\n") {
+        if !(line.starts_with("- ") && line.contains(own)) { kept.push(line.clone()) }
+    }
+    std.text.join(kept, "\n")
+}
+
 pub fn run_turn(
     mut session: Session,
     mut policy: Policy,
@@ -34,7 +45,15 @@ pub fn run_turn(
     max_turns: u64,
     window: u64,
 ) -> Outcome needs { Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
-    session.add(user_message(prompt))?
+    let choice = Model.choice()
+    if choice.kind == .ClaudeCli {
+        // Claude Code has its own instructions for its own tools; it gets only what we add to ours.
+        let base = system_prompt(policy.cwd)
+        let extra: str = if system.starts_with(base) { system[base.len()..system.len()].trim().clone() } else { system.clone() }
+        return claude_turn(mut session, policy.mode, prompt, without_own_skills(extra, policy.home), choice, Model.echo())?
+    }
+    let images = std.mem.replace(mut session.attach, [])
+    session.add(Message { role: "user", content: prompt.clone(), images })?
     for turn in 0..max_turns {
         if Interrupt.pending() || !make_room(mut session, system, window)? { return .Interrupted }
         let history: Vec<Message> = [Message { role: "system", content: system.clone() }]
