@@ -1,0 +1,236 @@
+/// The permission gate. Symlink cases use a real temporary directory.
+namespace blood_agent
+
+/// Answers each question with the next scripted answer, then no.
+layer Approver.Script(move answers: Vec<Answer>): Approver {
+    let next: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+
+    fn ask(question: str) -> Answer {
+        answers.get_cloned(next.fetch_add(1, std.sync.Ordering.SeqCst)) ?? Answer.No
+    }
+}
+
+priv fn policy(mode: Mode) -> Policy {
+    Policy { mode, cwd: "/work/p", in_git: true, can_prompt: true }
+}
+
+priv fn word(v: Verdict) -> str {
+    match v {
+        .Allow(_) => "allow",
+        .Deny(_) => "deny",
+        .Ask(_) => "ask",
+    }
+}
+
+priv fn bash_in(mode: Mode, command: str) -> str {
+    word(judge_bash(policy(mode), command))
+}
+
+test "read-only commands run in auto mode; ask asks; yolo allows" {
+    let safe: [str; 10] = [
+        "ls -la", "cat a.txt", "grep -rn 'fn main' .", "rg --files", "find . -name '*.blood'",
+        "git status", "git diff HEAD~1", "git log --oneline -5", "wc -l *.py", "pwd",
+    ]
+    for command in safe {
+        assert bash_in(Mode.Auto, command) == "allow"
+        assert bash_in(Mode.Ask, command) == "ask"
+        assert bash_in(Mode.Yolo, command) == "allow"
+    }
+    assert bash_in(Mode.Auto, "lsof") == "ask"
+    assert bash_in(Mode.Auto, "rm -rf .") == "ask"
+    assert bash_in(Mode.Auto, "git push") == "ask"
+    assert bash_in(Mode.Auto, "blood test") == "ask"
+    assert bash_in(Mode.Auto, "pytest") == "ask"
+    assert bash_in(Mode.Yolo, "rm -rf /") == "allow"
+}
+
+test "no chaining, redirecting or substituting slips past" {
+    let sneaky: [str; 16] = [
+        "ls; rm -rf /", "ls && rm x", "ls || rm x", "ls | sh", "ls & rm x", "ls `rm x`", "ls $(rm x)",
+        "ls\nrm x", "ls\rrm x", "cat a > /etc/b", "cat a >> b", "cat <(rm x)", "echo 'a;b'", "ls \\; rm",
+        "cat $$HOME/x", "ls ;",
+    ]
+    for command in sneaky {
+        assert has_shell_syntax(command)
+        assert bash_in(Mode.Auto, command) == "ask"
+        let granted = policy(Mode.Auto)
+        granted.allow_bash.push("ls")
+        granted.allow_bash.push("cat")
+        granted.allow_bash.push("echo")
+        assert word(judge_bash(granted, command)) == "ask"
+    }
+}
+
+test "flags that execute or write are not read-only, however they are spelled" {
+    let risky: [str; 14] = [
+        "find . -delete", "find . -exec rm {} +", "find . '-delete'", "find . -ex''ec x", "find . -fprint0 /tmp/x",
+        "find . {-delete,}", "find . *", "rg --pre sh x", "rg --pre=sh x", "rg x *",
+        "git diff --output=/tmp/x", "git diff --outp=/tmp/x", "git log --ext-diff", "git diff --textconv",
+    ]
+    for command in risky {
+        assert !is_read_only(command, true)
+    }
+    assert is_read_only("git status", true)
+    assert !is_read_only("git status", false)
+    assert !is_read_only("cat 'unclosed", true)
+}
+
+test "a rule covers whole words only" {
+    assert matches_rule("blood test -k x", "blood test")
+    assert matches_rule("blood   test", "blood test")
+    assert !matches_rule("blood testify", "blood test")
+    assert !matches_rule("blood", "blood test")
+    assert !matches_rule("blood test; rm x", "blood test")
+    // The user typed exactly this.
+    assert matches_rule("cd a && make", "cd a && make")
+    assert !matches_rule("cd a && make all", "cd a && make")
+    assert !matches_rule("ls", "")
+}
+
+test "always remembers the program or subcommand, the whole command for risky ones" {
+    assert remember_rule("git commit -m x") == "git commit"
+    assert remember_rule("ls -la src") == "ls"
+    assert remember_rule("git -C /x status") == "git -C /x status"
+    assert remember_rule("rm -rf build") == "rm -rf build"
+    assert remember_rule("python3 a.py") == "python3 a.py"
+    assert remember_rule("make; rm x") == "make; rm x"
+}
+
+test "writes: inside, outside, dot-dot, absolute, protected, allowed" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/work/p/.git")?
+        let auto = policy(Mode.Auto)
+        let cases: [(str, str); 9] = [
+            ("a.txt", "allow"),
+            ("sub/new/a.txt", "allow"),
+            ("/work/p/a.txt", "allow"),
+            ("sub/../../q/a.txt", "deny"),
+            ("../a.txt", "deny"),
+            ("/etc/passwd", "deny"),
+            ("/work/p2/a.txt", "deny"),
+            (".GIT/config", "ask"),
+            (".blood-agent/permissions.json", "ask"),
+        ]
+        for case in cases {
+            assert word(judge_write(auto, canonical(auto.cwd, case.0))) == case.1
+        }
+        assert canonical(auto.cwd, "a/./b/../c") == "/work/p/a/c"
+        assert word(judge_write(policy(Mode.Ask), "/work/p/a")) == "ask"
+        assert word(judge_write(policy(Mode.Ask), "/etc/a")) == "deny"
+        assert word(judge_write(policy(Mode.Yolo), "/etc/a")) == "allow"
+        let granted = policy(Mode.Ask)
+        granted.allow_paths.push("/work/shared")
+        assert word(judge_write(granted, "/work/shared/x")) == "allow"
+        assert word(judge_write(granted, "/work/shared2/x")) == "deny"
+        assert word(judge_write(granted, "/work/shared/.git/config")) == "deny"
+    }
+}
+
+test "symlinks are followed, dangling ones too" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.keep(move std.r#test.TempDir.with_prefix("ba-perm")?)
+        let base = canonical("/", dir)
+        let cwd = std.path.join(base, "proj")
+        let out = std.path.join(base, "out")
+        std.sys.Fs.make_dir_all(cwd)?
+        std.sys.Fs.make_dir_all(out)?
+        std.sys.Fs.symlink(out, std.path.join(cwd, "door"))?
+        std.sys.Fs.symlink(std.path.join(out, "not-yet"), std.path.join(cwd, "dangling"))?
+        std.sys.Fs.symlink("../out", std.path.join(cwd, "relative"))?
+        std.sys.Fs.symlink("loop", std.path.join(cwd, "loop"))?
+        let rules = Policy { mode: Mode.Auto, cwd: cwd.clone() }
+        let doors: [str; 4] = ["door/x", "dangling", "relative/x", "door/../x"]
+        for path in doors {
+            let real = canonical(cwd, path)
+            assert word(judge_write(rules, real)) == "deny"
+        }
+        assert canonical(cwd, "door/x") == std.path.join(out, "x")
+        // `..` after a link is taken from where the link leads.
+        assert canonical(cwd, "door/../x") == std.path.join(base, "x")
+        assert word(judge_write(rules, canonical(cwd, "loop/x"))) == "deny"
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "one-shot: a denied write tells the model why and nothing is written" {
+    let script: Vec<Reply> = [calls("write", "{\"path\":\"/etc/x\",\"content\":\"1\"}"), says("it was denied")]
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([]), Model.Script(move script) } {
+        let session = Session.create("s", "deny")?
+        let rules = Policy { mode: Mode.Auto, cwd: "/work" }
+        assert done_text(run_turn(mut session, mut rules, "go", "sys", 5, 131072)?) == "done: it was denied"
+        let told = session.messages[2].content.clone()
+        assert told.starts_with("Error: permission denied: /etc/x is outside the working directory /work.")
+        assert told.contains("--allow-path")
+        assert !std.sys.Fs.exists("/etc/x")?
+        let log = std.sys.Fs.read_text("s/deny.jsonl")?
+        assert log.contains("\"event\":\"permission\",\"tool\":\"write\",\"subject\":\"/etc/x\",\"decision\":\"deny\"")
+        assert Session.load("s", "deny")?.messages.len() == 4
+    }
+}
+
+test "one-shot: a command that would ask is denied" {
+    let script: Vec<Reply> = [calls("bash", "{\"command\":\"rm -rf x\"}"), says("ok")]
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Yes]), Model.Script(move script) } {
+        let session = Session.create("s", "cmd")?
+        let rules = Policy { mode: Mode.Auto, cwd: "/work" }
+        let _ = run_turn(mut session, mut rules, "go", "sys", 5, 131072)?
+        assert session.messages[2].content.contains("--allow-bash")
+    }
+}
+
+test "prompting: yes, no and always" {
+    let script: Vec<Reply> = [
+        calls("write", "{\"path\":\"a\",\"content\":\"1\"}"),
+        calls("write", "{\"path\":\"b\",\"content\":\"2\"}"),
+        calls("write", "{\"path\":\"c\",\"content\":\"3\"}"),
+        calls("write", "{\"path\":\"c\",\"content\":\"4\"}"),
+        says("done"),
+    ]
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Yes, .No, .Always]), Model.Script(move script) } {
+        std.sys.Fs.make_dir_all("/work")?
+        let session = Session.create("s", "ask")?
+        let rules = Policy { mode: Mode.Ask, cwd: "/work", can_prompt: true }
+        let _ = run_turn(mut session, mut rules, "go", "sys", 8, 131072)?
+        assert std.sys.Fs.read_text("/work/a")? == "1"
+        assert !std.sys.Fs.exists("/work/b")?
+        // The fourth write did not ask: the script would have said no.
+        assert std.sys.Fs.read_text("/work/c")? == "4"
+        assert rules.allow_paths.len() == 1
+    }
+}
+
+test "grants load from a permissions file; a broken one is refused" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/r/.blood-agent")?
+        std.sys.write_text("/r/.blood-agent/permissions.json", r#"{"allow_bash":["blood test"],"allow_paths":["../shared"]}"#)?
+        let rules = Policy { mode: Mode.Auto, cwd: "/r" }
+        assert load_grants(mut rules, "/r/.blood-agent/permissions.json", "/r")?
+        assert rules.allow_bash[0] == "blood test"
+        assert rules.allow_paths[0] == "/shared"
+        assert !load_grants(mut rules, "/r/none.json", "/r")?
+        std.sys.write_text("/r/bad.json", "{\"allow_bash\":\"ls\"")?
+        let refused: bool = try {
+            let _ = load_grants(mut rules, "/r/bad.json", "/r")?
+            false
+        } catch {
+            SessionError { .. } => true,
+            std.sys.IoError { .. } => false,
+        }
+        assert refused
+    }
+}
+
+test "permission flags" {
+    let args = parse_args(["--permissions", "yolo", "--allow-bash", "blood test", "--allow-bash", "make", "--allow-path", "/x", "--no-context-files"])?
+    assert args.permissions == "yolo"
+    assert args.allow_bash.len() == 2
+    assert args.allow_paths[0] == "/x"
+    assert !args.context_files
+    let bad: bool = try {
+        let _ = parse_args(["--permissions", "root"])?
+        false
+    } catch {
+        UsageError { .. } => true,
+    }
+    assert bad
+}

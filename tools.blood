@@ -20,15 +20,16 @@ pub struct BadArgs {
     pub reason: str
 }
 
-pub fn run_tool(name: str, arguments: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Interrupt } {
+/// `path` overrides the `write` or `edit` argument with the one the permission gate judged.
+pub fn run_tool(name: str, arguments: str, judged: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Interrupt } {
     try {
         let args = std.json.Cursor.new(std.bytes.of_str(arguments))
         if name == "read" {
             read_tool(want(args, "path")?, number(args, "offset", 1), number(args, "limit", READ_MAX_LINES))?
         } else if name == "write" {
-            write_tool(want(args, "path")?, want(args, "content")?)?
+            write_tool(target(args, judged)?, want(args, "content")?)?
         } else if name == "edit" {
-            edit_tool(want(args, "path")?, want(args, "old_string")?, want(args, "new_string")?)?
+            edit_tool(target(args, judged)?, want(args, "old_string")?, want(args, "new_string")?)?
         } else if name == "bash" {
             bash_tool(want(args, "command")?, number(args, "timeout", BASH_TIMEOUT_S))?
         } else {
@@ -47,6 +48,11 @@ priv fn want(args: std.json.Cursor, key: str) -> str fails { BadArgs } {
     } catch {
         std.json.Bad { .. } => fail BadArgs { reason: "the arguments must be a JSON object with a string '$key'" },
     }
+}
+
+priv fn target(args: std.json.Cursor, judged: str) -> str fails { BadArgs } {
+    let given = want(args, "path")?
+    if judged.is_empty() { given } else { judged.clone() }
 }
 
 /// An optional number. Small models often quote numbers, so "5" counts.

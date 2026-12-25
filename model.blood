@@ -63,7 +63,7 @@ priv fn ask(config: ModelConfig, body: str, echo: bool) -> Reply needs { http.Cl
 }
 
 /// The model's context window as the server lists it, or 0 when it doesn't say.
-pub fn fetch_window(config: ModelConfig) -> u64 needs { http.Client } {
+pub fn fetch_window(config: ModelConfig) -> u64 needs { http.Client, std.sys.Stdio } {
     try {
         let req = http.ClientRequest.get("${config.base_url}/models")
             .with_timeout(http.ClientTimeout { connect_ms: 2_000, headers_ms: 5_000, idle_ms: 5_000, total_ms: 8_000 })
@@ -76,7 +76,10 @@ pub fn fetch_window(config: ModelConfig) -> u64 needs { http.Client } {
     } catch {
         http.ClientError.Request { .. } => 0,
         http.ClientError.Response { .. } => 0,
-        e => 0,
+        e => {
+            std.sys.Stdio.eprintln("blood-agent: cannot ask for the context window: $e")
+            0
+        },
     }
 }
 

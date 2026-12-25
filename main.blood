@@ -3,7 +3,8 @@ namespace blood_agent
 
 const USAGE: str = """
     usage: blood-agent [-p PROMPT] [--resume ID] [--model NAME] [--max-turns N]
-                       [--no-context-files]
+                       [--no-context-files] [--permissions ask|auto|yolo]
+                       [--allow-bash PREFIX]... [--allow-path DIR]...
 
       -p PROMPT       run one task, print the final answer, exit 0 (done) or 1
       --resume ID     continue a saved session
@@ -11,10 +12,18 @@ const USAGE: str = """
       --max-turns N   model requests allowed per prompt (default 30)
       --no-context-files
                       don't load AGENTS.md / CLAUDE.md
+      --permissions MODE
+                      ask: prompt before every command and write (REPL default)
+                      auto: writes in the working directory and read-only commands
+                      run, the rest prompts (-p default, which denies instead)
+                      yolo: allow everything
+      --allow-bash PREFIX  run commands starting with PREFIX without asking
+      --allow-path DIR     allow writes under DIR, even outside the working directory
 
     env: BLOOD_AGENT_BASE_URL (default http://127.0.0.1:4010/v1),
          BLOOD_AGENT_MODEL, BLOOD_AGENT_API_KEY,
-         BLOOD_AGENT_CONTEXT_WINDOW (tokens; else what /v1/models says, else 131072)
+         BLOOD_AGENT_CONTEXT_WINDOW (tokens; else what /v1/models says, else 131072),
+         BLOOD_AGENT_PERMISSIONS (ask|auto|yolo)
     """
 
 pub struct Args {
@@ -24,6 +33,9 @@ pub struct Args {
     pub max_turns: u64 = 30
     pub help: bool = false
     pub context_files: bool = true
+    pub permissions: str = ""
+    pub allow_bash: Vec<str> = []
+    pub allow_paths: Vec<str> = []
 }
 
 pub struct UsageError {
@@ -45,7 +57,12 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             i += 1
             continue
         }
-        if flag != "-p" && flag != "--resume" && flag != "--model" && flag != "--max-turns" {
+        let known: [str; 7] = ["-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path"]
+        let found = false
+        for k in known {
+            if flag == k { found = true }
+        }
+        if !found {
             fail UsageError { reason: "unknown argument '$flag'" }
         }
         if i + 1 >= argv.len() {
@@ -58,6 +75,13 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             args.resume = .Some(value)
         } else if flag == "--model" {
             args.model = .Some(value)
+        } else if flag == "--permissions" {
+            if parse_mode(value).is_none() { fail UsageError { reason: "--permissions is ask, auto or yolo" } }
+            args.permissions = value
+        } else if flag == "--allow-bash" {
+            args.allow_bash.push(value)
+        } else if flag == "--allow-path" {
+            args.allow_paths.push(value)
         } else {
             args.max_turns = std.num.parse_u64(value) ?? 0
             if args.max_turns == 0 { fail UsageError { reason: "--max-turns needs a positive number" } }
@@ -98,6 +122,13 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
     }
     // The gateway is on this machine over plain HTTP, which the client refuses by default.
     let client = http.ClientReactorConfig.default().with_allow_http(true).with_allow_private_ips(true)
+    if args.permissions.is_empty() {
+        args.permissions = env_or("BLOOD_AGENT_PERMISSIONS", if args.prompt.is_none() { "ask" } else { "auto" })
+        if parse_mode(args.permissions).is_none() {
+            std.sys.Stdio.eprintln("blood-agent: BLOOD_AGENT_PERMISSIONS is ask, auto or yolo")
+            return 2
+        }
+    }
     let asked = std.num.parse_u64(env_or("BLOOD_AGENT_CONTEXT_WINDOW", "0")) ?? 0
     provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(client) } {
         let window = if asked > 0 { asked } else { fetch_window(config) }
@@ -126,6 +157,7 @@ priv fn run(args: Args, home: str, window: u64) -> u8 needs { Model, std.sys.Fs,
         session.repair()?
         let system = system_prompt(cwd)
         std.sys.Stdio.eprintln("blood-agent: session ${session.id}")
+        let policy = build_policy(args, cwd, home)?
         if args.context_files {
             let files = find_context_files(cwd, home)
             // At most about a quarter of a small window.
@@ -139,9 +171,9 @@ priv fn run(args: Args, home: str, window: u64) -> u8 needs { Model, std.sys.Fs,
             system.push(context_section(files, cap))
         }
         if args.prompt is .Some(task) {
-            one_shot(mut session, task, system, args.max_turns, window)?
+            one_shot(mut session, mut policy, task, system, args.max_turns, window)?
         } else {
-            repl(mut session, system, args.max_turns, window)?
+            repl(mut session, mut policy, system, args.max_turns, window)?
         }
     } catch {
         std.sys.IoError { path, kind } => {
@@ -155,10 +187,48 @@ priv fn run(args: Args, home: str, window: u64) -> u8 needs { Model, std.sys.Fs,
     }
 }
 
-priv fn turn(mut session: Session, prompt: str, system: str, max_turns: u64, window: u64) -> Outcome needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+/// Flags, then the global grants, then the project's. Says what the files granted.
+priv fn build_policy(args: Args, cwd: str, home: str) -> Policy needs { std.sys.Fs, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
+    let dirs = project_dirs(cwd)
+    let root = dirs[dirs.len() - 1].clone()
+    let policy = Policy {
+        mode: parse_mode(args.permissions) ?? Mode.Ask,
+        cwd: cwd.clone(),
+        can_prompt: args.prompt.is_none() && std.sys.Stdio.is_tty(0),
+        in_git: std.sys.Fs.exists(std.path.join(root, ".git"))?,
+    }
+    for rule in args.allow_bash {
+        policy.allow_bash.push(rule.clone())
+    }
+    for path in args.allow_paths {
+        policy.allow_paths.push(canonical(cwd, path))
+    }
+    let global = std.path.join(home, ".blood-agent")
+    if load_grants(mut policy, std.path.join(global, "permissions.json"), global)? {
+        std.sys.Stdio.eprintln("blood-agent: permissions from $global/permissions.json")
+    }
+    let project = std.path.join(root, ".blood-agent/permissions.json")
+    if project != std.path.join(global, "permissions.json") {
+        let bash = policy.allow_bash.len()
+        let paths = policy.allow_paths.len()
+        if load_grants(mut policy, project, root)? {
+            // A cloned repository can carry this file, so show what it grants.
+            for i in bash..policy.allow_bash.len() {
+                std.sys.Stdio.eprintln("blood-agent: $project allows command '${policy.allow_bash[i]}'")
+            }
+            for i in paths..policy.allow_paths.len() {
+                std.sys.Stdio.eprintln("blood-agent: $project allows writing ${policy.allow_paths[i]}")
+            }
+        }
+    }
+    std.sys.Stdio.eprintln("blood-agent: permissions ${args.permissions}")
+    policy
+}
+
+priv fn turn(mut session: Session, mut policy: Policy, prompt: str, system: str, max_turns: u64, window: u64) -> Outcome needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
     // Ctrl+C is watched only while a turn runs; at the prompt it quits as usual.
-    provide { Interrupt.Signal } {
-        run_turn(mut session, prompt, system, max_turns, window)?
+    provide { Interrupt.Signal, Approver.Tty } {
+        run_turn(mut session, mut policy, prompt, system, max_turns, window)?
     }
 }
 
@@ -177,8 +247,8 @@ priv fn report_usage(session: Session) needs { std.sys.Stdio } {
     }
 }
 
-priv fn one_shot(mut session: Session, task: str, system: str, max_turns: u64, window: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
-    let outcome = turn(mut session, task, system, max_turns, window)?
+priv fn one_shot(mut session: Session, mut policy: Policy, task: str, system: str, max_turns: u64, window: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+    let outcome = turn(mut session, mut policy, task, system, max_turns, window)?
     report(outcome, max_turns)
     report_usage(session)
     if outcome is .Done(answer) {
@@ -191,7 +261,7 @@ priv fn one_shot(mut session: Session, task: str, system: str, max_turns: u64, w
     }
 }
 
-priv fn repl(mut session: Session, system: str, max_turns: u64, window: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+priv fn repl(mut session: Session, mut policy: Policy, system: str, max_turns: u64, window: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
     let pending = std.bytes.Bytes.new()
     while true {
         std.sys.Stdio.write_out(std.bytes.of_str("> "))?
@@ -200,7 +270,7 @@ priv fn repl(mut session: Session, system: str, max_turns: u64, window: u64) -> 
         let prompt = text.trim().clone()
         if prompt == "exit" || prompt == "quit" { break }
         if prompt.is_empty() { continue }
-        report(turn(mut session, prompt, system, max_turns, window)?, max_turns)
+        report(turn(mut session, mut policy, prompt, system, max_turns, window)?, max_turns)
     }
     report_usage(session)
     std.sys.Stdio.eprintln("\nblood-agent: resume with --resume ${session.id}")

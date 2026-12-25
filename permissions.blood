@@ -1,0 +1,420 @@
+/// What the model may run and write without the user. The judging is pure; `gate` adds the
+/// prompt and the record.
+///
+/// The `read` tool is not gated, and `bash` cannot be confined once it runs: the gate decides
+/// whether a command starts, not what it touches.
+namespace blood_agent
+
+@derive(Copy, Eq)
+pub enum Mode {
+    /// Ask before every command and write.
+    Ask
+    /// Writes inside the project and read-only commands run; the rest asks.
+    Auto
+    Yolo
+}
+
+pub struct Policy {
+    pub mode: Mode
+    /// The working directory, fully resolved.
+    pub cwd: str
+    /// Whether anyone can answer a prompt. One-shot mode cannot.
+    pub can_prompt: bool = false
+    /// The working directory is inside a git repository, so `git` finds that one.
+    pub in_git: bool = false
+    pub allow_bash: Vec<str> = []
+    /// Resolved files or directories that may be written without asking.
+    pub allow_paths: Vec<str> = []
+}
+
+pub enum Verdict {
+    Allow(str)
+    Deny(str)
+    Ask(str)
+}
+
+pub fn parse_mode(name: str) -> Option<Mode> {
+    if name == "ask" {
+        .Some(Mode.Ask)
+    } else if name == "auto" {
+        .Some(Mode.Auto)
+    } else if name == "yolo" {
+        .Some(Mode.Yolo)
+    } else {
+        .None
+    }
+}
+
+/// Anything that lets one command line run more than the command it starts with, or write
+/// through a redirection. Checked anywhere, quoted or not: a wrong "ask" costs little.
+pub fn has_shell_syntax(command: str) -> bool {
+    let marks: [str; 10] = [";", "&", "|", "<", ">", "`", "$", "\n", "\r", "\\"]
+    for mark in marks {
+        if command.contains(mark) { return true }
+    }
+    false
+}
+
+pub struct Words {
+    pub list: Vec<str> = []
+    /// An unquoted `*`, `?`, `[` or `{`, which the shell could expand into a flag.
+    pub expands: bool = false
+    pub unbalanced: bool = false
+}
+
+/// Splits as the shell would for a command without `has_shell_syntax`, removing quotes.
+pub fn split_words(command: str) -> Words {
+    let out = Words {}
+    let word = std.bytes.Bytes.new()
+    let open = false
+    let quote: u8 = 0
+    for i in 0..command.len() {
+        let c = command.byte(i)
+        if quote != 0 {
+            if c == quote { quote = 0 } else { word.push_byte(c) }
+        } else if c == '\'' || c == '"' {
+            quote = c
+            open = true
+        } else if c == ' ' || c == '\t' {
+            if open { out.list.push(std.text.from_utf8_lossy(word.view_of())) }
+            word.clear()
+            open = false
+        } else {
+            if c == '*' || c == '?' || c == '[' || c == '{' { out.expands = true }
+            word.push_byte(c)
+            open = true
+        }
+    }
+    if open { out.list.push(std.text.from_utf8_lossy(word.view_of())) }
+    out.unbalanced = quote != 0
+    out
+}
+
+/// Whether the command starts with the words of `rule`: `ls` covers `ls -la`, not `lsof`, and
+/// nothing with shell syntax in it. A rule equal to the whole command always matches.
+pub fn matches_rule(command: str, rule: str) -> bool {
+    let want = rule.trim()
+    if want.is_empty() { return false }
+    if command.trim() == want { return true }
+    if has_shell_syntax(command) { return false }
+    let have = split_words(command)
+    if have.unbalanced { return false }
+    let need = split_words(want)
+    if need.list.len() > have.list.len() { return false }
+    for i in 0..need.list.len() {
+        if have.list[i] != need.list[i] { return false }
+    }
+    true
+}
+
+/// Commands that only read, with the flags that make them do more left out. No test runners:
+/// auto mode lets the model write project files, so running them would run whatever it wrote.
+pub fn is_read_only(command: str, in_git: bool) -> bool {
+    if has_shell_syntax(command) { return false }
+    let words = split_words(command)
+    if words.unbalanced || words.list.len() == 0 { return false }
+    let name = words.list[0].clone()
+    let plain: [str; 7] = ["ls", "cat", "grep", "head", "tail", "wc", "pwd"]
+    for p in plain {
+        if name == p { return true }
+    }
+    // A glob can expand to a file named like a flag, and these three have flags that execute.
+    if words.expands { return false }
+    if name == "find" {
+        for w in words.list {
+            if w == "-delete" || w.starts_with("-exec") || w.starts_with("-ok") || w.starts_with("-fprint") || w == "-fls" { return false }
+        }
+        return true
+    }
+    if name == "rg" {
+        for w in words.list {
+            if w == "--pre" || w.starts_with("--pre=") || w.starts_with("--hostname-bin") { return false }
+        }
+        return true
+    }
+    if name == "git" && in_git && words.list.len() > 1 {
+        let sub = words.list[1].clone()
+        if sub != "status" && sub != "diff" && sub != "log" { return false }
+        for w in words.list {
+            if !w.starts_with("--") || w.len() <= 2 { continue }
+            let eq: u64 = try { w.find("=")? } catch { NotFound { .. } => w.len() }
+            let flag: str = w[0..eq].clone()
+            // git accepts abbreviated long options.
+            let risky: [str; 3] = ["--output", "--ext-diff", "--textconv"]
+            for r in risky {
+                if r.starts_with(flag) || flag.starts_with(r) { return false }
+            }
+        }
+        return true
+    }
+    false
+}
+
+/// What "always" remembers: the program, or its subcommand. Programs that run or destroy
+/// whatever they are given are remembered only as the exact command.
+pub fn remember_rule(command: str) -> str {
+    let exact = command.trim().clone()
+    if has_shell_syntax(command) { return exact }
+    let words = split_words(command)
+    if words.unbalanced || words.list.len() == 0 { return exact }
+    let name = words.list[0].clone()
+    let broad: [str; 20] = [
+        "python", "python3", "node", "bash", "sh", "zsh", "env", "xargs", "sudo", "rm",
+        "mv", "cp", "dd", "chmod", "chown", "curl", "wget", "ssh", "find", "kill",
+    ]
+    for b in broad {
+        if name == b { return exact }
+    }
+    let tools: [str; 7] = ["git", "cargo", "blood", "npm", "go", "make", "docker"]
+    for t in tools {
+        if name != t { continue }
+        if words.list.len() < 2 || words.list[1].starts_with("-") { return exact }
+        return "$name ${words.list[1]}"
+    }
+    name
+}
+
+/// `path` as the filesystem would reach it from `base`: absolute, with `.`, `..` and every
+/// symlink followed, including links that point at nothing yet. Empty if links loop.
+pub fn canonical(base: str, path: str) -> str needs { std.sys.Fs } {
+    follow(base, path, 0)
+}
+
+priv fn follow(base: str, path: str, depth: u64) -> str needs { std.sys.Fs } {
+    if depth > 16 { return "" }
+    let at: str = if path.starts_with("/") { "/" } else { base.clone() }
+    let parts = path.split("/")
+    for part in parts {
+        if part.is_empty() || part == "." { continue }
+        if part == ".." {
+            let up: str = std.path.parent(at) ?? "/"
+            at = if up.is_empty() { "/" } else { up }
+            continue
+        }
+        let next = std.path.join(at, part)
+        let target = link_target(next)
+        if target is .Some(to) {
+            at = follow(at, to, depth + 1)
+            if at.is_empty() { return "" }
+        } else {
+            at = next
+        }
+    }
+    at
+}
+
+priv fn link_target(path: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        let info = std.sys.Fs.lstat(path)?
+        if info.kind is .Symlink {
+            .Some(std.sys.Fs.read_link(path)?)
+        } else {
+            .None
+        }
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
+/// Writing these changes what later runs may do, or makes `git` run a program.
+priv fn protected(relative: str) -> bool {
+    let parts = relative.split("/")
+    for part in parts {
+        // The default macOS filesystem ignores case.
+        let lower = std.bytes.Bytes.new()
+        for i in 0..part.len() {
+            let c = part.byte(i)
+            lower.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+        }
+        let name = std.text.from_utf8_lossy(lower.view_of())
+        if name == ".git" || name == ".blood-agent" { return true }
+    }
+    false
+}
+
+/// The part of `path` below `root`: empty when they are the same, `None` when outside.
+priv fn below(root: str, path: str) -> Option<str> {
+    if path == root { return .Some("") }
+    let prefix: str = if root.ends_with("/") { root.clone() } else { "$root/" }
+    if !path.starts_with(prefix) { return .None }
+    .Some(path[prefix.len()..path.len()].clone())
+}
+
+pub fn judge_bash(policy: Policy, command: str) -> Verdict {
+    if policy.mode == Mode.Yolo { return .Allow("yolo mode") }
+    for rule in policy.allow_bash {
+        if matches_rule(command, rule) { return .Allow("allowed by rule '$rule'") }
+    }
+    if policy.mode == Mode.Ask { return .Ask("ask mode asks before every command") }
+    if is_read_only(command, policy.in_git) { return .Allow("read-only command") }
+    if has_shell_syntax(command) {
+        .Ask("the command chains, redirects or substitutes (; & | < > ` $ \\ or a newline)")
+    } else {
+        .Ask("the command is not on the read-only list")
+    }
+}
+
+/// `path` must already be `canonical`.
+pub fn judge_write(policy: Policy, path: str) -> Verdict {
+    if policy.mode == Mode.Yolo { return .Allow("yolo mode") }
+    if path.is_empty() { return .Deny("the path runs through a loop of symbolic links") }
+    for grant in policy.allow_paths {
+        if below(grant, path) is .Some(rest) {
+            if !protected(rest) { return .Allow("allowed path '$grant'") }
+        }
+    }
+    let inside = below(policy.cwd, path)
+    let .Some(rest) = inside else {
+        return .Deny("$path is outside the working directory ${policy.cwd}")
+    }
+    if policy.mode == Mode.Ask { return .Ask("ask mode asks before every write") }
+    if protected(rest) { return .Ask("$path is inside .git or .blood-agent") }
+    .Allow("inside the working directory")
+}
+
+@derive(Copy)
+pub enum Answer {
+    Yes
+    No
+    Always
+}
+
+pub service Approver {
+    fn ask(question: str) -> Answer;
+}
+
+/// Reads the answer through a child `bash`, which shares the terminal: Ctrl+C then kills the
+/// child and ends the wait, where a read in this process would sit until Enter.
+pub layer Approver.Tty: Approver needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    fn ask(question: str) -> Answer {
+        std.sys.Stdio.eprintln(question)
+        let line = try {
+            let cmd = std.sys.command("bash")
+            cmd.args = ["-c", "IFS= read -r answer && printf %s \"$$answer\""]
+            let options = std.sys.SpawnOptions.piped()
+            options.stdin = std.sys.StdinMode.Inherit
+            options.own_group = false
+            let child = std.sys.spawn_io(cmd, options)?
+            while true {
+                let ended: Option<std.sys.Exit> = try { child.try_wait()? } catch { std.sys.IoError { .. } => .Some(std.sys.Exit.Unknown) }
+                if ended.is_some() { break }
+                std.sys.Clock.sleep(std.time.millis(20))
+            }
+            let out = std.sys.IoChild.close(move child)?
+            out.stdout.trim().clone()
+        } catch {
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("blood-agent: cannot read the answer: ${kind.message()}")
+                "no"
+            },
+        }
+        if line == "y" || line == "yes" {
+            Answer.Yes
+        } else if line == "a" || line == "always" {
+            Answer.Always
+        } else {
+            Answer.No
+        }
+    }
+}
+
+pub struct Gated {
+    pub allowed: bool
+    /// The tool result when refused.
+    pub refusal: str = ""
+    /// For `write` and `edit`, the resolved path to use: the one that was judged.
+    pub path: str = ""
+}
+
+priv fn argument(arguments: str, key: str) -> str {
+    text_field(std.json.Cursor.new(std.bytes.of_str(arguments)), key)
+}
+
+priv fn refusal(policy: Policy, reason: str) -> str {
+    let how = if policy.can_prompt { "" } else { " This run cannot ask the user; they can grant it with --allow-bash '<prefix>', --allow-path <dir> or --permissions." }
+    "Error: permission denied: $reason. Nothing was run.$how Do not work around this; do what is allowed, or finish and tell the user what was denied and why."
+}
+
+/// Decides one tool call, asking if need be, and records the decision in the session.
+pub fn gate(
+    mut policy: Policy,
+    mut session: Session,
+    name: str,
+    arguments: str,
+) -> Gated needs { Approver, Interrupt, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let bash = name == "bash"
+    if !bash && name != "write" && name != "edit" { return Gated { allowed: true } }
+    let subject = argument(arguments, if bash { "command" } else { "path" })
+    // Missing arguments: let the tool explain; it can do nothing without them.
+    if subject.is_empty() { return Gated { allowed: true } }
+    let path: str = if bash { "" } else { canonical(policy.cwd, subject) }
+    let verdict = if bash { judge_bash(policy, subject) } else { judge_write(policy, path) }
+
+    let allowed = false
+    let reason: str = ""
+    match verdict {
+        .Allow(why) => {
+            allowed = true
+            reason = why.clone()
+        },
+        .Deny(why) => reason = why.clone(),
+        .Ask(why) => {
+            if !policy.can_prompt {
+                reason = why.clone()
+            } else {
+                let remember: str = if bash { remember_rule(subject) } else { path.clone() }
+                let what: str = if bash { subject.clone() } else { "$name $path" }
+                let answer = Approver.ask("blood-agent: allow $what\n  [y]es / [n]o / [a]lways allow '$remember'?")
+                if Interrupt.pending() {
+                    reason = "the user interrupted"
+                } else {
+                    match answer {
+                        .Yes => {
+                            allowed = true
+                            reason = "the user said yes"
+                        },
+                        .No => reason = "the user said no",
+                        .Always => {
+                            allowed = true
+                            reason = "the user said always '$remember'"
+                            if bash { policy.allow_bash.push(remember) } else { policy.allow_paths.push(remember) }
+                        },
+                    }
+                }
+            }
+        },
+    }
+    let decision = if allowed { "allow" } else { "deny" }
+    session.record("{\"event\":\"permission\",\"tool\":${quote(name)},\"subject\":${quote(subject)},\"decision\":\"$decision\",\"reason\":${quote(reason)}}")?
+    if !allowed {
+        std.sys.Stdio.eprintln("blood-agent: denied $name: $reason")
+        return Gated { allowed: false, refusal: refusal(policy, reason) }
+    }
+    Gated { allowed: true, path }
+}
+
+/// Adds the grants in `file`, relative paths taken from `base`. A missing file grants nothing.
+pub fn load_grants(mut policy: Policy, file: str, base: str) -> bool needs { std.sys.Fs } fails { SessionError, std.sys.IoError } {
+    if !std.sys.Fs.exists(file)? { return false }
+    let raw = std.sys.Fs.read(file)?
+    try {
+        let root = std.json.Cursor.new(raw.view_of())
+        let commands = root.get_field("allow_bash")?
+        if commands is .Some(list) {
+            let items = list
+            while items.next_elem()? is .Some(item) {
+                policy.allow_bash.push(item.as_str()?)
+            }
+        }
+        let paths = root.get_field("allow_paths")?
+        if paths is .Some(list) {
+            let items = list
+            while items.next_elem()? is .Some(item) {
+                policy.allow_paths.push(canonical(base, item.as_str()?))
+            }
+        }
+    } catch {
+        std.json.Bad { .. } => fail SessionError { reason: "$file is not {\"allow_bash\": [..], \"allow_paths\": [..]}" },
+    }
+    true
+}

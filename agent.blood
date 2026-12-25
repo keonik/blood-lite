@@ -10,16 +10,17 @@ pub enum Outcome {
 }
 
 pub fn system_prompt(cwd: str) -> str {
-    "You are a coding agent working in $cwd. You have four tools: read, write, edit and bash. Use them to do the task yourself rather than describing how. Refer to files in that directory by relative path. Read a file before you edit it, and run code to check that it works. When the task is done, reply with a short plain-text summary and no tool call."
+    "You are a coding agent working in $cwd. You have four tools: read, write, edit and bash. Use them to do the task yourself rather than describing how. Refer to files in that directory by relative path. bash already starts there, so never prefix a command with cd; some commands need the user's permission, and single plain commands are the most likely to be allowed. Read a file before you edit it, and run code to check that it works. When the task is done, reply with a short plain-text summary and no tool call."
 }
 
 pub fn run_turn(
     mut session: Session,
+    mut policy: Policy,
     prompt: str,
     system: str,
     max_turns: u64,
     window: u64,
-) -> Outcome needs { Model, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+) -> Outcome needs { Model, Approver, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     session.add(user_message(prompt))?
     for turn in 0..max_turns {
         if Interrupt.pending() || !make_room(mut session, system, window)? { return .Interrupted }
@@ -55,7 +56,12 @@ pub fn run_turn(
             let output = if Interrupt.pending() {
                 "Error: interrupted by the user before this tool ran."
             } else {
-                run_tool(call.name, call.arguments)
+                let gated = gate(mut policy, mut session, call.name, call.arguments)?
+                if gated.allowed {
+                    run_tool(call.name, call.arguments, gated.path)
+                } else {
+                    gated.refusal.clone()
+                }
             }
             session.add(tool_message(call.id, output))?
         }

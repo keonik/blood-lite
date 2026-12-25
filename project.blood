@@ -29,7 +29,7 @@ priv fn in_dir(dir: str) -> Option<ContextFile> needs { std.sys.Fs } {
 
 /// The working directory and its parents up to the git root, nearest first. Outside a git
 /// repository, only the working directory: parents there belong to no project.
-priv fn project_dirs(cwd: str) -> Vec<str> needs { std.sys.Fs } {
+pub fn project_dirs(cwd: str) -> Vec<str> needs { std.sys.Fs } {
     let dirs: Vec<str> = []
     let dir = cwd.clone()
     while true {

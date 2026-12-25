@@ -37,8 +37,17 @@ layer Interrupt.After(quiet: u64): Interrupt {
     fn pending() -> bool { asked.fetch_add(1, std.sync.Ordering.SeqCst) >= quiet }
 }
 
+/// Says no to anything.
+layer Approver.Never: Approver {
+    fn ask(question: str) -> Answer { Answer.No }
+}
+
 priv fn calls(name: str, arguments: str) -> Reply {
     Reply { tool_calls: [ToolCall { id: "c1", name: name.clone(), arguments: arguments.clone() }], finish: "tool_calls" }
+}
+
+fn yolo() -> Policy {
+    Policy { mode: Mode.Yolo, cwd: "" }
 }
 
 priv fn says(text: str) -> Reply {
@@ -160,10 +169,10 @@ test "edit needs exactly one match" {
 
 test "tool problems are answers, not failures" {
     provide { std.sys.Host, Interrupt.Never } {
-        assert run_tool("read", "not json").contains("'path'")
-        assert run_tool("write", "{\"path\":\"x\"}").contains("'content'")
-        assert run_tool("read", "{\"path\":\"/no/such/file\"}").starts_with("Error: /no/such/file")
-        assert run_tool("grep", "{}").contains("no tool named")
+        assert run_tool("read", "not json", "").contains("'path'")
+        assert run_tool("write", "{\"path\":\"x\"}", "").contains("'content'")
+        assert run_tool("read", "{\"path\":\"/no/such/file\"}", "").starts_with("Error: /no/such/file")
+        assert run_tool("grep", "{}", "").contains("no tool named")
     }
 }
 
@@ -216,9 +225,9 @@ test "bash stops on Ctrl+C" {
 
 test "loop: tool results go back until the model stops" {
     let script: Vec<Reply> = [calls("write", "{\"path\":\"hi.txt\",\"content\":\"hi\"}"), says("wrote it")]
-    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Model.Script(move script) } {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
         let session = Session.create("s", "one")?
-        assert done_text(run_turn(mut session, "write hi", "sys", 5, 131072)?) == "done: wrote it"
+        assert done_text(run_turn(mut session, mut yolo(), "write hi", "sys", 5, 131072)?) == "done: wrote it"
         assert std.sys.Fs.read_text("hi.txt")? == "hi"
         assert session.messages.len() == 4
         assert session.messages[2].role == "tool"
@@ -231,9 +240,9 @@ test "loop: tool results go back until the model stops" {
 
 test "loop: the turn guard stops a model that never does" {
     let script: Vec<Reply> = [calls("read", "{\"path\":\"x\"}"), calls("read", "{\"path\":\"x\"}"), says("late")]
-    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Model.Script(move script) } {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
         let session = Session.create("s", "two")?
-        assert done_text(run_turn(mut session, "go", "sys", 2, 131072)?) == "max turns"
+        assert done_text(run_turn(mut session, mut yolo(), "go", "sys", 2, 131072)?) == "max turns"
     }
 }
 
@@ -241,10 +250,10 @@ test "loop: a failed request and a cut-off tool call end the turn" {
     let half = calls("write", "{\"path\":\"x\",\"content\":\"tr")
     half.finish = "length"
     let script: Vec<Reply> = [Reply { error: "boom" }, move half]
-    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Model.Script(move script) } {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
         let session = Session.create("s", "three")?
-        assert done_text(run_turn(mut session, "go", "sys", 5, 131072)?) == "failed: boom"
-        assert done_text(run_turn(mut session, "again", "sys", 5, 131072)?).contains("output token limit")
+        assert done_text(run_turn(mut session, mut yolo(), "go", "sys", 5, 131072)?) == "failed: boom"
+        assert done_text(run_turn(mut session, mut yolo(), "again", "sys", 5, 131072)?).contains("output token limit")
         assert !std.sys.Fs.exists("x")?
     }
 }
@@ -254,9 +263,9 @@ test "loop: Ctrl+C between calls still answers every call" {
     reply.tool_calls.push(ToolCall { id: "c2", name: "write", arguments: "{\"path\":\"b\",\"content\":\"2\"}" })
     let script: Vec<Reply> = [move reply]
     // Quiet for the turn start, the reply and the first call; pressed before the second.
-    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.After(3), Model.Script(move script) } {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.After(3), Approver.Never, Model.Script(move script) } {
         let session = Session.create("s", "four")?
-        assert done_text(run_turn(mut session, "go", "sys", 5, 131072)?) == "interrupted"
+        assert done_text(run_turn(mut session, mut yolo(), "go", "sys", 5, 131072)?) == "interrupted"
         assert std.sys.Fs.exists("a")?
         assert !std.sys.Fs.exists("b")?
         assert session.messages.len() == 4

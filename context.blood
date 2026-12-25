@@ -15,6 +15,7 @@ const RENDER_CAP: u64 = 2000
 pub const SUMMARY_PROMPT: str = "You compress the history of a coding session so the work can continue without it. Write a factual summary, under 400 words: the user's goal and any constraints or preferences they stated, files created or changed (with paths), commands run and what they showed, facts learned (names, values, decisions), and what remains to be done. Do not address the user and do not continue the task."
 
 /// What the last request really cost, to turn bytes into tokens.
+@derive(Copy)
 pub struct Meter {
     pub tokens: u64 = 0
     pub bytes: u64 = 0
@@ -70,14 +71,25 @@ priv fn tool_name(messages: [Message], at: u64) -> str {
     "tool"
 }
 
+/// Up to 80 bytes of a line.
+priv fn glimpse(line: str) -> str {
+    if line.len() <= 80 { return line.clone() }
+    line[0..line.floor_char_boundary(80)].clone()
+}
+
+/// What is left of a cut output. Its ends stay: totals, errors and exit codes come last.
 pub fn stub_text(name: str, output: str) -> str {
     let lines = output.split("\n")
-    let first: str = ""
-    if lines.len() > 0 {
-        let line = lines[0].clone()
-        first = if line.len() <= 80 { line } else { line[0..line.floor_char_boundary(80)].clone() }
+    let count = lines.len()
+    if count > 0 && lines[count - 1].is_empty() { count -= 1 }
+    let first: str = if count > 0 { glimpse(lines[0]) } else { "" }
+    let last: str = ""
+    let from = if count > 2 { count - 2 } else { std.num.min(count, 1) }
+    for i in from..count {
+        if !last.is_empty() { last.push(" / ") }
+        last.push(glimpse(lines[i]))
     }
-    "$STUB_PREFIX $name output, ${output.len()} bytes in ${lines.len()} lines, starting \"$first\". Run the tool again if you need it.]"
+    "$STUB_PREFIX $name output, ${output.len()} bytes in $count lines, starting \"$first\", ending \"$last\". The rest is gone; run the tool again if you need it, and do not guess.]"
 }
 
 /// Replaces the tool results before the protected tail with stubs. Returns how many.

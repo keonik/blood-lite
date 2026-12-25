@@ -93,7 +93,8 @@ priv fn replay(mut s: Session, line: str) fails { std.json.Bad } {
         let raw = root.field("message")?.raw()?
         let summary = decode_message(std.text.from_utf8_lossy(raw))?
         apply_compaction(mut s, cut, move summary)
-    } else {
+    } else if event.is_empty() {
+        // Other events (permission decisions) are a record, not history.
         s.messages.push(decode_message(line)?)
     }
 }
@@ -111,6 +112,11 @@ priv fn append_line(path: str, line: str) needs { std.sys.Fs } fails { std.sys.I
     let written = try std.sys.Fs.write_all(fd, std.bytes.of_str(line))
     std.sys.Fs.close_quiet(move fd)
     if written is .Err(e) { fail e }
+}
+
+/// Appends a record that is not part of the conversation.
+pub fn Session.record(s: Session, event: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    append_line(s.path, "$event\n")?
 }
 
 /// Cuts one message's content. The file keeps the original line and records the cut.
