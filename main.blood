@@ -3,14 +3,18 @@ namespace blood_agent
 
 const USAGE: str = """
     usage: blood-agent [-p PROMPT] [--resume ID] [--model NAME] [--max-turns N]
+                       [--no-context-files]
 
       -p PROMPT       run one task, print the final answer, exit 0 (done) or 1
       --resume ID     continue a saved session
       --model NAME    model id (else BLOOD_AGENT_MODEL, else local/chat)
       --max-turns N   model requests allowed per prompt (default 30)
+      --no-context-files
+                      don't load AGENTS.md / CLAUDE.md
 
     env: BLOOD_AGENT_BASE_URL (default http://127.0.0.1:4010/v1),
-         BLOOD_AGENT_MODEL, BLOOD_AGENT_API_KEY
+         BLOOD_AGENT_MODEL, BLOOD_AGENT_API_KEY,
+         BLOOD_AGENT_CONTEXT_WINDOW (tokens; else what /v1/models says, else 131072)
     """
 
 pub struct Args {
@@ -19,6 +23,7 @@ pub struct Args {
     pub model: Option<str> = .None
     pub max_turns: u64 = 30
     pub help: bool = false
+    pub context_files: bool = true
 }
 
 pub struct UsageError {
@@ -32,6 +37,11 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
         let flag = argv[i].clone()
         if flag == "-h" || flag == "--help" {
             args.help = true
+            i += 1
+            continue
+        }
+        if flag == "--no-context-files" {
+            args.context_files = false
             i += 1
             continue
         }
@@ -88,9 +98,14 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
     }
     // The gateway is on this machine over plain HTTP, which the client refuses by default.
     let client = http.ClientReactorConfig.default().with_allow_http(true).with_allow_private_ips(true)
+    let asked = std.num.parse_u64(env_or("BLOOD_AGENT_CONTEXT_WINDOW", "0")) ?? 0
     provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(client) } {
+        let window = if asked > 0 { asked } else { fetch_window(config) }
+        if window == 0 { window = DEFAULT_WINDOW }
+        // Leave a small window room for the history as well as the reply.
+        config.max_tokens = std.num.min(config.max_tokens, window / 4)
         provide { Model.Http(move config) } {
-            run(args, std.path.join(home, ".blood-agent/sessions"))
+            run(args, home, window)
         }
     }
 }
@@ -99,9 +114,10 @@ priv fn trim_slash(url: str) -> str {
     if url.ends_with("/") { url[0..url.len() - 1].clone() } else { url.clone() }
 }
 
-priv fn run(args: Args, dir: str) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
+priv fn run(args: Args, home: str, window: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
     try {
         let cwd = std.sys.Fs.resolve(".")?
+        let dir = std.path.join(home, ".blood-agent/sessions")
         let session = if args.resume is .Some(id) {
             Session.load(dir, id)?
         } else {
@@ -110,10 +126,22 @@ priv fn run(args: Args, dir: str) -> u8 needs { Model, std.sys.Fs, std.sys.Proce
         session.repair()?
         let system = system_prompt(cwd)
         std.sys.Stdio.eprintln("blood-agent: session ${session.id}")
+        if args.context_files {
+            let files = find_context_files(cwd, home)
+            // At most about a quarter of a small window.
+            let cap = std.num.min(CONTEXT_FILES_CAP, window)
+            let total: u64 = 0
+            for file in files {
+                std.sys.Stdio.eprintln("blood-agent: context file ${file.path}")
+                total += file.size
+            }
+            if total > cap { std.sys.Stdio.eprintln("blood-agent: context files are $total bytes; truncated to $cap") }
+            system.push(context_section(files, cap))
+        }
         if args.prompt is .Some(task) {
-            one_shot(mut session, task, system, args.max_turns)?
+            one_shot(mut session, task, system, args.max_turns, window)?
         } else {
-            repl(mut session, system, args.max_turns)?
+            repl(mut session, system, args.max_turns, window)?
         }
     } catch {
         std.sys.IoError { path, kind } => {
@@ -127,10 +155,10 @@ priv fn run(args: Args, dir: str) -> u8 needs { Model, std.sys.Fs, std.sys.Proce
     }
 }
 
-priv fn turn(mut session: Session, prompt: str, system: str, max_turns: u64) -> Outcome needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+priv fn turn(mut session: Session, prompt: str, system: str, max_turns: u64, window: u64) -> Outcome needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
     // Ctrl+C is watched only while a turn runs; at the prompt it quits as usual.
     provide { Interrupt.Signal } {
-        run_turn(mut session, prompt, system, max_turns)?
+        run_turn(mut session, prompt, system, max_turns, window)?
     }
 }
 
@@ -143,9 +171,16 @@ priv fn report(outcome: Outcome, max_turns: u64) needs { std.sys.Stdio } {
     }
 }
 
-priv fn one_shot(mut session: Session, task: str, system: str, max_turns: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
-    let outcome = turn(mut session, task, system, max_turns)?
+priv fn report_usage(session: Session) needs { std.sys.Stdio } {
+    if session.prompt_tokens > 0 {
+        std.sys.Stdio.eprintln("blood-agent: tokens ${session.prompt_tokens} prompt, ${session.completion_tokens} completion")
+    }
+}
+
+priv fn one_shot(mut session: Session, task: str, system: str, max_turns: u64, window: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+    let outcome = turn(mut session, task, system, max_turns, window)?
     report(outcome, max_turns)
+    report_usage(session)
     if outcome is .Done(answer) {
         let line = answer.trim().clone()
         line.push("\n")
@@ -156,7 +191,7 @@ priv fn one_shot(mut session: Session, task: str, system: str, max_turns: u64) -
     }
 }
 
-priv fn repl(mut session: Session, system: str, max_turns: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+priv fn repl(mut session: Session, system: str, max_turns: u64, window: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
     let pending = std.bytes.Bytes.new()
     while true {
         std.sys.Stdio.write_out(std.bytes.of_str("> "))?
@@ -165,8 +200,9 @@ priv fn repl(mut session: Session, system: str, max_turns: u64) -> u8 needs { Mo
         let prompt = text.trim().clone()
         if prompt == "exit" || prompt == "quit" { break }
         if prompt.is_empty() { continue }
-        report(turn(mut session, prompt, system, max_turns)?, max_turns)
+        report(turn(mut session, prompt, system, max_turns, window)?, max_turns)
     }
+    report_usage(session)
     std.sys.Stdio.eprintln("\nblood-agent: resume with --resume ${session.id}")
     0
 }

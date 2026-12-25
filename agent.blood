@@ -18,15 +18,22 @@ pub fn run_turn(
     prompt: str,
     system: str,
     max_turns: u64,
+    window: u64,
 ) -> Outcome needs { Model, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     session.add(user_message(prompt))?
     for turn in 0..max_turns {
-        if Interrupt.pending() { return .Interrupted }
+        if Interrupt.pending() || !make_room(mut session, system, window)? { return .Interrupted }
         let history: Vec<Message> = [Message { role: "system", content: system.clone() }]
         for m in session.messages {
             history.push(m.clone())
         }
+        let sent = request_bytes(system, session.messages)
         let reply = Model.complete(history)
+        if reply.prompt_tokens > 0 {
+            session.meter = Meter { tokens: reply.prompt_tokens, bytes: sent }
+            session.prompt_tokens += reply.prompt_tokens
+            session.completion_tokens += reply.completion_tokens
+        }
         if reply.interrupted || Interrupt.pending() {
             session.add(Message { role: "assistant", content: "[interrupted by the user]" })?
             return .Interrupted

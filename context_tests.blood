@@ -1,0 +1,209 @@
+/// Trimming, compaction and context files, on MemFs with the scripted model.
+namespace blood_agent
+
+priv fn big(bytes: u64) -> str {
+    let out: str = ""
+    while out.len() < bytes {
+        out.push("0123456789abcde\n")
+    }
+    out
+}
+
+/// One user prompt followed by `steps` tool calls, each answered by `bytes` of output.
+priv fn history(mut session: Session, steps: u64, bytes: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    session.add(user_message("do the thing with code word PLUM"))?
+    for i in 0..steps {
+        session.add(Message { role: "assistant", tool_calls: [ToolCall { id: "c$i", name: "bash", arguments: "{}" }] })?
+        session.add(tool_message("c$i", big(bytes)))?
+    }
+}
+
+priv fn paired(messages: [Message]) -> bool {
+    let open: Vec<str> = []
+    for i in 0..messages.len {
+        for call in messages[i].tool_calls {
+            open.push(call.id.clone())
+        }
+        if messages[i].role == "tool" {
+            let id = messages[i].tool_call_id.clone()
+            if !open.contains(id) { return false }
+            open.retain { x => x != id }
+        }
+    }
+    open.len() == 0
+}
+
+test "tokens come from usage, else four bytes each" {
+    assert Meter {}.estimate(4000) == 1000
+    assert Meter { tokens: 1000, bytes: 3000 }.estimate(6000) == 2000
+    // A tiny request's rate is mostly chat template; it is held to 2..6 bytes a token.
+    assert Meter { tokens: 900, bytes: 900 }.estimate(6000) == 3000
+    assert Meter { tokens: 1, bytes: 900 }.estimate(6000) == 1000
+    assert trim_at(1000) == 750
+}
+
+test "nothing happens under three quarters of the window" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Model.Script([]) } {
+        let session = Session.create("s", "under")?
+        history(mut session, 5, 2000)?
+        let size = session.meter.estimate(request_bytes("sys", session.messages))
+        assert make_room(mut session, "sys", size * 4 / 3 + 8)?
+        assert session.messages[2].content.len() >= 2000
+    }
+}
+
+test "old tool output is stubbed and the last three steps are left alone" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Model.Script([]) } {
+        let session = Session.create("s", "stub")?
+        history(mut session, 6, 4000)?
+        // About 6,500 tokens of history; over the line at 6,000, under it once three are cut.
+        assert make_room(mut session, "sys", 8000)?
+        assert session.messages.len() == 13
+        for i in 0..6 {
+            let text = session.messages[2 + 2 * i].content.clone()
+            if i < 3 {
+                assert text.starts_with("[cut to save context: bash output, 4000 bytes")
+            } else {
+                assert text.len() == 4000
+            }
+        }
+        assert paired(session.messages)
+        let reloaded = Session.load("s", "stub")?
+        assert reloaded.messages.len() == 13
+        assert reloaded.messages[2].content == session.messages[2].content
+        assert reloaded.messages[12].content.len() == 4000
+    }
+}
+
+test "compaction replaces old turns, keeps pairs, and survives resume" {
+    let script: Vec<Reply> = [Reply { content: "they wrote files", finish: "stop" }]
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Model.Script(move script) } {
+        let session = Session.create("s", "compact")?
+        history(mut session, 6, 4000)?
+        // Stubbing alone can't get under 1,500: the three recent outputs are about 3,000 tokens.
+        assert make_room(mut session, "sys", 2000)?
+        assert session.messages.len() == 3
+        assert session.messages[0].role == "user"
+        assert session.messages[0].content.contains("they wrote files")
+        assert session.messages[0].content.contains("code word PLUM")
+        assert session.messages[1].role == "assistant"
+        assert paired(session.messages)
+
+        let reloaded = Session.load("s", "compact")?
+        assert reloaded.messages.len() == 3
+        assert reloaded.messages[0].content == session.messages[0].content
+        assert paired(reloaded.messages)
+    }
+}
+
+test "a second compaction keeps the original request" {
+    let script: Vec<Reply> = [Reply { content: "first", finish: "stop" }, Reply { content: "second", finish: "stop" }]
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Model.Script(move script) } {
+        let session = Session.create("s", "twice")?
+        history(mut session, 4, 4000)?
+        assert make_room(mut session, "sys", 2000)?
+        for i in 10..14 {
+            session.add(Message { role: "assistant", tool_calls: [ToolCall { id: "c$i", name: "bash", arguments: "{}" }] })?
+            session.add(tool_message("c$i", big(4000)))?
+        }
+        assert make_room(mut session, "sys", 2000)?
+        assert session.messages[0].content.contains("second")
+        assert session.messages[0].content.contains("code word PLUM")
+        assert paired(session.messages)
+    }
+}
+
+test "a failed summary leaves the history as it was" {
+    let script: Vec<Reply> = [Reply { error: "boom" }]
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Model.Script(move script) } {
+        let session = Session.create("s", "failed")?
+        history(mut session, 6, 4000)?
+        assert make_room(mut session, "sys", 2000)?
+        assert session.messages.len() == 13
+    }
+}
+
+test "the loop trims before asking and records usage" {
+    let script: Vec<Reply> = [
+        Reply { content: "summary", finish: "stop" },
+        Reply { content: "ok", finish: "stop", prompt_tokens: 700, completion_tokens: 5 },
+    ]
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Model.Script(move script) } {
+        let session = Session.create("s", "loop")?
+        history(mut session, 6, 4000)?
+        let outcome = run_turn(mut session, "go on", "sys", 3, 2000)?
+        assert outcome is .Done(_)
+        assert session.meter.tokens == 700
+        assert session.completion_tokens == 5
+        assert session.messages[0].content.contains("summary")
+        assert paired(session.messages)
+    }
+}
+
+test "tail_start never points at a tool result" {
+    let messages: Vec<Message> = [
+        user_message("u"),
+        Message { role: "assistant" },
+        tool_message("a", "x"),
+        tool_message("b", "y"),
+        Message { role: "assistant" },
+    ]
+    assert tail_start(messages, 1) == 4
+    assert tail_start(messages, 2) == 1
+    assert tail_start(messages, 3) == 0
+}
+
+test "the gateway's window is read from the model listing" {
+    let body = r#"{"data":[{"id":"a","max_input_tokens":5},{"id":"b","context_length":64000},{"id":"c"}]}"#
+    assert window_from_models(std.bytes.of_str(body), "b") == 64000
+    assert window_from_models(std.bytes.of_str(body), "c") == 0
+    assert window_from_models(std.bytes.of_str(body), "zz") == 0
+    assert window_from_models(std.bytes.of_str("nope"), "a") == 0
+}
+
+test "context files: global first, then git root down to the working directory" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/h/.blood-agent")?
+        std.sys.Fs.make_dir_all("/w/repo/a/b")?
+        std.sys.Fs.make_dir_all("/w/repo/.git")?
+        std.sys.write_text("/h/.blood-agent/AGENTS.md", "global rule")?
+        std.sys.write_text("/w/AGENTS.md", "above the repo")?
+        std.sys.write_text("/w/repo/CLAUDE.md", "root claude")?
+        std.sys.write_text("/w/repo/a/b/AGENTS.md", "nearest")?
+        std.sys.write_text("/w/repo/a/b/CLAUDE.md", "shadowed")?
+        let files = find_context_files("/w/repo/a/b", "/h")
+        assert files.len() == 3
+        assert files[0].text == "global rule"
+        assert files[1].path == "/w/repo/CLAUDE.md"
+        assert files[2].path == "/w/repo/a/b/AGENTS.md"
+        let section = context_section(files, 32768)
+        let global: u64 = section.find("global rule")?
+        let nearest: u64 = section.find("nearest")?
+        assert global < nearest
+        assert section.contains("## /w/repo/a/b/AGENTS.md\nnearest")
+    }
+}
+
+test "outside a repository only the working directory counts" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/w/a")?
+        std.sys.write_text("/w/AGENTS.md", "parent")?
+        assert find_context_files("/w/a", "/h").len() == 0
+        std.sys.write_text("/w/a/AGENTS.md", "here")?
+        assert find_context_files("/w/a", "/h").len() == 1
+    }
+}
+
+test "the size cap favours the nearest file and says what it cut" {
+    let files: Vec<ContextFile> = [
+        ContextFile { path: "/far", text: "ffffffffff", size: 10 },
+        ContextFile { path: "/mid", text: "mmmmmmmmmm", size: 10 },
+        ContextFile { path: "/near", text: "nnnnnnnnnn", size: 10 },
+    ]
+    let section = context_section(files, 15)
+    assert section.contains("## /near\nnnnnnnnnnn")
+    assert section.contains("## /mid (truncated: first 5 of 10 bytes)\nmmmmm")
+    assert section.contains("## /far (omitted: 10 bytes, over the size limit)")
+    let none: Vec<ContextFile> = []
+    assert context_section(none, 15) == ""
+}

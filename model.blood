@@ -3,6 +3,8 @@ namespace blood_agent
 
 pub service Model {
     fn complete(messages: [Message]) -> Reply;
+    /// Condenses a rendered transcript; no tools are offered.
+    fn summarise(transcript: str) -> Reply;
 }
 
 pub struct ModelConfig {
@@ -14,9 +16,12 @@ pub struct ModelConfig {
     pub echo: bool = false
 }
 
-pub fn request_body(config: ModelConfig, messages: [Message]) -> str {
-    let out: str = "{\"model\":${quote(config.model)},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_tokens\":${config.max_tokens},\"tools\":"
-    out.push(TOOL_SPECS)
+pub fn request_body(config: ModelConfig, messages: [Message], tools: bool) -> str {
+    let out: str = "{\"model\":${quote(config.model)},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_tokens\":${config.max_tokens}"
+    if tools {
+        out.push(",\"tools\":")
+        out.push(TOOL_SPECS)
+    }
     out.push(",\"messages\":[")
     for i in 0..messages.len {
         if i > 0 { out.push(",") }
@@ -28,20 +33,50 @@ pub fn request_body(config: ModelConfig, messages: [Message]) -> str {
 
 pub layer Model.Http(move config: ModelConfig): Model needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
     fn complete(messages: [Message]) -> Reply {
-        let body = request_body(config, messages)
-        let url = "${config.base_url}/chat/completions"
-        let reply = send_cancellable(url, config.api_key, body, config.echo, 0)
-        // A gateway restart or key rotation passes in seconds.
-        let waits: [u64; 3] = [2, 5, 15]
-        for wait in waits {
-            if !reply.retryable { break }
-            std.sys.Stdio.eprintln("blood-agent: ${reply.error}; retrying in ${wait}s")
-            reply = send_cancellable(url, config.api_key, body, config.echo, wait)
-        }
+        let reply = ask(config, request_body(config, messages, true), config.echo)
         if config.echo && !reply.content.is_empty() {
             std.sys.Stdio.eprintln("")
         }
         reply
+    }
+
+    fn summarise(transcript: str) -> Reply {
+        let messages: Vec<Message> = [
+            Message { role: "system", content: SUMMARY_PROMPT.clone() },
+            user_message("Summarise this session history.\n\n$transcript"),
+        ]
+        ask(config, request_body(config, messages, false), false)
+    }
+}
+
+priv fn ask(config: ModelConfig, body: str, echo: bool) -> Reply needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
+    let url = "${config.base_url}/chat/completions"
+    let reply = send_cancellable(url, config.api_key, body, echo, 0)
+    // A gateway restart or key rotation passes in seconds.
+    let waits: [u64; 3] = [2, 5, 15]
+    for wait in waits {
+        if !reply.retryable { break }
+        std.sys.Stdio.eprintln("blood-agent: ${reply.error}; retrying in ${wait}s")
+        reply = send_cancellable(url, config.api_key, body, echo, wait)
+    }
+    reply
+}
+
+/// The model's context window as the server lists it, or 0 when it doesn't say.
+pub fn fetch_window(config: ModelConfig) -> u64 needs { http.Client } {
+    try {
+        let req = http.ClientRequest.get("${config.base_url}/models")
+            .with_timeout(http.ClientTimeout { connect_ms: 2_000, headers_ms: 5_000, idle_ms: 5_000, total_ms: 8_000 })
+        if !config.api_key.is_empty() {
+            req = req.with_bearer(config.api_key)?
+        }
+        let response = http.Client.execute(req)?
+        if response.status != 200 { return 0 }
+        window_from_models(response.bytes(), config.model)
+    } catch {
+        http.ClientError.Request { .. } => 0,
+        http.ClientError.Response { .. } => 0,
+        e => 0,
     }
 }
 

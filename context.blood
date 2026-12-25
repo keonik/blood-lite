@@ -1,0 +1,220 @@
+/// Keeping the conversation inside the model's context window: first cut old tool outputs to
+/// stubs, then have the model summarise the older history. Messages are only ever rewritten in
+/// place or replaced from the front up to a boundary, so a tool call never loses its result.
+namespace blood_agent
+
+pub const DEFAULT_WINDOW: u64 = 131072
+/// Model requests (with their tool results) that are never cut.
+const KEEP_STEPS: u64 = 3
+/// Outputs this short cost about as much as a stub would.
+const SMALL_OUTPUT: u64 = 240
+const STUB_PREFIX: str = "[cut to save context:"
+const SUMMARY_PREFIX: str = "[Summary of the earlier conversation, written to free context]"
+const RENDER_CAP: u64 = 2000
+
+pub const SUMMARY_PROMPT: str = "You compress the history of a coding session so the work can continue without it. Write a factual summary, under 400 words: the user's goal and any constraints or preferences they stated, files created or changed (with paths), commands run and what they showed, facts learned (names, values, decisions), and what remains to be done. Do not address the user and do not continue the task."
+
+/// What the last request really cost, to turn bytes into tokens.
+pub struct Meter {
+    pub tokens: u64 = 0
+    pub bytes: u64 = 0
+}
+
+/// Tokens in `bytes` of request, at the measured rate, else 4 bytes to a token. The rate is held
+/// between 2 and 6 bytes: a tiny request is mostly the chat template, which skews it.
+pub fn Meter.estimate(m: Meter, bytes: u64) -> u64 {
+    if m.tokens == 0 || m.bytes == 0 { return bytes / 4 }
+    std.num.min(std.num.max(bytes * m.tokens / m.bytes, bytes / 6), bytes / 2)
+}
+
+/// The size at which history is cut: three quarters of the window.
+pub fn trim_at(window: u64) -> u64 {
+    window / 4 * 3
+}
+
+pub fn request_bytes(system: str, messages: [Message]) -> u64 {
+    let total = system.len() + TOOL_SPECS.len()
+    for i in 0..messages.len {
+        total += encode_message(messages[i]).len() + 1
+    }
+    total
+}
+
+priv fn size_of(session: Session, system: str) -> u64 {
+    session.meter.estimate(request_bytes(system, session.messages))
+}
+
+/// Where the last `steps` model requests begin: the index of that assistant message, or 0 when
+/// there are not that many. Never a tool result, so a cut here splits no pair.
+pub fn tail_start(messages: [Message], steps: u64) -> u64 {
+    let seen: u64 = 0
+    let i = messages.len
+    while i > 0 {
+        i -= 1
+        if messages[i].role == "assistant" {
+            seen += 1
+            if seen == steps { return i }
+        }
+    }
+    0
+}
+
+priv fn tool_name(messages: [Message], at: u64) -> str {
+    let i = at
+    while i > 0 {
+        i -= 1
+        for call in messages[i].tool_calls {
+            if call.id == messages[at].tool_call_id { return call.name.clone() }
+        }
+    }
+    "tool"
+}
+
+pub fn stub_text(name: str, output: str) -> str {
+    let lines = output.split("\n")
+    let first: str = ""
+    if lines.len() > 0 {
+        let line = lines[0].clone()
+        first = if line.len() <= 80 { line } else { line[0..line.floor_char_boundary(80)].clone() }
+    }
+    "$STUB_PREFIX $name output, ${output.len()} bytes in ${lines.len()} lines, starting \"$first\". Run the tool again if you need it.]"
+}
+
+/// Replaces the tool results before the protected tail with stubs. Returns how many.
+priv fn stub_old_outputs(mut session: Session) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let upto = tail_start(session.messages, KEEP_STEPS)
+    let cut: u64 = 0
+    for i in 0..upto {
+        if session.messages[i].role != "tool" { continue }
+        if session.messages[i].content.len() <= SMALL_OUTPUT { continue }
+        if session.messages[i].content.starts_with(STUB_PREFIX) { continue }
+        let stub = stub_text(tool_name(session.messages, i), session.messages[i].content)
+        session.stub(i, stub)?
+        cut += 1
+    }
+    cut
+}
+
+priv fn clip(text: str, cap: u64) -> str {
+    if text.len() <= cap { return text.clone() }
+    let head: str = text[0..text.floor_char_boundary(cap)].clone()
+    "$head [... ${text.len() - head.len()} more bytes]"
+}
+
+/// The older messages as plain text for the summariser, long parts clipped. Over `cap` bytes the
+/// middle goes: the first request and the latest work matter most.
+pub fn render_transcript(messages: [Message], cap: u64) -> str {
+    let out: str = ""
+    for i in 0..messages.len {
+        let role = messages[i].role.clone()
+        let body = clip(messages[i].content, RENDER_CAP)
+        if !body.is_empty() { out.push("$role: $body\n") }
+        for call in messages[i].tool_calls {
+            out.push("$role called ${call.name} ${clip(call.arguments, 400)}\n")
+        }
+    }
+    if out.len() <= cap { return out }
+    let head: str = out[0..out.floor_char_boundary(cap / 4)].clone()
+    let from = out.floor_char_boundary(out.len() - cap / 4 * 3)
+    let tail: str = out[from..out.len()].clone()
+    "$head\n[... middle of the history omitted ...]\n$tail"
+}
+
+/// The last thing the user typed, if it is about to be summarised away.
+priv fn lost_request(messages: [Message], cut: u64) -> str {
+    let i = messages.len
+    while i > 0 {
+        i -= 1
+        if messages[i].role != "user" { continue }
+        if i >= cut { return "" }
+        let text = messages[i].content.clone()
+        if !text.starts_with(SUMMARY_PREFIX) { return text }
+        // An earlier summary carries the request it replaced; hand it on.
+        let marker = "\n\n[The user's current request, verbatim]\n"
+        let at: u64 = try { text.find(marker)? } catch { NotFound { .. } => return "" }
+        return text[at + marker.len()..text.len()].clone()
+    }
+    ""
+}
+
+/// Where compaction cuts: keep as many recent steps as fit in half the trim size, at least one.
+priv fn compaction_cut(session: Session, system: str, window: u64) -> u64 {
+    let steps: [u64; 3] = [3, 2, 1]
+    let cut: u64 = 0
+    for keep in steps {
+        let at = tail_start(session.messages, keep)
+        if at == 0 { continue }
+        cut = at
+        let tail = request_bytes(system, session.messages.view_of()[at..session.messages.len()])
+        if session.meter.estimate(tail) <= trim_at(window) / 2 { break }
+    }
+    // Summarising a lone summary again would gain nothing.
+    if cut == 1 && session.messages[0].content.starts_with(SUMMARY_PREFIX) { return 0 }
+    cut
+}
+
+/// Called before every request. Returns `false` if Ctrl+C arrived while summarising.
+pub fn make_room(
+    mut session: Session,
+    system: str,
+    window: u64,
+) -> bool needs { Model, Interrupt, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let limit = trim_at(window)
+    let before = size_of(session, system)
+    if before <= limit { return true }
+
+    let stubbed = stub_old_outputs(mut session)?
+    let size = size_of(session, system)
+    if stubbed > 0 {
+        std.sys.Stdio.eprintln("blood-agent: context ~$before of $window tokens; cut $stubbed old tool outputs, now ~$size")
+    }
+    if size <= limit { return true }
+
+    let cut = compaction_cut(session, system, window)
+    if cut == 0 {
+        std.sys.Stdio.eprintln("blood-agent: context ~$size of $window tokens and nothing older left to summarise")
+        return true
+    }
+    std.sys.Stdio.eprintln("blood-agent: context ~$size of $window tokens; summarising the first $cut messages")
+    let transcript = render_transcript(session.messages.view_of()[0..cut], window * 2)
+    let reply = Model.summarise(transcript)
+    if reply.interrupted || Interrupt.pending() { return false }
+    let summary = reply.content.trim().clone()
+    if !reply.error.is_empty() || summary.is_empty() {
+        let why = if reply.error.is_empty() { "the model returned nothing" } else { reply.error.clone() }
+        std.sys.Stdio.eprintln("blood-agent: compaction failed ($why); carrying on uncompacted")
+        return true
+    }
+    let content = "$SUMMARY_PREFIX\n$summary"
+    let request = lost_request(session.messages, cut)
+    if !request.is_empty() {
+        content.push("\n\n[The user's current request, verbatim]\n")
+        content.push(request)
+    }
+    session.compact(cut, user_message(content))?
+    let after = size_of(session, system)
+    std.sys.Stdio.eprintln("blood-agent: compacted $cut messages into a summary, now ~$after of $window tokens")
+    true
+}
+
+/// The context window a `/v1/models` listing reports for `model`, or 0.
+pub fn window_from_models(body: [u8], model: str) -> u64 {
+    try {
+        let items = std.json.Cursor.new(body).field("data")?
+        let found: u64 = 0
+        while items.next_elem()? is .Some(item) {
+            if text_field(item, "id") != model { continue }
+            let keys: [str; 4] = ["max_input_tokens", "context_window", "context_length", "max_model_len"]
+            for key in keys {
+                let value = item.get_field(key)?
+                if value is .Some(v) {
+                    if v.kind()? is .Number { found = v.as_u64()? }
+                }
+                if found > 0 { break }
+            }
+        }
+        found
+    } catch {
+        std.json.Bad { .. } => 0,
+    }
+}
