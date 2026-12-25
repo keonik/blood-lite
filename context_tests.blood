@@ -1,5 +1,5 @@
 /// Trimming, compaction and context files, on MemFs with the scripted model.
-namespace blood_agent
+namespace blood_light
 
 priv fn big(bytes: u64) -> str {
     let out: str = ""
@@ -170,10 +170,10 @@ test "the gateway's window is read from the model listing" {
 
 test "context files: global first, then git root down to the working directory" {
     provide { std.sys.MemFs } {
-        std.sys.Fs.make_dir_all("/h/.blood-agent")?
+        std.sys.Fs.make_dir_all("/h/.blood-light")?
         std.sys.Fs.make_dir_all("/w/repo/a/b")?
         std.sys.Fs.make_dir_all("/w/repo/.git")?
-        std.sys.write_text("/h/.blood-agent/AGENTS.md", "global rule")?
+        std.sys.write_text("/h/.blood-light/AGENTS.md", "global rule")?
         std.sys.write_text("/w/AGENTS.md", "above the repo")?
         std.sys.write_text("/w/repo/CLAUDE.md", "root claude")?
         std.sys.write_text("/w/repo/a/b/AGENTS.md", "nearest")?

@@ -1,7 +1,7 @@
 /// Keeping the conversation inside the model's context window: first cut old tool outputs to
 /// stubs, then have the model summarise the older history. Messages are only ever rewritten in
 /// place or replaced from the front up to a boundary, so a tool call never loses its result.
-namespace blood_agent
+namespace blood_light
 
 pub const DEFAULT_WINDOW: u64 = 131072
 /// Model requests (with their tool results) that are never cut.
@@ -178,23 +178,23 @@ pub fn make_room(
     let stubbed = stub_old_outputs(mut session)?
     let size = size_of(session, system)
     if stubbed > 0 {
-        std.sys.Stdio.eprintln("blood-agent: context ~$before of $window tokens; cut $stubbed old tool outputs, now ~$size")
+        std.sys.Stdio.eprintln("blood-light: context ~$before of $window tokens; cut $stubbed old tool outputs, now ~$size")
     }
     if size <= limit { return true }
 
     let cut = compaction_cut(session, system, window)
     if cut == 0 {
-        std.sys.Stdio.eprintln("blood-agent: context ~$size of $window tokens and nothing older left to summarise")
+        std.sys.Stdio.eprintln("blood-light: context ~$size of $window tokens and nothing older left to summarise")
         return true
     }
-    std.sys.Stdio.eprintln("blood-agent: context ~$size of $window tokens; summarising the first $cut messages")
+    std.sys.Stdio.eprintln("blood-light: context ~$size of $window tokens; summarising the first $cut messages")
     let transcript = render_transcript(session.messages.view_of()[0..cut], window * 2)
     let reply = Model.summarise(transcript)
     if reply.interrupted || Interrupt.pending() { return false }
     let summary = reply.content.trim().clone()
     if !reply.error.is_empty() || summary.is_empty() {
         let why = if reply.error.is_empty() { "the model returned nothing" } else { reply.error.clone() }
-        std.sys.Stdio.eprintln("blood-agent: compaction failed ($why); carrying on uncompacted")
+        std.sys.Stdio.eprintln("blood-light: compaction failed ($why); carrying on uncompacted")
         return true
     }
     let content = "$SUMMARY_PREFIX\n$summary"
@@ -205,7 +205,7 @@ pub fn make_room(
     }
     session.compact(cut, user_message(content))?
     let after = size_of(session, system)
-    std.sys.Stdio.eprintln("blood-agent: compacted $cut messages into a summary, now ~$after of $window tokens")
+    std.sys.Stdio.eprintln("blood-light: compacted $cut messages into a summary, now ~$after of $window tokens")
     true
 }
 

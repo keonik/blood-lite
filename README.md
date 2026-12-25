@@ -1,29 +1,32 @@
-# blood-agent
+# Blood Light
+
+*Grab yourself a Blood Light.*
 
 A minimal coding agent written in [Blood](https://github.com/anomalyco/blood) v0.0.22: one
 model, four tools (`read`, `write`, `edit`, `bash`), a loop. About 2,000 lines plus 760 of tests.
 It talks to any OpenAI-compatible `/v1/chat/completions` endpoint with streaming and tool calls.
 
 A permission gate asks before, or denies, commands and writes. There is no sandbox: what you allow
-runs as you. The interface is a line-based REPL, not a full-screen TUI.
+runs as you. In a terminal it opens a full-screen interface.
 
 ## Build
 
 ```sh
 blood test                                      # 46 tests, no model needed
-blood build blood_agent.main -o blood-agent     # needs Clang 16+
+blood build blood_light.main -o blood-light     # needs Clang 16+
 ```
 
 ## Use
 
 ```sh
-blood-agent                          # REPL; Ctrl+C cancels the turn, at the prompt it quits
-blood-agent -p "fix the failing test" # one task; final answer on stdout, exit 0 or 1
-blood-agent --resume <id>            # continue a session (also with -p)
-blood-agent --model NAME --max-turns 50
-blood-agent --permissions ask|auto|yolo
-blood-agent -p "..." --allow-bash 'blood test' --allow-path ../shared
-blood-agent --no-context-files       # ignore AGENTS.md and CLAUDE.md
+blood-light                          # full-screen interface
+blood-light --plain                  # line-by-line REPL; Ctrl+C cancels the turn, at the prompt it quits
+blood-light -p "fix the failing test" # one task; final answer on stdout, exit 0 or 1
+blood-light --resume <id>            # continue a session (also with -p)
+blood-light --model NAME --max-turns 50
+blood-light --permissions ask|auto|yolo
+blood-light -p "..." --allow-bash 'blood test' --allow-path ../shared
+blood-light --no-context-files       # ignore AGENTS.md and CLAUDE.md
 ```
 
 In one-shot mode stdout carries only the final answer. The session id and each tool call go to
@@ -32,14 +35,40 @@ for bad arguments.
 
 | Variable | Default | |
 |---|---|---|
-| `BLOOD_AGENT_BASE_URL` | `http://127.0.0.1:4010/v1` | plain HTTP and private addresses are allowed |
-| `BLOOD_AGENT_MODEL` | `local/chat` | `--model` overrides it |
-| `BLOOD_AGENT_API_KEY` | none | sent as a bearer token; removed from the environment of `bash` commands |
-| `BLOOD_AGENT_CONTEXT_WINDOW` | from `/v1/models`, else 131072 | the model's context window, in tokens |
-| `BLOOD_AGENT_PERMISSIONS` | `ask` in the REPL, `auto` with `-p` | `--permissions` overrides it |
+| `BLOOD_LIGHT_BASE_URL` | `http://127.0.0.1:4010/v1` | plain HTTP and private addresses are allowed |
+| `BLOOD_LIGHT_MODEL` | `local/chat` | `--model` overrides it |
+| `BLOOD_LIGHT_API_KEY` | none | sent as a bearer token; removed from the environment of `bash` commands |
+| `BLOOD_LIGHT_CONTEXT_WINDOW` | from `/v1/models`, else 131072 | the model's context window, in tokens |
+| `BLOOD_LIGHT_PERMISSIONS` | `ask` in the REPL, `auto` with `-p` | `--permissions` overrides it |
 
-Sessions are JSONL in `~/.blood-agent/sessions/<id>.jsonl`, one OpenAI-format message or event
+Sessions are JSONL in `~/.blood-light/sessions/<id>.jsonl`, one OpenAI-format message or event
 (stub, compaction, permission decision) per line, appended as they happen. The system prompt is not stored. Ids are UTC timestamps.
+
+## The screen
+
+A transcript, a multi-line input box and a footer with the model, permission mode and context use.
+It is built on Blood's `pkg/tui`. `-p`, `--plain` and piped input or output don't use it.
+
+| Key | |
+|---|---|
+| Enter / Shift+Enter or Alt+Enter | send / new line |
+| Up, Down (one-line input) | earlier prompts from this session |
+| PgUp, PgDn | scroll |
+| `y`, `n`, `a` | answer a permission prompt |
+| Esc | interrupt the turn |
+| Ctrl+C | interrupt; else clear the input; else quit |
+| Ctrl+D (empty input), `exit` | quit |
+
+You can type the next prompt while a turn runs. Not there yet: tool output (only the call is
+shown), Markdown rendering, mouse scrolling, and the earlier transcript after `--resume`.
+
+The screen stays on the main thread and a worker task talks to the model, with cancel by request
+id. The agent loop is unchanged: `tui.blood` supplies `Stdio`, `Approver` and `Interrupt` layers.
+
+Checked against `local/chat` in a pseudo-terminal: a streamed reply, approve and deny, Esc during
+`sleep 37` (no process left) and during a long reply, paste, scrolling, and compaction in an
+8,000-token window. The binary is 3.07 MB (2.31 MB before the screen); idle RSS with the screen
+open was 4.0 MB. The numbers further down are from before it.
 
 ## Permissions
 
@@ -60,9 +89,9 @@ still 0.
   `--allow-bash 'blood test'`.
 - A command containing `;`, `&`, `|`, `<`, `>`, `$`, a backtick, a backslash or a newline always needs approval, even quoted.
   Prefix rules match whole words, so `--allow-bash ls` does not allow `ls; rm -rf x`.
-- Paths are resolved through `..` and symlinks before judging. `.git` and `.blood-agent` ask in `auto`.
+- Paths are resolved through `..` and symlinks before judging. `.git` and `.blood-light` ask in `auto`.
 - `--allow-path DIR` (repeatable) permits writes under another directory.
-- Grants can be kept in `~/.blood-agent/permissions.json` and `.blood-agent/permissions.json` at the
+- Grants can be kept in `~/.blood-light/permissions.json` and `.blood-light/permissions.json` at the
   git root: `{"allow_bash": ["blood test"], "allow_paths": ["../shared"]}`. A file that does not
   parse stops the agent.
 - Every decision is written to the session JSONL.
@@ -72,14 +101,14 @@ What the gate does not cover:
 - `read` is not gated, and `cat` or `grep` in `auto` can read outside the directory, including files
   that hold keys.
 - An allowed command can do anything your account can.
-- A cloned repository's `.blood-agent/permissions.json` can grant commands and paths. They are
+- A cloned repository's `.blood-light/permissions.json` can grant commands and paths. They are
   printed at startup, not blocked.
 - `auto` started in `$HOME` allows writes to all of it.
 
 ## Context files
 
 At startup the agent reads `AGENTS.md` (or `CLAUDE.md` where there is none) in the working directory
-and each parent up to the git root, and `~/.blood-agent/AGENTS.md`. They go into the system prompt
+and each parent up to the git root, and `~/.blood-light/AGENTS.md`. They go into the system prompt
 with their paths, global first and nearest last. The cap is 32 KB (less for a small window); the
 nearest files get the room first, and truncation is stated in the prompt. Outside a repository only
 the working directory is searched.
@@ -97,12 +126,13 @@ the window:
 A tool call is never separated from its result. Both steps are reported on stderr and written to the
 session, so `--resume` restores the trimmed history. If the summary request fails, the history is
 left as it was. The local gateway reports very large windows, so set
-`BLOOD_AGENT_CONTEXT_WINDOW` if the model's real one is smaller.
+`BLOOD_LIGHT_CONTEXT_WINDOW` if the model's real one is smaller.
 
 ## Architecture
 
 ```
 main.blood       args, env, REPL, one-shot; wires the layers
+  ├ tui.blood        the screen
   ├ project.blood    AGENTS.md discovery
   └ agent.blood      the loop: model -> tool calls -> results -> model
       ├ context.blood    trimming and compaction
@@ -155,7 +185,7 @@ v0 and v1 were built from their commits and measured alternately on Glazed (Appl
 | Binary | 2.05 MB | 2.31 MB | |
 
 The task is "create fizzbuzz.py, run it, tell me the output" (v1 in `yolo`); all 10 runs passed.
-Without `BLOOD_AGENT_CONTEXT_WINDOW`, v1 asks `/v1/models` at startup, which is most of the added
+Without `BLOOD_LIGHT_CONTEXT_WINDOW`, v1 asks `/v1/models` at startup, which is most of the added
 startup time. Peak RSS is the agent process only, sampled every 10 ms.
 
 For scale, pi 1.2.0 measured earlier the same day against v0: 205 ms to first prompt, 160 MB idle,
@@ -214,10 +244,9 @@ Rough edges and workarounds:
 
 ## Next
 
-1. **A terminal UI** like pi's, on Blood's `pkg/tui`: scrolling transcript, multi-line input with
-   history, status footer, inline approval prompt.
-2. **Line editing** until then. Today it is the terminal's cooked mode, pasted newlines send separate
-   prompts, and typing ahead of an approval prompt answers it.
+1. **More of the screen**: tool output (collapsed), Markdown, mouse scroll, history after `--resume`,
+   and tests for it with `tui.TestApp`.
+2. **Line editing** in `--plain`: pasted newlines send separate prompts there.
 3. **A sandbox** for `bash`, and gating `read` of key files.
 4. **Show reasoning** and tool output; a slow reasoning model looks hung.
 5. A `--json` event stream for programmatic drivers.

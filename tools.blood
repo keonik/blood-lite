@@ -1,6 +1,6 @@
 /// The four tools: read, write, edit, bash. A tool never fails the turn; its problem becomes the
 /// text the model reads.
-namespace blood_agent
+namespace blood_light
 
 pub const TOOL_SPECS: str = r#"[
 {"type":"function","function":{"name":"read","description":"Read a text file. Returns up to 2000 lines or 50KB; for a longer file, call again with offset.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"File path, absolute or relative to the working directory"},"offset":{"type":"integer","description":"First line to read, counting from 1"},"limit":{"type":"integer","description":"Most lines to return"}},"required":["path"]}}},
@@ -200,7 +200,7 @@ priv fn drain(mut child: std.sys.IoChild, mut out: Capture, mut err: Capture, wa
 pub fn bash_tool(command: str, timeout_s: u64) -> str needs { std.sys.Process, std.sys.Clock, Interrupt } fails { std.sys.IoError } {
     let cmd = std.sys.command("env")
     // The model's commands have no use for the harness's own key.
-    cmd.args = ["-u", "BLOOD_AGENT_API_KEY", "bash", "-c", command.clone()]
+    cmd.args = ["-u", "BLOOD_LIGHT_API_KEY", "-u", "BLOOD_AGENT_API_KEY", "bash", "-c", command.clone()]
     let options = std.sys.SpawnOptions.piped()
     options.stdin = std.sys.StdinMode.Null
     options.own_group = true

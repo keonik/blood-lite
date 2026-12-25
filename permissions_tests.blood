@@ -1,5 +1,5 @@
 /// The permission gate. Symlink cases use a real temporary directory.
-namespace blood_agent
+namespace blood_light
 
 /// Answers each question with the next scripted answer, then no.
 layer Approver.Script(move answers: Vec<Answer>): Approver {
@@ -109,7 +109,7 @@ test "writes: inside, outside, dot-dot, absolute, protected, allowed" {
             ("/etc/passwd", "deny"),
             ("/work/p2/a.txt", "deny"),
             (".GIT/config", "ask"),
-            (".blood-agent/permissions.json", "ask"),
+            (".blood-light/permissions.json", "ask"),
         ]
         for case in cases {
             assert word(judge_write(auto, canonical(auto.cwd, case.0))) == case.1
@@ -201,10 +201,10 @@ test "prompting: yes, no and always" {
 
 test "grants load from a permissions file; a broken one is refused" {
     provide { std.sys.MemFs } {
-        std.sys.Fs.make_dir_all("/r/.blood-agent")?
-        std.sys.write_text("/r/.blood-agent/permissions.json", r#"{"allow_bash":["blood test"],"allow_paths":["../shared"]}"#)?
+        std.sys.Fs.make_dir_all("/r/.blood-light")?
+        std.sys.write_text("/r/.blood-light/permissions.json", r#"{"allow_bash":["blood test"],"allow_paths":["../shared"]}"#)?
         let rules = Policy { mode: Mode.Auto, cwd: "/r" }
-        assert load_grants(mut rules, "/r/.blood-agent/permissions.json", "/r")?
+        assert load_grants(mut rules, "/r/.blood-light/permissions.json", "/r")?
         assert rules.allow_bash[0] == "blood test"
         assert rules.allow_paths[0] == "/shared"
         assert !load_grants(mut rules, "/r/none.json", "/r")?

@@ -1,10 +1,11 @@
 /// The model service and its HTTP layer.
-namespace blood_agent
+namespace blood_light
 
 pub service Model {
     fn complete(messages: [Message]) -> Reply;
     /// Condenses a rendered transcript; no tools are offered.
     fn summarise(transcript: str) -> Reply;
+    fn name() -> str;
 }
 
 pub struct ModelConfig {
@@ -32,6 +33,8 @@ pub fn request_body(config: ModelConfig, messages: [Message], tools: bool) -> st
 }
 
 pub layer Model.Http(move config: ModelConfig): Model needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
+    fn name() -> str { config.model.clone() }
+
     fn complete(messages: [Message]) -> Reply {
         let reply = ask(config, request_body(config, messages, true), config.echo)
         if config.echo && !reply.content.is_empty() {
@@ -41,12 +44,119 @@ pub layer Model.Http(move config: ModelConfig): Model needs { http.Client, std.s
     }
 
     fn summarise(transcript: str) -> Reply {
-        let messages: Vec<Message> = [
-            Message { role: "system", content: SUMMARY_PROMPT.clone() },
-            user_message("Summarise this session history.\n\n$transcript"),
-        ]
+        let messages = summary_messages(transcript)
         ask(config, request_body(config, messages, false), false)
     }
+}
+
+pub struct Request {
+    pub id: u64
+    pub body: str
+    pub echo: bool
+}
+
+pub struct Answered {
+    pub id: u64
+    pub reply: Reply
+}
+
+/// The full screen's model: requests go to a worker task while this thread keeps the screen.
+/// A layer needing both `Screen` and `http.Client` fails the build's thread-safety check, so the
+/// two only meet through channels.
+pub layer Model.Screen(
+    move config: ModelConfig,
+    move requests: std.sync.Sink<Request>,
+    move cancels: std.sync.Sink<u64>,
+    move replies: std.sync.Channel<Answered>,
+): Model needs { Screen, std.sys.Stdio } {
+    let next: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    defer close_worker(move requests, move cancels, move replies)
+
+    fn name() -> str { config.model.clone() }
+
+    fn complete(messages: [Message]) -> Reply {
+        let id = next.fetch_add(1, std.sync.Ordering.SeqCst)
+        let request = Request { id, body: request_body(config, messages, true), echo: config.echo }
+        if requests.send(move request) is .Err(_) { return Reply { error: "the model worker has stopped" } }
+        let cancelled = false
+        let reply = loop {
+            if replies.try_recv() is .Ok(answered) {
+                if answered.id == id { break answered.reply.clone() }
+                continue
+            }
+            if Screen.interrupted() && !cancelled {
+                let _ = cancels.send(id)
+                cancelled = true
+            }
+            Screen.pump(100)
+        }
+        // Ends the streamed block on the screen.
+        std.sys.Stdio.eprintln("")
+        reply
+    }
+
+    fn summarise(transcript: str) -> Reply {
+        let id = next.fetch_add(1, std.sync.Ordering.SeqCst)
+        let request = Request { id, body: request_body(config, summary_messages(transcript), false), echo: false }
+        if requests.send(move request) is .Err(_) { return Reply { error: "the model worker has stopped" } }
+        let cancelled = false
+        loop {
+            if replies.try_recv() is .Ok(answered) {
+                if answered.id == id { break answered.reply.clone() }
+                continue
+            }
+            if Screen.interrupted() && !cancelled {
+                let _ = cancels.send(id)
+                cancelled = true
+            }
+            Screen.pump(100)
+        }
+    }
+}
+
+priv fn close_worker(move requests: std.sync.Sink<Request>, move cancels: std.sync.Sink<u64>, move replies: std.sync.Channel<Answered>) {
+    std.sync.Sink.release(move requests)
+    std.sync.Sink.release(move cancels)
+    std.sync.Channel.release(move replies)
+}
+
+/// Serves requests until the last sender is gone.
+pub fn serve_model(
+    config: ModelConfig,
+    requests: std.sync.Channel<Request>,
+    cancels: std.sync.Channel<u64>,
+    replies: std.sync.Sink<Answered>,
+    waker: terminal.Waker,
+) needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals, terminal.TermWakeSys } {
+    while true {
+        let request = try { requests.recv()? } catch { std.sync.ChannelClosed { .. } => break }
+        let reply = race {
+            ask(config, request.body, request.echo),
+            wait_cancel(cancels, request.id),
+        }
+        let _ = replies.send(Answered { id: request.id, reply })
+        let _ = waker.wake()
+    }
+}
+
+priv fn wait_cancel(cancels: std.sync.Channel<u64>, id: u64) -> Reply {
+    while true {
+        let got = try { cancels.recv()? } catch { std.sync.ChannelClosed { .. } => break }
+        if got == id { break }
+    }
+    Reply { interrupted: true }
+}
+
+/// The gateway is on this machine over plain HTTP, which the client refuses by default.
+pub fn client_config() -> http.ClientReactorConfig {
+    http.ClientReactorConfig.default().with_allow_http(true).with_allow_private_ips(true)
+}
+
+priv fn summary_messages(transcript: str) -> Vec<Message> {
+    [
+        Message { role: "system", content: SUMMARY_PROMPT.clone() },
+        user_message("Summarise this session history.\n\n$transcript"),
+    ]
 }
 
 priv fn ask(config: ModelConfig, body: str, echo: bool) -> Reply needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
@@ -56,7 +166,7 @@ priv fn ask(config: ModelConfig, body: str, echo: bool) -> Reply needs { http.Cl
     let waits: [u64; 3] = [2, 5, 15]
     for wait in waits {
         if !reply.retryable { break }
-        std.sys.Stdio.eprintln("blood-agent: ${reply.error}; retrying in ${wait}s")
+        std.sys.Stdio.eprintln("blood-light: ${reply.error}; retrying in ${wait}s")
         reply = send_cancellable(url, config.api_key, body, echo, wait)
     }
     reply
@@ -77,7 +187,7 @@ pub fn fetch_window(config: ModelConfig) -> u64 needs { http.Client, std.sys.Std
         http.ClientError.Request { .. } => 0,
         http.ClientError.Response { .. } => 0,
         e => {
-            std.sys.Stdio.eprintln("blood-agent: cannot ask for the context window: $e")
+            std.sys.Stdio.eprintln("blood-light: cannot ask for the context window: $e")
             0
         },
     }
@@ -132,7 +242,7 @@ priv fn send(url: str, key: str, body: str, echo: bool, delay_s: u64) -> Reply n
     } catch {
         http.ClientError.Request { kind, .. } => Reply { error: "request failed: $kind", retryable: true },
         http.ClientError.Response { status, .. } => Reply { error: "HTTP $status" },
-        e => Reply { error: "BLOOD_AGENT_API_KEY is not a valid header value: $e" },
+        e => Reply { error: "BLOOD_LIGHT_API_KEY is not a valid header value: $e" },
     }
 }
 

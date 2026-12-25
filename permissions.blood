@@ -3,7 +3,7 @@
 ///
 /// The `read` tool is not gated, and `bash` cannot be confined once it runs: the gate decides
 /// whether a command starts, not what it touches.
-namespace blood_agent
+namespace blood_light
 
 @derive(Copy, Eq)
 pub enum Mode {
@@ -227,7 +227,7 @@ priv fn protected(relative: str) -> bool {
             lower.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
         }
         let name = std.text.from_utf8_lossy(lower.view_of())
-        if name == ".git" || name == ".blood-agent" { return true }
+        if name == ".git" || name == ".blood-light" { return true }
     }
     false
 }
@@ -268,7 +268,7 @@ pub fn judge_write(policy: Policy, path: str) -> Verdict {
         return .Deny("$path is outside the working directory ${policy.cwd}")
     }
     if policy.mode == Mode.Ask { return .Ask("ask mode asks before every write") }
-    if protected(rest) { return .Ask("$path is inside .git or .blood-agent") }
+    if protected(rest) { return .Ask("$path is inside .git or .blood-light") }
     .Allow("inside the working directory")
 }
 
@@ -304,7 +304,7 @@ pub layer Approver.Tty: Approver needs { std.sys.Process, std.sys.Stdio, std.sys
             out.stdout.trim().clone()
         } catch {
             std.sys.IoError { path, kind } => {
-                std.sys.Stdio.eprintln("blood-agent: cannot read the answer: ${kind.message()}")
+                std.sys.Stdio.eprintln("blood-light: cannot read the answer: ${kind.message()}")
                 "no"
             },
         }
@@ -364,7 +364,7 @@ pub fn gate(
             } else {
                 let remember: str = if bash { remember_rule(subject) } else { path.clone() }
                 let what: str = if bash { subject.clone() } else { "$name $path" }
-                let answer = Approver.ask("blood-agent: allow $what\n  [y]es / [n]o / [a]lways allow '$remember'?")
+                let answer = Approver.ask("blood-light: allow $what\n  [y]es / [n]o / [a]lways allow '$remember'?")
                 if Interrupt.pending() {
                     reason = "the user interrupted"
                 } else {
@@ -387,7 +387,7 @@ pub fn gate(
     let decision = if allowed { "allow" } else { "deny" }
     session.record("{\"event\":\"permission\",\"tool\":${quote(name)},\"subject\":${quote(subject)},\"decision\":\"$decision\",\"reason\":${quote(reason)}}")?
     if !allowed {
-        std.sys.Stdio.eprintln("blood-agent: denied $name: $reason")
+        std.sys.Stdio.eprintln("blood-light: denied $name: $reason")
         return Gated { allowed: false, refusal: refusal(policy, reason) }
     }
     Gated { allowed: true, path }
@@ -417,4 +417,12 @@ pub fn load_grants(mut policy: Policy, file: str, base: str) -> bool needs { std
         std.json.Bad { .. } => fail SessionError { reason: "$file is not {\"allow_bash\": [..], \"allow_paths\": [..]}" },
     }
     true
+}
+
+pub fn Mode.label(m: Mode) -> str {
+    match m {
+        .Ask => "ask",
+        .Auto => "auto",
+        .Yolo => "yolo",
+    }
 }

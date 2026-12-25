@@ -6,5 +6,5 @@
 *.exp
 *.o
 *.obj
-/blood_agent
-/blood-agent
+/blood_light
+/blood-light
