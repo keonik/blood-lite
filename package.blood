@@ -1,7 +1,7 @@
 Package {
-    name: "blood_light"
+    name: "blood_lite"
     version: "0.1.0"
-    entry: "blood_light.main"
+    entry: "blood_lite.main"
     grants: [
         Grant { via: ["tui", "terminal"], caps: [.Env], allow_ffi: true }
         Grant { via: ["http", "schedule"], caps: [.Clock] }

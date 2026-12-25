@@ -1,5 +1,5 @@
 /// Acting on RPC commands.
-namespace blood_light
+namespace blood_lite
 
 priv fn model_object(c: Choice) -> str {
     "{\"provider\":${quote(c.provider)},\"id\":${quote(c.model)},\"contextWindow\":${c.window},\"reasoning\":${c.reasoning},\"input\":[\"text\"${if c.images { ",\"image\"" } else { "" }}]}"
@@ -100,7 +100,7 @@ priv fn act(line: str, mut work: Workspace, mut session: Session, mut policy: Po
         }
     } else if kind == "export_html" {
         let path = command_field(line, "outputPath")
-        if path.is_empty() { path = "blood-light-${session.id}.html" }
+        if path.is_empty() { path = "blood-lite-${session.id}.html" }
         try {
             std.sys.write_text(path, to_html(session.id, session.messages))?
             Commands.say(response(id, kind, "{\"path\":${quote(path)}}"))
@@ -147,11 +147,11 @@ priv fn serve_rpc(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tas
         0u8
     } catch {
         std.sys.IoError { path, kind } => {
-            std.sys.Stdio.eprintln("blood-light: $path: ${kind.message()}")
+            std.sys.Stdio.eprintln("blood-lite: $path: ${kind.message()}")
             1u8
         },
         SessionError { reason } => {
-            std.sys.Stdio.eprintln("blood-light: $reason")
+            std.sys.Stdio.eprintln("blood-lite: $reason")
             1u8
         },
     }

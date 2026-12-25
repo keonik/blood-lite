@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Startup, memory and tokens per request for a blood-light binary.
+"""Startup, memory and tokens per request for a blood-lite binary.
 
-    BLOOD_LIGHT_API_KEY=... python3 -I bench/measure.py ./blood-light [--quick]
+    BLOOD_LITE_API_KEY=... python3 -I bench/measure.py ./blood-lite [--quick]
 
 "0 skills" is an empty HOME; "with skills" is yours. Needs the model server.
 """
@@ -58,7 +58,7 @@ def run(home, args):
 
 print("binary %.2f MB" % (os.path.getsize(binary) / 1e6))
 for label, home in homes:
-    for mode, extra, marker in (("plain", ["--plain"], b"> "), ("screen", [], b"ask Blood Light")):
+    for mode, extra, marker in (("plain", ["--plain"], b"> "), ("screen", [], b"ask Blood Lite")):
         times, idle = [], 0
         for i in range(10 if quick else 30):
             pid, fd, ms = start(home, extra, marker)

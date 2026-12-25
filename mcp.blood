@@ -1,8 +1,8 @@
-/// MCP servers from `~/.blood-light/mcp.json`. The model gets one tool, `mcp`, that lists,
+/// MCP servers from `~/.blood-lite/mcp.json`. The model gets one tool, `mcp`, that lists,
 /// describes and calls their tools, so their schemas cost nothing until asked for. A server is
 /// started (or contacted) for a call and left again afterwards: nothing runs while idle, and no
 /// state carries from one call to the next.
-namespace blood_light
+namespace blood_lite
 
 const MCP_TIMEOUT_S: u64 = 60
 const MCP_PAGES: u64 = 20
@@ -59,12 +59,12 @@ pub fn parse_mcp(raw: [u8]) -> Vec<McpServer> fails { std.json.Bad } {
 pub fn load_mcp(home: str) -> Vec<McpServer> needs { std.sys.Fs, std.sys.Stdio } {
     if home.is_empty() { return [] }
     try {
-        let raw = std.sys.Fs.read(std.path.join(home, ".blood-light/mcp.json"))?
+        let raw = std.sys.Fs.read(std.path.join(home, ".blood-lite/mcp.json"))?
         parse_mcp(raw.view_of())?
     } catch {
         std.sys.IoError { .. } => [],
         std.json.Bad { .. } => {
-            std.sys.Stdio.eprintln("blood-light: mcp.json is not {\"mcpServers\": {\"name\": {..}}}; no MCP servers")
+            std.sys.Stdio.eprintln("blood-lite: mcp.json is not {\"mcpServers\": {\"name\": {..}}}; no MCP servers")
             []
         },
     }
@@ -87,7 +87,7 @@ priv fn rpc_message(id: u64, method: str, params: str) -> str {
 }
 
 priv fn hello() -> str {
-    rpc_message(1, "initialize", "{\"protocolVersion\":\"$MCP_VERSION\",\"capabilities\":{},\"clientInfo\":{\"name\":\"blood-light\",\"version\":\"0.1\"}}")
+    rpc_message(1, "initialize", "{\"protocolVersion\":\"$MCP_VERSION\",\"capabilities\":{},\"clientInfo\":{\"name\":\"blood-lite\",\"version\":\"0.1\"}}")
 }
 
 priv fn paged(params: str, cursor: str) -> str {
@@ -164,7 +164,7 @@ priv fn over_stdio(server: McpServer, cwd: str, method: str, params: str) -> Vec
     let problem: str = ""
     try {
         let cmd = std.sys.command("env")
-        cmd.args = ["-u", "BLOOD_LIGHT_API_KEY"]
+        cmd.args = ["-u", "BLOOD_LITE_API_KEY"]
         for pair in server.env {
             cmd.args.push(pair.clone())
         }

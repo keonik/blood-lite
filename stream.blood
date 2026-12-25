@@ -1,5 +1,5 @@
 /// Folds a `chat/completions` SSE stream into one reply. Pure: bytes in, reply out.
-namespace blood_light
+namespace blood_lite
 
 pub struct Reply {
     pub content: str = ""

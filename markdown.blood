@@ -1,6 +1,6 @@
 /// Enough Markdown for a transcript: headings, lists, fenced code, quotes, bold and inline code.
 /// Anything else stays as it was written.
-namespace blood_light
+namespace blood_lite
 
 @derive(Copy, Eq)
 pub enum BlockKind {

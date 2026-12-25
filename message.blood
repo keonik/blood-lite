@@ -1,6 +1,6 @@
 /// Conversation types and their OpenAI wire form. A session file holds the same JSON, one
 /// message per line, so there is a single encoder and a single decoder.
-namespace blood_light
+namespace blood_lite
 
 pub struct ToolCall {
     pub id: str

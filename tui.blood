@@ -1,7 +1,7 @@
 /// The full-screen interface. The agent loop is unchanged: what it prints, asks, polls and reports
 /// goes through `Stdio`, `Approver`, `Interrupt`, `Observer` and `Model`, and these layers answer
 /// from a screen.
-namespace blood_light
+namespace blood_lite
 
 /// What the agent printed: a chunk of the reply, or a line about what it is doing.
 pub enum UiEvent {
@@ -218,14 +218,14 @@ priv fn new_lock(move inbox: std.sync.Channel<UiEvent>) -> std.sync.Mutex<Ui> ne
 }
 
 priv fn open_ui(move inbox: std.sync.Channel<UiEvent>) -> Ui needs { std.sys.Env, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
-    let config = tui.RunConfig { title: "Blood Light", mouse: false }
+    let config = tui.RunConfig { title: "Blood Lite", mouse: false }
     let rt = tui.Runtime.new<TuiMsg>(80, 24, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
     let wake = terminal.WakeChannel.open()
     let host = tui.open_host(config)
     let size = host.size()
     if size.ws_col > 0 && size.ws_row > 0 { rt.resize(size.ws_col, size.ws_row) }
     let chat = new_chat()
-    chat.push(.Note, "Blood Light. Grab yourself a Blood Light.")
+    chat.push(.Note, "Blood Lite. Grab yourself a Blood Lite.")
     Ui { rt, host, wake, inbox, chat }
 }
 

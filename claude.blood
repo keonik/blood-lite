@@ -1,6 +1,6 @@
 /// The `claude-cli` provider: a turn is one run of `claude -p`, which holds its own session and
 /// runs its own tools under its own permission rules. We show what it says it did.
-namespace blood_light
+namespace blood_lite
 
 pub enum ClaudeEvent {
     Session(str)
@@ -98,10 +98,10 @@ pub fn claude_mode(mode: Mode) -> str {
 const SECRET_GLOBS: [str; 13] = [
     "//**/.env*", "//**/*.pem", "//**/*.key", "//**/id_*", "//**/.netrc", "//**/.ssh/**",
     "//**/.aws/**", "//**/Keychains/**", "//**/.config/**/*token*", "//**/.config/**/*key*",
-    "//**/.pi/agent/models.json", "//**/.blood-light/models.json", "//**/.blood-light/mcp.json",
+    "//**/.pi/agent/models.json", "//**/.blood-lite/models.json", "//**/.blood-lite/mcp.json",
 ]
 
-/// Blood Light's grants and secret list as Claude Code rules.
+/// Blood Lite's grants and secret list as Claude Code rules.
 pub fn claude_rules(policy: Policy) -> (Vec<str>, Vec<str>) {
     let allow: Vec<str> = []
     for rule in policy.allow_bash {
@@ -128,7 +128,7 @@ pub fn claude_rules(policy: Policy) -> (Vec<str>, Vec<str>) {
 /// What `claude` is run with. Only the user's own settings are loaded: a repository's settings can
 /// run hooks, and nothing here has asked whether to trust it.
 pub fn claude_args(choice: Choice, policy: Policy, resume: str, context: str) -> Vec<str> {
-    let args: Vec<str> = ["-u", "BLOOD_LIGHT_API_KEY", choice.command.clone(), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--setting-sources", "user", "--permission-mode", claude_mode(policy.mode)]
+    let args: Vec<str> = ["-u", "BLOOD_LITE_API_KEY", choice.command.clone(), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--setting-sources", "user", "--permission-mode", claude_mode(policy.mode)]
     let (allow, deny) = claude_rules(policy)
     if allow.len() > 0 {
         args.push("--allowedTools")

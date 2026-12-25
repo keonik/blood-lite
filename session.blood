@@ -1,6 +1,6 @@
 /// A conversation and its JSONL file. Every message is appended as it happens, so a killed
 /// process loses at most the one in flight.
-namespace blood_light
+namespace blood_lite
 
 pub struct Session {
     pub id: str

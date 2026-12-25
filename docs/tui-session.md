@@ -1,23 +1,23 @@
-# A Blood Light session
+# A Blood Lite session
 
 Text captures of the full-screen interface in a 100x32 pseudo-terminal on `local/chat`, 2026-12-25.
 
 ### A permission prompt
 
 ```text
-Blood Light. Grab yourself a Blood Light.
-blood-light: session 20261225-050728-083563
-blood-light: permissions ask
+Blood Lite. Grab yourself a Blood Lite.
+blood-lite: session 20261225-050728-083563
+blood-lite: permissions ask
 
 > Use bash to run: seq 8 . Then read notes.txt with the read tool. Then answer in one short
 sentence.
 $ seq 8
   ...
-blood-light: allow seq 8
+blood-lite: allow seq 8
   (ask mode asks before every command)
   [y]es / [n]o / [a]lways allow 'seq'?
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ask Blood Light                                                                                   │
+│ask Blood Lite                                                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 y yes | n no | a always | Esc stop
 local/chat | ask | ctx 0% of 262k | 20261225-050728-083563
@@ -26,9 +26,9 @@ local/chat | ask | ctx 0% of 262k | 20261225-050728-083563
 ### Tool calls with folded output, then the answer
 
 ```text
-Blood Light. Grab yourself a Blood Light.
-blood-light: session 20261225-050728-083563
-blood-light: permissions ask
+Blood Lite. Grab yourself a Blood Lite.
+blood-lite: session 20261225-050728-083563
+blood-lite: permissions ask
 
 > Use bash to run: seq 8 . Then read notes.txt with the read tool. Then answer in one short
 sentence.
@@ -46,7 +46,7 @@ read notes.txt
 The sequence from 1 to 8 is 1,2,3,4,5,6,7,8, and the notes contain three lines: alpha, bravo, and
 charlie.
 ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ask Blood Light                                                                                   │
+│ask Blood Lite                                                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 Enter sends | Shift+Enter newline | /help
 local/chat | ask | ctx 0% of 262k | 20261225-050728-083563
@@ -55,9 +55,9 @@ local/chat | ask | ctx 0% of 262k | 20261225-050728-083563
 ### The command menu
 
 ```text
-Blood Light. Grab yourself a Blood Light.
-blood-light: session 20261225-050728-083563
-blood-light: permissions ask
+Blood Lite. Grab yourself a Blood Lite.
+blood-lite: session 20261225-050728-083563
+blood-lite: permissions ask
 
 > Use bash to run: seq 8 . Then read notes.txt with the read tool. Then answer in one short
 sentence.

@@ -1,5 +1,5 @@
 /// Images sent with a prompt, as `data:` URLs in the message so a resumed session still has them.
-namespace blood_light
+namespace blood_lite
 
 /// The most sent: 3.4 MB of file is 4.5 MB of base64, the limit pi uses.
 pub const IMAGE_LIMIT: u64 = 3_400_000
@@ -99,7 +99,7 @@ priv fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { ImageError
 
 priv fn temp_name(extension: str) -> str needs { std.sys.Env, std.sys.Clock } {
     let dir: str = std.sys.Env.var("TMPDIR") ?? "/tmp"
-    std.path.join(dir, "blood-light-${std.sys.Clock.now()}.$extension")
+    std.path.join(dir, "blood-lite-${std.sys.Clock.now()}.$extension")
 }
 
 priv fn discard(path: str) needs { std.sys.Fs } {

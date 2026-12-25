@@ -1,6 +1,6 @@
 /// `--mode rpc`: pi's protocol. Commands arrive on stdin, one JSON object per line; responses and
 /// events leave on stdout.
-namespace blood_light
+namespace blood_lite
 
 struct Inbox {
     buffer: std.bytes.Bytes

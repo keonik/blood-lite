@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Time to run one reply's ten `read` calls, for one or more binaries, alternating.
 
-    python3 -I bench/reads.py ./blood-light [OTHER ...]
+    python3 -I bench/reads.py ./blood-lite [OTHER ...]
 
 The time is from the end of the reply to the next request, so it includes the gate, the reads and
 the session writes.
@@ -32,8 +32,8 @@ try:
         server = subprocess.Popen([sys.executable, "-I", os.path.join(here, "replay.py"), script, "--log", log],
                                   stdout=subprocess.PIPE, text=True)
         port = server.stdout.readline().split()[1]
-        env = {"HOME": home, "PATH": os.environ["PATH"], "BLOOD_LIGHT_BASE_URL": f"http://127.0.0.1:{port}/v1",
-               "BLOOD_LIGHT_MODEL": "replay", "BLOOD_LIGHT_CONTEXT_WINDOW": "10000000"}
+        env = {"HOME": home, "PATH": os.environ["PATH"], "BLOOD_LITE_BASE_URL": f"http://127.0.0.1:{port}/v1",
+               "BLOOD_LITE_MODEL": "replay", "BLOOD_LITE_CONTEXT_WINDOW": "10000000"}
         gaps = {b: [] for b in binaries}
         for n in range(30):
             for b in binaries if n % 2 else binaries[::-1]:

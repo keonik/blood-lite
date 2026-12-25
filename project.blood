@@ -1,5 +1,20 @@
 /// Project instructions: `AGENTS.md` (or `CLAUDE.md`) files added to the system prompt.
-namespace blood_light
+namespace blood_lite
+
+/// Blood Lite was Blood Light: moves what that left in the home directory, once. Nothing is
+/// touched if the new directory is already there.
+pub fn migrate_home(home: str) needs { std.sys.Fs, std.sys.Stdio } {
+    if home.is_empty() { return }
+    let old = std.path.join(home, ".blood-light")
+    let new = std.path.join(home, ".blood-lite")
+    try {
+        if std.sys.Fs.exists(new)? || !std.sys.Fs.exists(old)? { return }
+        std.sys.Fs.rename(old, new)?
+        std.sys.Stdio.eprintln("blood-lite: moved ~/.blood-light to ~/.blood-lite")
+    } catch {
+        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("blood-lite: cannot move ~/.blood-light: ${kind.message()}"),
+    }
+}
 
 pub const CONTEXT_FILES_CAP: u64 = 32768
 
@@ -46,7 +61,7 @@ pub fn project_dirs(cwd: str) -> Vec<str> needs { std.sys.Fs } {
 /// The files that apply in `cwd`, the global one first and the nearest last.
 pub fn find_context_files(cwd: str, home: str) -> Vec<ContextFile> needs { std.sys.Fs } {
     let files: Vec<ContextFile> = []
-    let global = std.path.join(home, ".blood-light/AGENTS.md")
+    let global = std.path.join(home, ".blood-lite/AGENTS.md")
     if read_context(global) is .Some(file) { files.push(file.clone()) }
     let dirs = project_dirs(cwd)
     let i = dirs.len()

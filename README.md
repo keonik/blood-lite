@@ -1,6 +1,6 @@
-# Blood Light
+# Blood Lite
 
-*A stupidly light agent for doing anything. Grab yourself a Blood Light.*
+*A stupidly light agent for doing anything. Grab yourself a Blood Lite.*
 
 A small coding agent written in [Blood](https://github.com/anomalyco/blood) v0.0.22: four tools
 (`read`, `write`, `edit`, `bash`) and a loop, after [pi](https://pi.dev). About 7,500 lines plus
@@ -10,24 +10,28 @@ tool calls, or hands turns to Claude Code.
 A permission gate asks before, or denies, commands, writes and reads outside the project. There is no sandbox: what you allow
 runs as you. In a terminal it opens a full-screen interface.
 
+Blood Lite was called Blood Light. The first run moves an existing `~/.blood-light` to
+`~/.blood-lite`, unless that already exists. Rename a project's `.blood-light/` folder yourself, and
+`BLOOD_LIGHT_*` variables are now `BLOOD_LITE_*`.
+
 ## Build
 
 ```sh
 blood test                                      # 93 tests, no model or claude needed
-blood build blood_light.main -o blood-light     # needs Clang 16+
+blood build blood_lite.main -o blood-lite     # needs Clang 16+
 ```
 
 ## Use
 
 ```sh
-blood-light                          # full-screen interface
-blood-light --plain                  # line-by-line REPL; Ctrl+C cancels the turn, at the prompt it quits
-blood-light -p "fix the failing test" # one task; final answer on stdout, exit 0 or 1
-blood-light --resume <id>            # continue a session (also with -p)
-blood-light --model NAME --max-turns 50   # NAME is an id or provider/id
-blood-light --permissions ask|auto|yolo
-blood-light -p "..." --allow-bash 'blood test' --allow-path ../shared
-blood-light --no-context-files       # ignore AGENTS.md and CLAUDE.md
+blood-lite                          # full-screen interface
+blood-lite --plain                  # line-by-line REPL; Ctrl+C cancels the turn, at the prompt it quits
+blood-lite -p "fix the failing test" # one task; final answer on stdout, exit 0 or 1
+blood-lite --resume <id>            # continue a session (also with -p)
+blood-lite --model NAME --max-turns 50   # NAME is an id or provider/id
+blood-lite --permissions ask|auto|yolo
+blood-lite -p "..." --allow-bash 'blood test' --allow-path ../shared
+blood-lite --no-context-files       # ignore AGENTS.md and CLAUDE.md
 ```
 
 In one-shot mode stdout carries only the final answer. The session id and each tool call go to
@@ -36,19 +40,19 @@ for bad arguments.
 
 | Variable | Default | |
 |---|---|---|
-| `BLOOD_LIGHT_BASE_URL` | `http://127.0.0.1:4010/v1` | the first provider's address; plain HTTP and private addresses are allowed |
-| `BLOOD_LIGHT_MODEL` | `default` in `models.json`, else `local/chat` | `--model` overrides it |
-| `BLOOD_LIGHT_API_KEY` | none | bearer token for the first provider only; removed from the environment of `bash` commands |
-| `BLOOD_LIGHT_CONTEXT_WINDOW` | per model: `models.json`, else `/v1/models`, else 131072 | overrides every model's window |
-| `BLOOD_LIGHT_PERMISSIONS` | `ask` in the REPL, `auto` with `-p` | `--permissions` overrides it |
+| `BLOOD_LITE_BASE_URL` | `http://127.0.0.1:4010/v1` | the first provider's address; plain HTTP and private addresses are allowed |
+| `BLOOD_LITE_MODEL` | `default` in `models.json`, else `local/chat` | `--model` overrides it |
+| `BLOOD_LITE_API_KEY` | none | bearer token for the first provider only; removed from the environment of `bash` commands |
+| `BLOOD_LITE_CONTEXT_WINDOW` | per model: `models.json`, else `/v1/models`, else 131072 | overrides every model's window |
+| `BLOOD_LITE_PERMISSIONS` | `ask` in the REPL, `auto` with `-p` | `--permissions` overrides it |
 
-Sessions are JSONL in `~/.blood-light/sessions/<id>.jsonl`, one OpenAI-format message or event
+Sessions are JSONL in `~/.blood-lite/sessions/<id>.jsonl`, one OpenAI-format message or event
 (stub, compaction, permission decision, grant, branch, model) per line, appended as they happen. The system prompt is not stored. Ids are UTC timestamps.
 
 ## Models and providers
 
-With no configuration there is one provider, `gateway`, at `BLOOD_LIGHT_BASE_URL`, with whatever
-`/v1/models` lists, plus `claude-code` when `claude` is on `PATH`. `~/.blood-light/models.json`
+With no configuration there is one provider, `gateway`, at `BLOOD_LITE_BASE_URL`, with whatever
+`/v1/models` lists, plus `claude-code` when `claude` is on `PATH`. `~/.blood-lite/models.json`
 replaces the first and can add more:
 
 ```json
@@ -64,7 +68,7 @@ replaces the first and can add more:
 }
 ```
 
-The first provider is the default one and uses `BLOOD_LIGHT_API_KEY` if it names none. Listed
+The first provider is the default one and uses `BLOOD_LITE_API_KEY` if it names none. Listed
 `models` are added to what the server lists, and their settings win. A model sees images only if its
 entry says `"input": ["text", "image"]` (the built-in default says so for `local/chat`). A project
 cannot add providers. `/model` picks from the list, `/model provider/id` or `--model` names one, and
@@ -76,10 +80,10 @@ A `claude-cli` provider (`claude-code/sonnet`, `opus`, `haiku`) runs `claude -p`
 with `--resume` for continuity, and uses your Claude login and plan. A custom one is
 `{"type": "claude-cli", "command": "/path/to/claude", "models": [{"id": "sonnet"}]}`.
 
-Claude Code runs its own tools. Blood Light cannot stand between it and them, so it hands over its
+Claude Code runs its own tools. Blood Lite cannot stand between it and them, so it hands over its
 rules at the start of each turn:
 
-| Blood Light | `claude -p` |
+| Blood Lite | `claude -p` |
 |---|---|
 | `ask` / `auto` / `yolo` | `--permission-mode default` / `acceptEdits` / `bypassPermissions` |
 | `--allow-bash PREFIX` and "always" answers | `--allowedTools 'Bash(PREFIX:*)'` |
@@ -88,14 +92,14 @@ rules at the start of each turn:
 
 **What this still does not cover:**
 
-- Nothing can be asked. What would prompt in Blood Light is refused by Claude Code.
+- Nothing can be asked. What would prompt in Blood Lite is refused by Claude Code.
 - The deny rules bind Claude Code's file tools, not what a `bash` command opens. In `yolo`, or
   through an allowed command, `python3 -c 'open(".env")'` reads the file.
 - Claude Code's own idea of a read-only command and of `acceptEdits` differs from ours: it decides
   what runs without asking.
 - The secret list is matched by Claude Code, by name and case-sensitively. It also denies secrets
-  in `yolo`, where Blood Light itself would not.
-- Extensions, their hooks and Blood Light's MCP servers do not see Claude Code's tool calls.
+  in `yolo`, where Blood Lite itself would not.
+- Extensions, their hooks and Blood Lite's MCP servers do not see Claude Code's tool calls.
 
 The screen shows its tool calls and results read-only. Only your user settings are loaded (`--setting-sources user`), so a repository's hooks and permission
 rules do not run. It gets our context files and project skills as an appended system prompt, and is
@@ -104,7 +108,7 @@ it started.
 
 ## Skills and prompt templates
 
-Skills are `SKILL.md` files under `~/.blood-light/skills`, `~/.claude/skills`, `~/.agents/skills`
+Skills are `SKILL.md` files under `~/.blood-lite/skills`, `~/.claude/skills`, `~/.agents/skills`
 and the project's `.claude/skills`. By default **only their names** go into the system prompt, one
 line per folder, and the model reads the rest with `read` when a task matches.
 
@@ -114,21 +118,21 @@ line per folder, and the model reads the rest with `read` when a task matches.
 | `names` (default) | 278 |
 | `off` | 0 |
 
-Parsed skills are kept in `~/.blood-light/cache/skills.json` and only changed files are read again,
-so 69 skills add about 3 ms to start-up. `~/.blood-light/settings.json` chooses:
+Parsed skills are kept in `~/.blood-lite/cache/skills.json` and only changed files are read again,
+so 69 skills add about 3 ms to start-up. `~/.blood-lite/settings.json` chooses:
 
 ```json
 {"skills": {"prompt": "names", "include": ["git*", "tdd"], "exclude": ["seo-*"],
-            "sources": ["blood-light", "claude", "agents", "project", "~/more-skills"], "max": 30}}
+            "sources": ["blood-lite", "claude", "agents", "project", "~/more-skills"], "max": 30}}
 ```
 
-A project's `.blood-light/settings.json` can only narrow this: exclude more, include fewer, lower
+A project's `.blood-lite/settings.json` can only narrow this: exclude more, include fewer, lower
 the cap, pick a leaner prompt or drop sources. `--skills off|names|full` or `--skills 'a,b*'`
 overrides it for a run. `/skills` lists what is offered and why the rest is not, with the token
 cost; `/skills off NAME`, `on NAME` or a mode changes it for the session. `/skill:name args` loads
 any skill directly. `disable-model-invocation: true` offers one only that way.
 
-A template is `~/.blood-light/prompts/name.md` or `.blood-light/prompts/name.md` in the project,
+A template is `~/.blood-lite/prompts/name.md` or `.blood-lite/prompts/name.md` in the project,
 called as `/name args`, with pi's `$1`, `$@`, `$ARGUMENTS`, `${1:-default}` and `${@:2}`. A user
 template wins over a project one. Templates and skills also work with `-p`. A project's own come
 with the repository and are not behind a trust prompt, like `AGENTS.md`.
@@ -165,10 +169,10 @@ queued for the next turn rather than injected into the running one. Not implemen
 `bench/replay.py SCRIPT.json` is a scripted OpenAI-compatible model: replies, tool calls and delays
 come from a file, so a run repeats exactly and no model is needed. It logs when each request arrived
 and its reply left, the request's size and the prefix shared with earlier ones.
-`python3 -I bench/replay_test.py ./blood-light` runs the binary against it twice and checks that the
+`python3 -I bench/replay_test.py ./blood-lite` runs the binary against it twice and checks that the
 `--json` events match and the tools ran.
 
-`python3 -I bench/turns.py ./blood-light` measures the harness alone against it. A turn here is one
+`python3 -I bench/turns.py ./blood-lite` measures the harness alone against it. A turn here is one
 2 KB `read` and one request:
 
 | turns in the run | spawn to first request | reply end to next request | whole run |
@@ -183,14 +187,14 @@ reply had finished.
 ## Themes
 
 The default is `blood`: Blood's red, `#dc1f3a`, for prompts, tool titles and headings.
-`/theme plain|light|mono` or `"theme"` in `~/.blood-light/settings.json` changes it, and
-`~/.blood-light/themes/NAME.json` makes your own:
+`/theme plain|light|mono` or `"theme"` in `~/.blood-lite/settings.json` changes it, and
+`~/.blood-lite/themes/NAME.json` makes your own:
 `{"prompt": "#dc1f3a", "tool": 1, "heading": "#dc1f3a", "code": 6}` (a 256-colour index or
 `#rrggbb`).
 
 ## Extensions
 
-A folder in `~/.blood-light/extensions/` with an `extension.json` adds tools the model can call,
+A folder in `~/.blood-lite/extensions/` with an `extension.json` adds tools the model can call,
 slash commands and event hooks ([example](examples/extensions/words)):
 
 ```json
@@ -222,7 +226,7 @@ home directory: a repository cannot install one. Hooks and commands run as you, 
 
 ## MCP
 
-`~/.blood-light/mcp.json` lists servers, over stdio or HTTP:
+`~/.blood-lite/mcp.json` lists servers, over stdio or HTTP:
 
 ```json
 {"mcpServers": {
@@ -239,7 +243,7 @@ line. No OAuth, resources or prompts. Try it with [`examples/mcp/echo_server.py`
 
 ## The screen
 
-In a terminal, `blood-light` opens a full-screen interface built on Blood's `pkg/tui`; `-p`,
+In a terminal, `blood-lite` opens a full-screen interface built on Blood's `pkg/tui`; `-p`,
 `--plain` and a redirected stdin or stdout don't use it. [A text capture of a session](docs/tui-session.md).
 
 - Transcript: prompts, replies with headings, lists, bold, inline code and code blocks, tool calls
@@ -288,7 +292,7 @@ loop is the same in all three modes.
 
 pi 1.2.0, from its documentation.
 
-| Feature | Blood Light | Notes |
+| Feature | Blood Lite | Notes |
 |---|---|---|
 | `read`, `write`, `edit`, `bash` | have | pi also has optional `grep`, `find`, `ls` |
 | Permission gate, secret guard | have | pi has project trust, no per-call gate |
@@ -328,7 +332,7 @@ model is told why. The exit status is still 0.
 
 **Secrets** ask for both reading and writing, even inside the directory: `.env*`, `*.pem`, `*.key`,
 `id_*`, `.netrc`, anything under `.ssh`, `.aws` or a keychain, names containing `token` or `key`
-under `.config`, and pi's and Blood Light's `models.json` and `mcp.json`. A directory grant does not cover them; `--allow-path` must
+under `.config`, and pi's and Blood Lite's `models.json` and `mcp.json`. A directory grant does not cover them; `--allow-path` must
 name the file, or the whole command must be an `--allow-bash` rule.
 
 **Commands that read** (`cat`, `head`, `tail`, `less`, `grep`, `rg`, `ls`, `find`, `wc`, `sed`,
@@ -342,14 +346,14 @@ and asks if it would open a secret or follow a link out; `--exclude=NAME` skips 
   `--allow-bash 'blood test'`.
 - A command containing `;`, `&`, `|`, `<`, `>`, `$`, a backtick, a backslash or a newline always
   needs approval. Prefix rules match whole words, so `--allow-bash ls` does not allow `ls; rm -rf x`.
-- Paths are resolved through `..` and symlinks before judging. `.git` and `.blood-light` ask in `auto`.
+- Paths are resolved through `..` and symlinks before judging. `.git` and `.blood-lite` ask in `auto`.
 - `--allow-path DIR` (repeatable) permits reading and writing under another directory.
 - Every decision is written to the session JSONL.
 
-**Grant files.** `~/.blood-light/permissions.json` is yours and applies as it is:
+**Grant files.** `~/.blood-lite/permissions.json` is yours and applies as it is:
 `{"allow_bash": ["blood test"], "allow_paths": ["../shared"]}`. A project's
-`.blood-light/permissions.json` arrives with the repository, so it grants nothing until you have
-seen it and said yes. The approval is stored in `~/.blood-light/trusted.json` with a hash of the
+`.blood-lite/permissions.json` arrives with the repository, so it grants nothing until you have
+seen it and said yes. The approval is stored in `~/.blood-lite/trusted.json` with a hash of the
 content, so a changed file asks again. `-p` ignores an unapproved one with a warning.
 
 What the gate does not cover:
@@ -367,7 +371,7 @@ What the gate does not cover:
 ## Context files
 
 At startup the agent reads `AGENTS.md` (or `CLAUDE.md` where there is none) in the working directory
-and each parent up to the git root, and `~/.blood-light/AGENTS.md`. They go into the system prompt
+and each parent up to the git root, and `~/.blood-lite/AGENTS.md`. They go into the system prompt
 with their paths, global first and nearest last. The cap is 32 KB (less for a small window); the
 nearest files get the room first, and truncation is stated in the prompt. Outside a repository only
 the working directory is searched.
@@ -385,7 +389,7 @@ the window, until it is under 50%:
 A tool call is never separated from its result. Both steps are reported on stderr and written to the
 session, so `--resume` restores the trimmed history. If the summary request fails, the history is
 left as it was. The local gateway reports very large windows, so set
-`BLOOD_LIGHT_CONTEXT_WINDOW` if the model's real one is smaller.
+`BLOOD_LITE_CONTEXT_WINDOW` if the model's real one is smaller.
 
 ## Prompt cache
 

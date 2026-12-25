@@ -1,5 +1,5 @@
 /// The two things that keep a model server's prompt cache warm, and the size of what is always sent.
-namespace blood_light
+namespace blood_lite
 
 priv fn body(messages: Vec<Message>, choice: Choice) -> str {
     let history: Vec<Message> = [Message { role: "system", content: system_prompt("/w") }]

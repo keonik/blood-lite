@@ -1,10 +1,10 @@
 /// Command line: arguments, environment, the REPL and one-shot mode.
-namespace blood_light
+namespace blood_lite
 
 const USAGE: str = """
-    Blood Light. A stupidly light agent for doing anything. Less filling.
+    Blood Lite. A stupidly light agent for doing anything. Less filling.
 
-    usage: blood-light [-p PROMPT] [--resume ID] [--model NAME] [--max-turns N]
+    usage: blood-lite [-p PROMPT] [--resume ID] [--model NAME] [--max-turns N]
                        [--plain] [--no-context-files] [--permissions ask|auto|yolo]
                        [--allow-bash PREFIX]... [--allow-path DIR]...
 
@@ -12,8 +12,8 @@ const USAGE: str = """
       --mode json     with -p: print the run as pi's JSON event stream (or --json)
       --mode rpc      serve pi's JSON protocol on stdin and stdout
       --resume ID     continue a saved session
-      --model NAME    a model id or provider/id (else BLOOD_LIGHT_MODEL, else the
-                      default in ~/.blood-light/models.json, else local/chat)
+      --model NAME    a model id or provider/id (else BLOOD_LITE_MODEL, else the
+                      default in ~/.blood-lite/models.json, else local/chat)
       --max-turns N   model requests allowed per prompt (default 30)
       --plain         line-by-line REPL instead of the full-screen interface
       --no-context-files
@@ -29,12 +29,12 @@ const USAGE: str = """
       --skills WHAT   off, names, full, or names and globs to offer (comma-separated)
 
     themes: /theme blood (red, the default), plain, light, mono, or a JSON file in
-            ~/.blood-light/themes/; "theme" in settings.json sets it for good
+            ~/.blood-lite/themes/; "theme" in settings.json sets it for good
 
-    env: BLOOD_LIGHT_BASE_URL (default http://127.0.0.1:4010/v1),
-         BLOOD_LIGHT_MODEL, BLOOD_LIGHT_API_KEY,
-         BLOOD_LIGHT_CONTEXT_WINDOW (tokens; else what /v1/models says, else 131072),
-         BLOOD_LIGHT_PERMISSIONS (ask|auto|yolo)
+    env: BLOOD_LITE_BASE_URL (default http://127.0.0.1:4010/v1),
+         BLOOD_LITE_MODEL, BLOOD_LITE_API_KEY,
+         BLOOD_LITE_CONTEXT_WINDOW (tokens; else what /v1/models says, else 131072),
+         BLOOD_LITE_PERMISSIONS (ask|auto|yolo)
     """
 
 pub struct Args {
@@ -139,7 +139,7 @@ priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
     let args: Args = try { parse_args(std.os.args())? } catch {
         UsageError { reason } => {
-            std.sys.Stdio.eprintln("blood-light: $reason\n\n$USAGE")
+            std.sys.Stdio.eprintln("blood-lite: $reason\n\n$USAGE")
             return 2
         },
     }
@@ -148,20 +148,21 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
         return 0
     }
     let home = env_or("HOME", ".")
+    migrate_home(home)
     let catalog: Catalog = try { read_catalog(home)? } catch {
         ConfigError { reason } => {
-            std.sys.Stdio.eprintln("blood-light: $reason")
+            std.sys.Stdio.eprintln("blood-lite: $reason")
             return 2
         },
     }
     if args.permissions.is_empty() {
-        args.permissions = env_or("BLOOD_LIGHT_PERMISSIONS", if args.prompt.is_none() && args.mode != "rpc" { "ask" } else { "auto" })
+        args.permissions = env_or("BLOOD_LITE_PERMISSIONS", if args.prompt.is_none() && args.mode != "rpc" { "ask" } else { "auto" })
         if parse_mode(args.permissions).is_none() {
-            std.sys.Stdio.eprintln("blood-light: BLOOD_LIGHT_PERMISSIONS is ask, auto or yolo")
+            std.sys.Stdio.eprintln("blood-lite: BLOOD_LITE_PERMISSIONS is ask, auto or yolo")
             return 2
         }
     }
-    let name = env_or("BLOOD_LIGHT_MODEL", catalog.default_model)
+    let name = env_or("BLOOD_LITE_MODEL", catalog.default_model)
     if args.model is .Some(m) { name = m.clone() }
     if name.is_empty() { name = if catalog.providers[0].models.len() > 0 { catalog.providers[0].models[0].id.clone() } else { "local/chat" } }
     let client = client_config()
@@ -195,10 +196,10 @@ priv fn trim_slash(url: str) -> str {
     if url.ends_with("/") { url[0..url.len() - 1].clone() } else { url.clone() }
 }
 
-/// The providers from `~/.blood-light/models.json`, or the local gateway alone, plus Claude Code
+/// The providers from `~/.blood-lite/models.json`, or the local gateway alone, plus Claude Code
 /// when the `claude` program is installed.
 priv fn read_catalog(home: str) -> Catalog needs { std.sys.Env, std.sys.Fs } fails { ConfigError } {
-    let file = std.path.join(home, ".blood-light/models.json")
+    let file = std.path.join(home, ".blood-lite/models.json")
     let catalog = Catalog {}
     let raw: Option<Vec<u8>> = try {
         if std.sys.Fs.exists(file)? { .Some(std.sys.Fs.read(file)?) } else { .None }
@@ -206,10 +207,10 @@ priv fn read_catalog(home: str) -> Catalog needs { std.sys.Env, std.sys.Fs } fai
         std.sys.IoError { kind, .. } => fail ConfigError { reason: "cannot read $file: ${kind.message()}" },
     }
     if raw is .Some(bytes) { catalog = parse_catalog(bytes.view_of())? }
-    let base = env_or("BLOOD_LIGHT_BASE_URL", "")
-    let key = env_or("BLOOD_LIGHT_API_KEY", "")
+    let base = env_or("BLOOD_LITE_BASE_URL", "")
+    let key = env_or("BLOOD_LITE_API_KEY", "")
     if catalog.providers.len() == 0 {
-        catalog.providers.push(gateway_provider(trim_slash(env_or("BLOOD_LIGHT_BASE_URL", "http://127.0.0.1:4010/v1")), key))
+        catalog.providers.push(gateway_provider(trim_slash(env_or("BLOOD_LITE_BASE_URL", "http://127.0.0.1:4010/v1")), key))
     } else {
         // The environment's address and key are for the first provider only, never the others.
         if !base.is_empty() { catalog.providers[0].base_url = trim_slash(base) }
@@ -222,7 +223,7 @@ priv fn read_catalog(home: str) -> Catalog needs { std.sys.Env, std.sys.Fs } fai
     if !claude && std.sys.which("claude", std.sys.WhichMode.BinaryOnly).is_some() {
         catalog.providers.push(claude_provider())
     }
-    catalog.window_override = std.num.parse_u64(env_or("BLOOD_LIGHT_CONTEXT_WINDOW", "0")) ?? 0
+    catalog.window_override = std.num.parse_u64(env_or("BLOOD_LITE_CONTEXT_WINDOW", "0")) ?? 0
     catalog
 }
 
@@ -260,7 +261,7 @@ priv fn project_root(cwd: str) -> str needs { std.sys.Fs } {
 
 priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approver, Model, Interrupt, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
     let cwd = std.sys.Fs.resolve(".")?
-    let dir = std.path.join(home, ".blood-light/sessions")
+    let dir = std.path.join(home, ".blood-lite/sessions")
     let session = if args.resume is .Some(id) {
         Session.load(dir, id)?
     } else {
@@ -278,7 +279,7 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     choice.extra_tools = "${extension_specs(extensions)}${mcp_spec(servers)}"
     Model.choose(choice)
     let system = system_prompt(cwd)
-    std.sys.Stdio.eprintln("blood-light: session ${session.id}")
+    std.sys.Stdio.eprintln("blood-lite: session ${session.id}")
     let base = build_policy(args, cwd, home)?
     let dirs = project_dirs(cwd)
     let root = dirs[dirs.len() - 1].clone()
@@ -289,10 +290,10 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
         let cap = std.num.min(CONTEXT_FILES_CAP, window)
         let total: u64 = 0
         for file in files {
-            std.sys.Stdio.eprintln("blood-light: context file ${file.path}")
+            std.sys.Stdio.eprintln("blood-lite: context file ${file.path}")
             total += file.size
         }
-        if total > cap { std.sys.Stdio.eprintln("blood-light: context files are $total bytes; truncated to $cap") }
+        if total > cap { std.sys.Stdio.eprintln("blood-lite: context files are $total bytes; truncated to $cap") }
         system.push(context_section(files, cap))
     }
     let settings = load_settings(home, root)
@@ -301,7 +302,7 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     let skills = load_skills(home, dirs, prefs.sources)
     let templates = load_templates(home, root)
     if extensions.len() > 0 {
-        std.sys.Stdio.eprintln("blood-light: ${extensions.len()} extensions")
+        std.sys.Stdio.eprintln("blood-lite: ${extensions.len()} extensions")
         system.push(notify_extensions(extensions, "session_start", cwd, session.id))
     }
     let preamble = system.clone()
@@ -316,7 +317,7 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     base.extensions = extensions.clone()
     base.mcp = servers.clone()
     if skills.len() > 0 || templates.len() > 0 {
-        std.sys.Stdio.eprintln("blood-light: ${offered.len()} of ${skills.len()} skills (${prefs.prompt.label()}), ${templates.len()} prompt templates")
+        std.sys.Stdio.eprintln("blood-lite: ${offered.len()} of ${skills.len()} skills (${prefs.prompt.label()}), ${templates.len()} prompt templates")
     }
     let policy = with_session_grants(base, session)
     Setup { work: Workspace { dir, home: home.clone(), cwd, system, preamble, prefs, catalog: catalog.clone(), base, templates, skills, extensions }, session, policy }
@@ -326,19 +327,19 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
 priv fn attach(mut session: Session, path: str) needs { Model, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
     let choice = Model.choice()
     if !choice.images {
-        std.sys.Stdio.eprintln("blood-light: not attached: ${choice.provider}/${choice.model} takes only text. Switch models with /model, or add \"input\": [\"text\", \"image\"] to it in models.json if it does see images.")
+        std.sys.Stdio.eprintln("blood-lite: not attached: ${choice.provider}/${choice.model} takes only text. Switch models with /model, or add \"input\": [\"text\", \"image\"] to it in models.json if it does see images.")
         return
     }
     try {
         // Claude Code reads files itself; it only needs the name.
         if choice.kind == .ClaudeCli {
-            std.sys.Stdio.eprintln("blood-light: Claude Code reads $path itself")
+            std.sys.Stdio.eprintln("blood-lite: Claude Code reads $path itself")
             return
         }
         session.attach.push(load_image(path)?)
-        std.sys.Stdio.eprintln("blood-light: attached $path")
+        std.sys.Stdio.eprintln("blood-lite: attached $path")
     } catch {
-        ImageError { reason } => std.sys.Stdio.eprintln("blood-light: not attached: $reason"),
+        ImageError { reason } => std.sys.Stdio.eprintln("blood-lite: not attached: $reason"),
     }
 }
 
@@ -350,7 +351,7 @@ priv fn prepare(work: Workspace, mut session: Session, typed: str) -> str needs 
     }
     if expand_command(typed, work.templates, work.skills) is .Some(expanded) {
         prompt = expanded.clone()
-        std.sys.Stdio.eprintln("blood-light: ${split_args(typed)[0]} stands for:\n${preview(expanded)}")
+        std.sys.Stdio.eprintln("blood-lite: ${split_args(typed)[0]} stands for:\n${preview(expanded)}")
     }
     for path in image_paths(typed, work.home) {
         let there: bool = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
@@ -371,11 +372,11 @@ priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tas
         }
     } catch {
         std.sys.IoError { path, kind } => {
-            std.sys.Stdio.eprintln("blood-light: $path: ${kind.message()}")
+            std.sys.Stdio.eprintln("blood-lite: $path: ${kind.message()}")
             1
         },
         SessionError { reason } => {
-            std.sys.Stdio.eprintln("blood-light: $reason")
+            std.sys.Stdio.eprintln("blood-lite: $reason")
             1
         },
     }
@@ -409,7 +410,7 @@ priv fn run_screen(args: Args, home: str, move catalog: Catalog, move choice: Ch
     std.sync.Sink.release(move reply_sink)
     std.sync.Channel.release(move requests)
     std.sync.Channel.release(move cancels)
-    if !id.is_empty() { std.sys.Stdio.eprintln("blood-light: resume with --resume $id") }
+    if !id.is_empty() { std.sys.Stdio.eprintln("blood-lite: resume with --resume $id") }
     status
 }
 
@@ -441,12 +442,12 @@ priv fn session_on_screen(args: Args, home: str, catalog: Catalog, mut id: str) 
         0u8
     } catch {
         std.sys.IoError { path, kind } => {
-            std.sys.Stdio.eprintln("blood-light: $path: ${kind.message()}; Ctrl+D quits")
+            std.sys.Stdio.eprintln("blood-lite: $path: ${kind.message()}; Ctrl+D quits")
             let _ = Screen.prompt()
             1u8
         },
         SessionError { reason } => {
-            std.sys.Stdio.eprintln("blood-light: $reason; Ctrl+D quits")
+            std.sys.Stdio.eprintln("blood-lite: $reason; Ctrl+D quits")
             let _ = Screen.prompt()
             1u8
         },
@@ -492,7 +493,7 @@ priv fn switch_model(work: Workspace, mut session: Session, name: str) needs { S
     session.use_model("${choice.provider}/${choice.model}")?
     let about: str = "model: ${choice.provider}/${choice.model}, ${choice.window / 1000}k context, ${if choice.images { "sees images" } else { "text only" }}"
     if choice.kind == .ClaudeCli {
-        about.push("\nEach turn now goes to Claude Code. It runs its own tools under its own rules; Blood Light passes it the permission mode, your --allow-bash and --allow-path grants and a secret-file deny list, but cannot ask you anything for it: what would prompt is refused. Hooks, extensions and MCP settings here do not apply, and what it does is shown read-only.")
+        about.push("\nEach turn now goes to Claude Code. It runs its own tools under its own rules; Blood Lite passes it the permission mode, your --allow-bash and --allow-path grants and a secret-file deny list, but cannot ask you anything for it: what would prompt is refused. Hooks, extensions and MCP settings here do not apply, and what it does is shown read-only.")
     }
     Screen.note(about)
 }
@@ -648,7 +649,7 @@ priv fn run_command(
         open_session(work, session, mut policy)
         Screen.note("cloned into ${session.id}; $old is unchanged")
     } else if name == "/export" {
-        let path: str = if arg.is_empty() { "blood-light-${session.id}.html" } else { expand_home(arg, work.home) }
+        let path: str = if arg.is_empty() { "blood-lite-${session.id}.html" } else { expand_home(arg, work.home) }
         let text = if path.ends_with(".md") { to_markdown(session.id, session.messages) } else { to_html(session.id, session.messages) }
         try {
             if std.sys.Fs.exists(path)? && !arg.is_empty() {
@@ -695,7 +696,7 @@ priv fn run_command(
         if load_theme(work.home, arg) is .Some(theme) {
             Screen.set_theme(theme)
         } else {
-            Screen.note("themes: ${"blood, plain, light, mono"}, or a file in ~/.blood-light/themes/NAME.json with prompt, tool, heading and code colours")
+            Screen.note("themes: ${"blood, plain, light, mono"}, or a file in ~/.blood-lite/themes/NAME.json with prompt, tool, heading and code colours")
         }
     } else if name == "/skills" {
         Screen.note(skills_command(mut work, mut policy, arg))
@@ -832,24 +833,24 @@ priv fn build_policy(args: Args, cwd: str, home: str) -> Policy needs { Approver
     for path in args.allow_paths {
         policy.allow_paths.push(canonical(cwd, path))
     }
-    let global = std.path.join(home, ".blood-light")
+    let global = std.path.join(home, ".blood-lite")
     if load_grants(mut policy, std.path.join(global, "permissions.json"), global)? {
-        std.sys.Stdio.eprintln("blood-light: permissions from $global/permissions.json")
+        std.sys.Stdio.eprintln("blood-lite: permissions from $global/permissions.json")
     }
-    let project = std.path.join(root, ".blood-light/permissions.json")
+    let project = std.path.join(root, ".blood-lite/permissions.json")
     if canonical(cwd, project) != canonical(cwd, std.path.join(global, "permissions.json")) {
         let bash = policy.allow_bash.len()
         let paths = policy.allow_paths.len()
         if load_project_grants(mut policy, project, root, std.path.join(global, "trusted.json"))? {
             for i in bash..policy.allow_bash.len() {
-                std.sys.Stdio.eprintln("blood-light: $project allows command '${policy.allow_bash[i]}'")
+                std.sys.Stdio.eprintln("blood-lite: $project allows command '${policy.allow_bash[i]}'")
             }
             for i in paths..policy.allow_paths.len() {
-                std.sys.Stdio.eprintln("blood-light: $project allows writing ${policy.allow_paths[i]}")
+                std.sys.Stdio.eprintln("blood-lite: $project allows writing ${policy.allow_paths[i]}")
             }
         }
     }
-    std.sys.Stdio.eprintln("blood-light: permissions ${args.permissions}")
+    std.sys.Stdio.eprintln("blood-lite: permissions ${args.permissions}")
     policy
 }
 
@@ -863,16 +864,16 @@ priv fn turn(mut session: Session, mut policy: Policy, prompt: str, system: str,
 priv fn report(outcome: Outcome, max_turns: u64) needs { std.sys.Stdio } {
     match outcome {
         .Done(_) => {},
-        .MaxTurns => std.sys.Stdio.eprintln("blood-light: stopped after $max_turns turns"),
-        .Interrupted => std.sys.Stdio.eprintln("blood-light: interrupted"),
-        .Failed(why) => std.sys.Stdio.eprintln("blood-light: $why"),
+        .MaxTurns => std.sys.Stdio.eprintln("blood-lite: stopped after $max_turns turns"),
+        .Interrupted => std.sys.Stdio.eprintln("blood-lite: interrupted"),
+        .Failed(why) => std.sys.Stdio.eprintln("blood-lite: $why"),
     }
 }
 
 priv fn report_usage(session: Session) needs { std.sys.Stdio } {
     if session.prompt_tokens > 0 {
         let cached: str = if session.cached_tokens > 0 { " (${session.cached_tokens} cached)" } else { "" }
-        std.sys.Stdio.eprintln("blood-light: tokens ${session.prompt_tokens} prompt$cached, ${session.completion_tokens} completion")
+        std.sys.Stdio.eprintln("blood-lite: tokens ${session.prompt_tokens} prompt$cached, ${session.completion_tokens} completion")
     }
 }
 
@@ -904,7 +905,7 @@ priv fn repl(work: Workspace, mut session: Session, mut policy: Policy, max_turn
                 let choice = work.catalog.resolve(command.arg)
                 Model.choose(choice)
                 session.use_model("${choice.provider}/${choice.model}")?
-                std.sys.Stdio.eprintln("blood-light: model ${choice.provider}/${choice.model}")
+                std.sys.Stdio.eprintln("blood-lite: model ${choice.provider}/${choice.model}")
                 continue
             }
         }
@@ -913,7 +914,7 @@ priv fn repl(work: Workspace, mut session: Session, mut policy: Policy, max_turn
         report(turn(mut session, mut policy, asked, work.system, max_turns)?, max_turns)
     }
     report_usage(session)
-    std.sys.Stdio.eprintln("\nblood-light: resume with --resume ${session.id}")
+    std.sys.Stdio.eprintln("\nblood-lite: resume with --resume ${session.id}")
     0
 }
 
@@ -966,11 +967,11 @@ priv fn json_run(args: Args, home: str, catalog: Catalog, cwd: str) -> u8 needs 
         }
     } catch {
         std.sys.IoError { path, kind } => {
-            std.sys.Stdio.eprintln("blood-light: $path: ${kind.message()}")
+            std.sys.Stdio.eprintln("blood-lite: $path: ${kind.message()}")
             1u8
         },
         SessionError { reason } => {
-            std.sys.Stdio.eprintln("blood-light: $reason")
+            std.sys.Stdio.eprintln("blood-lite: $reason")
             1u8
         },
     }

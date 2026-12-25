@@ -1,6 +1,6 @@
 /// Which paths may be looked at: secrets, and what a `bash` command would read. The write rules
 /// are in permissions.blood.
-namespace blood_light
+namespace blood_lite
 
 pub fn lower_case(text: str) -> str {
     let out = std.bytes.Bytes.new()
@@ -27,7 +27,7 @@ pub fn is_secret(path: str) -> bool {
     // pi keeps the gateway key here.
     if name == "models.json" && parts.len() > 2 && parts[parts.len() - 3] == ".pi" { return true }
     // And our own provider file may hold keys.
-    if (name == "models.json" || name == "mcp.json") && parts.len() > 1 && parts[parts.len() - 2] == ".blood-light" { return true }
+    if (name == "models.json" || name == "mcp.json") && parts.len() > 1 && (parts[parts.len() - 2] == ".blood-lite" || parts[parts.len() - 2] == ".blood-light") { return true }
     name.starts_with(".env") || name.starts_with("id_") || name.ends_with(".pem") || name.ends_with(".key") || name == ".netrc"
 }
 

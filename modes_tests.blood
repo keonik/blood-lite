@@ -1,5 +1,5 @@
 /// JSON events, RPC, themes, extensions, MCP and what Claude Code is told to keep off.
-namespace blood_light
+namespace blood_lite
 
 test "json mode: a turn as pi's events" {
     let script: Vec<Reply> = [
@@ -99,8 +99,8 @@ test "rpc: records" {
 
 test "themes: built in, from a file, and on the screen" {
     provide { std.sys.MemFs } {
-        std.sys.Fs.make_dir_all("/h/.blood-light/themes")?
-        std.sys.write_text("/h/.blood-light/themes/mine.json", "{\"prompt\":\"#ff0080\",\"tool\":200,\"code\":999}")?
+        std.sys.Fs.make_dir_all("/h/.blood-lite/themes")?
+        std.sys.write_text("/h/.blood-lite/themes/mine.json", "{\"prompt\":\"#ff0080\",\"tool\":200,\"code\":999}")?
         let mine = load_theme("/h", "mine") ?? Theme { name: "none" }
         assert mine.prompt == 16777216 + 16711808 && mine.tool == 200 && mine.code == 6
         assert load_theme("/h", "blood").is_some()
@@ -116,4 +116,19 @@ test "themes: built in, from a file, and on the screen" {
 
 test "--json is --mode json" {
     assert parse_args(["--json", "-p", "x"])?.mode == "json"
+}
+
+test "the old home directory is moved once, and never over a new one" {
+    provide { std.sys.MemFs } {
+        provide { std.sys.Stdio.Null } {
+            std.sys.Fs.make_dir_all("/h/.blood-light/sessions")?
+            std.sys.write_text("/h/.blood-light/sessions/a", "1")?
+            migrate_home("/h")
+            assert std.sys.Fs.read_text("/h/.blood-lite/sessions/a")? == "1"
+            assert !std.sys.Fs.exists("/h/.blood-light")?
+            std.sys.Fs.make_dir_all("/h/.blood-light")?
+            migrate_home("/h")
+            assert std.sys.Fs.exists("/h/.blood-light")?
+        }
+    }
 }

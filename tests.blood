@@ -1,5 +1,5 @@
 /// Mocked model replies, in-memory files and a pressable Ctrl+C. Only the bash tests touch the host.
-namespace blood_light
+namespace blood_lite
 
 /// Answers with the scripted replies in order, checking nothing was asked beyond them.
 layer Model.Script(move replies: Vec<Reply>): Model {
@@ -190,7 +190,7 @@ test "bash reports stdout, stderr and the exit code" {
 
 test "bash closes stdin and hides the harness key" {
     provide { std.sys.Host, Interrupt.Never } {
-        assert bash_tool("cat; echo -n \"<$${BLOOD_LIGHT_API_KEY-unset}>\"", 10)? == "<unset>\n[exit code 0]"
+        assert bash_tool("cat; echo -n \"<$${BLOOD_LITE_API_KEY-unset}>\"", 10)? == "<unset>\n[exit code 0]"
     }
 }
 

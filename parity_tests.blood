@@ -1,6 +1,6 @@
 /// Providers, the Claude Code backend, skills, templates, the session tree, export, images and
 /// the screen's new parts.
-namespace blood_light
+namespace blood_lite
 
 priv fn key(mut c: Chat, code: u32, mods: u8) {
     c.handle(terminal.Event.Key { code, mods, kind: terminal.KEY_PRESS }, "", 24)
@@ -63,7 +63,7 @@ test "providers: a bad config says so" {
 }
 
 test "the provider file is a secret" {
-    assert is_secret("/home/u/.blood-light/models.json")
+    assert is_secret("/home/u/.blood-lite/models.json")
     assert !is_secret("/home/u/project/models.json")
 }
 
@@ -111,16 +111,16 @@ test "skills and templates: found, preferred, offered and expanded" {
         std.sys.Fs.make_dir_all("/h/.agents/skills/tidy")?
         std.sys.Fs.make_dir_all("/h/.agents/skills/deep/er/hid")?
         std.sys.Fs.make_dir_all("/p/.claude/skills/local")?
-        std.sys.Fs.make_dir_all("/h/.blood-light/prompts")?
-        std.sys.Fs.make_dir_all("/p/.blood-light/prompts")?
+        std.sys.Fs.make_dir_all("/h/.blood-lite/prompts")?
+        std.sys.Fs.make_dir_all("/p/.blood-lite/prompts")?
         std.sys.write_text("/h/.claude/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: >\n  Tidies things.\n  Use when untidy.\n---\n# Tidy\nSweep.")?
         std.sys.write_text("/h/.agents/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: the other one\n---\n")?
         std.sys.write_text("/h/.agents/skills/deep/er/hid/SKILL.md", "---\ndescription: \"Quiet\"\ndisable-model-invocation: true\n---\nShh.")?
         std.sys.write_text("/p/.claude/skills/local/SKILL.md", "---\nname: local\ndescription: of this project\n---\nbody")?
-        std.sys.write_text("/h/.blood-light/prompts/review.md", "---\ndescription: Review\nargument-hint: \"[focus]\"\n---\nReview for $${1:-bugs}.")?
-        std.sys.write_text("/p/.blood-light/prompts/review.md", "the project's, which loses")?
-        std.sys.write_text("/p/.blood-light/prompts/ship.md", "Ship $$@ now.")?
-        let all: [str; 4] = ["blood-light", "claude", "agents", "project"]
+        std.sys.write_text("/h/.blood-lite/prompts/review.md", "---\ndescription: Review\nargument-hint: \"[focus]\"\n---\nReview for $${1:-bugs}.")?
+        std.sys.write_text("/p/.blood-lite/prompts/review.md", "the project's, which loses")?
+        std.sys.write_text("/p/.blood-lite/prompts/ship.md", "Ship $$@ now.")?
+        let all: [str; 4] = ["blood-lite", "claude", "agents", "project"]
         let skills = load_skills("/h", ["/p"], all)
         assert skills.len() == 3
         assert skills[0].description == "Tidies things. Use when untidy."
@@ -134,7 +134,7 @@ test "skills and templates: found, preferred, offered and expanded" {
         assert names.contains("- /h/.claude/skills: tidy") && names.contains("- /p/.claude/skills: local")
         assert !names.contains("Tidies") && skill_section(skills, .Off).is_empty()
         // The second load comes from the index, and an edit is noticed.
-        assert std.sys.Fs.read_text("/h/.blood-light/cache/skills.json")?.contains("Tidies")
+        assert std.sys.Fs.read_text("/h/.blood-lite/cache/skills.json")?.contains("Tidies")
         assert load_skills("/h", ["/p"], all).len() == 3
         std.sys.write_text("/h/.claude/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: Tidies much more than before.\n---\n")?
         assert load_skills("/h", ["/p"], all)[0].description == "Tidies much more than before."

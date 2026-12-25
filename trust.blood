@@ -1,6 +1,6 @@
 /// A project's permission file arrives with the repository, so it grants nothing until the user
 /// has read it and said yes. The approval holds for that path with that exact content.
-namespace blood_light
+namespace blood_lite
 
 const SHOWN_LIMIT: u64 = 16384
 
@@ -76,18 +76,18 @@ pub fn load_project_grants(
     }
     if !known {
         if !policy.can_prompt {
-            std.sys.Stdio.eprintln("blood-light: warning: ignoring $file: it has not been approved (run blood-light here once to review it)")
+            std.sys.Stdio.eprintln("blood-lite: warning: ignoring $file: it has not been approved (run blood-lite here once to review it)")
             return false
         }
         if raw.len() > SHOWN_LIMIT {
-            std.sys.Stdio.eprintln("blood-light: warning: ignoring $file: too large to review")
+            std.sys.Stdio.eprintln("blood-lite: warning: ignoring $file: too large to review")
             return false
         }
         // All of it goes to the transcript, where it can be scrolled; the question stays short.
-        std.sys.Stdio.eprintln("blood-light: $file asks for these permissions:\n${printable(raw.view_of())}")
-        let answer = Approver.ask("blood-light: trust this project's permission file?\n  [y]es / [n]o")
+        std.sys.Stdio.eprintln("blood-lite: $file asks for these permissions:\n${printable(raw.view_of())}")
+        let answer = Approver.ask("blood-lite: trust this project's permission file?\n  [y]es / [n]o")
         if answer is .No {
-            std.sys.Stdio.eprintln("blood-light: not trusted; ignoring it")
+            std.sys.Stdio.eprintln("blood-lite: not trusted; ignoring it")
             return false
         }
         approve(store, file, hash)?

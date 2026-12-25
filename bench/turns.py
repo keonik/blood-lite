@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Harness overhead against the replay model: no model time, no network beyond loopback.
 
-    python3 -I bench/turns.py ./blood-light [TURNS ...]
+    python3 -I bench/turns.py ./blood-lite [TURNS ...]
 
 For each run length: time from spawn to the first request on the wire, the median gap between a
 reply's end and the next request (the harness plus one `read` of a 2 KB file), and the whole run.
@@ -35,8 +35,8 @@ try:
             server = subprocess.Popen([sys.executable, "-I", os.path.join(here, "replay.py"), script, "--log", log],
                                       stdout=subprocess.PIPE, text=True)
             port = server.stdout.readline().split()[1]
-            env = {"HOME": home, "PATH": os.environ["PATH"], "BLOOD_LIGHT_BASE_URL": f"http://127.0.0.1:{port}/v1",
-                   "BLOOD_LIGHT_MODEL": "replay", "BLOOD_LIGHT_CONTEXT_WINDOW": "10000000"}
+            env = {"HOME": home, "PATH": os.environ["PATH"], "BLOOD_LITE_BASE_URL": f"http://127.0.0.1:{port}/v1",
+                   "BLOOD_LITE_MODEL": "replay", "BLOOD_LITE_CONTEXT_WINDOW": "10000000"}
             began = time.time()
             done = subprocess.run([binary, "-p", "read the file", "--max-turns", str(turns + 2)], cwd=project, env=env,
                                   capture_output=True, text=True, timeout=600)

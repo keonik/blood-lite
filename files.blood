@@ -1,5 +1,5 @@
 /// The files `@` completes, found only when the first `@` is typed.
-namespace blood_light
+namespace blood_lite
 
 const FILE_LIMIT: u64 = 5000
 

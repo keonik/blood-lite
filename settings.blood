@@ -1,6 +1,6 @@
-/// `settings.json`: the user's `~/.blood-light/settings.json`, then the project's. A project's
+/// `settings.json`: the user's `~/.blood-lite/settings.json`, then the project's. A project's
 /// file arrives with the repository, so it can only narrow what the user's allows.
-namespace blood_light
+namespace blood_lite
 
 @derive(Copy, Eq)
 pub enum SkillPrompt {
@@ -15,7 +15,7 @@ pub struct SkillPrefs {
     /// A skill must match one pattern of every list here.
     pub include: Vec<Vec<str>> = []
     pub exclude: Vec<str> = []
-    /// Where to look: `blood-light`, `claude`, `agents`, `project`, or a directory.
+    /// Where to look: `blood-lite`, `claude`, `agents`, `project`, or a directory.
     pub sources: Vec<str> = []
     /// Most skills offered; 0 for no limit.
     pub max: u64 = 0
@@ -33,7 +33,7 @@ pub struct Settings {
 }
 
 pub fn default_settings() -> Settings {
-    Settings { skills: SkillPrefs { sources: ["blood-light", "claude", "agents", "project"] } }
+    Settings { skills: SkillPrefs { sources: ["blood-lite", "claude", "agents", "project"] } }
 }
 
 /// `*` is any run of characters and `?` any one.
@@ -154,8 +154,8 @@ pub fn apply_skills_flag(mut prefs: SkillPrefs, flag: str) {
 
 pub fn load_settings(home: str, root: str) -> Settings needs { std.sys.Fs, std.sys.Stdio } {
     let settings = default_settings()
-    let own = std.path.join(home, ".blood-light/settings.json")
-    let theirs = std.path.join(root, ".blood-light/settings.json")
+    let own = std.path.join(home, ".blood-lite/settings.json")
+    let theirs = std.path.join(root, ".blood-lite/settings.json")
     let files: Vec<(str, bool)> = [(own.clone(), false)]
     if theirs != own { files.push((theirs, true)) }
     for file in files {
@@ -163,11 +163,11 @@ pub fn load_settings(home: str, root: str) -> Settings needs { std.sys.Fs, std.s
             if std.sys.Fs.exists(file.0)? {
                 let raw = std.sys.Fs.read(file.0)?
                 if !add_settings(mut settings, raw.view_of(), file.1) {
-                    std.sys.Stdio.eprintln("blood-light: ignoring ${file.0}: not a settings file")
+                    std.sys.Stdio.eprintln("blood-lite: ignoring ${file.0}: not a settings file")
                 }
             }
         } catch {
-            std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("blood-light: cannot read ${file.0}: ${kind.message()}"),
+            std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("blood-lite: cannot read ${file.0}: ${kind.message()}"),
         }
     }
     settings

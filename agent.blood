@@ -1,5 +1,5 @@
 /// The loop: ask the model, run the tools it asks for, feed the results back, until it stops.
-namespace blood_light
+namespace blood_lite
 
 pub enum Outcome {
     /// The model finished; the text is its final answer.

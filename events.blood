@@ -1,5 +1,5 @@
 /// `--mode json`: pi's event stream, one JSON object per line on stdout.
-namespace blood_light
+namespace blood_lite
 
 priv fn blocks(m: Message) -> str {
     let parts: Vec<str> = []

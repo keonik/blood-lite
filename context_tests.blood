@@ -1,5 +1,5 @@
 /// Trimming, compaction and context files, on MemFs with the scripted model.
-namespace blood_light
+namespace blood_lite
 
 priv fn big(bytes: u64) -> str {
     let out: str = ""
@@ -171,10 +171,10 @@ test "a server's model list gives ids and windows, and leaves embeddings out" {
 
 test "context files: global first, then git root down to the working directory" {
     provide { std.sys.MemFs } {
-        std.sys.Fs.make_dir_all("/h/.blood-light")?
+        std.sys.Fs.make_dir_all("/h/.blood-lite")?
         std.sys.Fs.make_dir_all("/w/repo/a/b")?
         std.sys.Fs.make_dir_all("/w/repo/.git")?
-        std.sys.write_text("/h/.blood-light/AGENTS.md", "global rule")?
+        std.sys.write_text("/h/.blood-lite/AGENTS.md", "global rule")?
         std.sys.write_text("/w/AGENTS.md", "above the repo")?
         std.sys.write_text("/w/repo/CLAUDE.md", "root claude")?
         std.sys.write_text("/w/repo/a/b/AGENTS.md", "nearest")?

@@ -1,6 +1,6 @@
 /// Read confinement and project-file trust. Symlink and search cases use a real temporary
 /// directory.
-namespace blood_light
+namespace blood_lite
 
 priv fn rules(cwd: str) -> Policy {
     Policy { mode: Mode.Auto, cwd: cwd.clone(), home: "/home/u", can_prompt: true, in_git: true }
@@ -144,7 +144,7 @@ const GRANTS: str = r#"{"allow_bash":["make"]}"#
 priv fn load(can_prompt: bool) -> u64 needs { Approver, std.sys.Fs, std.sys.Stdio } {
     let policy = Policy { mode: Mode.Auto, cwd: "/r", can_prompt }
     try {
-        let _ = load_project_grants(mut policy, "/r/.blood-light/permissions.json", "/r", "/h/trusted.json")?
+        let _ = load_project_grants(mut policy, "/r/.blood-lite/permissions.json", "/r", "/h/trusted.json")?
         policy.allow_bash.len()
     } catch {
         SessionError { .. } => 99,
@@ -154,8 +154,8 @@ priv fn load(can_prompt: bool) -> u64 needs { Approver, std.sys.Fs, std.sys.Stdi
 
 test "a project file grants nothing until approved, and again after it changes" {
     provide { std.sys.MemFs, std.sys.Stdio.Null, Approver.Script([.No, .Yes]) } {
-        std.sys.Fs.make_dir_all("/r/.blood-light")?
-        std.sys.write_text("/r/.blood-light/permissions.json", GRANTS)?
+        std.sys.Fs.make_dir_all("/r/.blood-lite")?
+        std.sys.write_text("/r/.blood-lite/permissions.json", GRANTS)?
         // Nobody to ask: ignored, and no answer is used up.
         assert load(false) == 0
         assert load(true) == 0
@@ -163,7 +163,7 @@ test "a project file grants nothing until approved, and again after it changes" 
         // Approved: no question, with or without a prompt (the script has only no left).
         assert load(true) == 1
         assert load(false) == 1
-        std.sys.write_text("/r/.blood-light/permissions.json", r#"{"allow_bash":["make","rm"]}"#)?
+        std.sys.write_text("/r/.blood-lite/permissions.json", r#"{"allow_bash":["make","rm"]}"#)?
         assert load(false) == 0
         assert load(true) == 0
         assert approvals("/h/trusted.json").len() == 1

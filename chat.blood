@@ -1,6 +1,6 @@
 /// What the full screen shows and how it takes keys. No terminal handles here, so tests drive it
 /// with `tui.TestApp`; tui.blood owns the terminal.
-namespace blood_light
+namespace blood_lite
 
 @derive(Copy)
 pub enum TuiMsg { Unused }
@@ -665,7 +665,7 @@ pub fn Chat.draw(mut c: Chat, mut v: tui.View<TuiMsg>, cols: u64, rows: u64) {
         for i in skip..below.len() {
             v.text_untrusted(below[i].text, tui.TextOptions { bold: below[i].kind == .Prompt, dim: below[i].kind == .Note })
         }
-        tui.text_input(mut v, "input", mut c.input, "ask Blood Light", tui.TextInputOptions { border: .Rounded, height: tui.Sizing.fixed(box_rows.to_u16()) })
+        tui.text_input(mut v, "input", mut c.input, "ask Blood Lite", tui.TextInputOptions { border: .Rounded, height: tui.Sizing.fixed(box_rows.to_u16()) })
         v.text_untrusted(state, tui.TextOptions { dim: true })
         v.text_untrusted(info, tui.TextOptions { dim: true })
     }

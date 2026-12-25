@@ -1,13 +1,13 @@
-namespace blood_light
+namespace blood_lite
 
 priv fn scratch(tag: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let dir = "/tmp/bl-test-$tag-${std.sys.Clock.now()}"
-    std.sys.Fs.make_dir_all("$dir/.blood-light/extensions/demo")?
+    std.sys.Fs.make_dir_all("$dir/.blood-lite/extensions/demo")?
     dir
 }
 
 priv fn install(home: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let dir = "$home/.blood-light/extensions/demo"
+    let dir = "$home/.blood-lite/extensions/demo"
     std.sys.write_text("$dir/extension.json", "{\"command\":[\"sh\",\"run.sh\"],\"tools\":[{\"name\":\"shout\",\"description\":\"d\"},{\"name\":\"bash\",\"description\":\"no\"}],\"commands\":[{\"name\":\"hi\"}],\"events\":[\"tool_call\",\"session_start\"]}")?
     std.sys.write_text("$dir/run.sh", "read -r line\ncase \"$$line\" in\n*forbidden*) echo '{\"block\":true,\"reason\":\"not that\"}';;\n*'\"type\":\"tool\"'*) echo '{\"content\":\"LOUD\"}';;\n*'\"type\":\"command\"'*) echo '{\"prompt\":\"say hi\"}';;\n*session_start*) echo '{\"context\":\"Be brief.\"}';;\n*) echo '{}';;\nesac\n")?
 }
@@ -38,7 +38,7 @@ test "extensions: manifest, tool, hook, command and the gate" {
         policy.mode = .Auto
         assert perform(mut policy, mut session, "shout", "{}")?.contains("permission denied")
 
-        std.sys.write_text("$home/.blood-light/extensions/demo/run.sh", "exit 3\n")?
+        std.sys.write_text("$home/.blood-lite/extensions/demo/run.sh", "exit 3\n")?
         policy.mode = .Yolo
         assert perform(mut policy, mut session, "bash", "{\"command\":\"echo ran\"}")?.contains("not run")
         let _ = std.sys.Process.run_status(remove_dir(home))?
@@ -57,7 +57,7 @@ test "mcp: one lazy tool over a stdio server, gated" {
         provide { Interrupt.Never, std.sys.Stdio.Null, Approver.Never } {
             let home = scratch("mcp")?
             std.sys.write_text("$home/server.sh", "while read -r line; do\ncase \"$$line\" in\n*'\"initialize\"'*) echo '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}';;\n*tools/list*) echo '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":\"shout\",\"description\":\"Loud.\",\"inputSchema\":{\"type\":\"object\"}}]}}';;\n*tools/call*) echo '{\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\"}'; echo '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"HI\"}]}}';;\nesac\ndone\n")?
-            std.sys.write_text("$home/.blood-light/mcp.json", "{\"mcpServers\":{\"demo\":{\"command\":\"sh\",\"args\":[\"server.sh\"]},\"gone\":{\"command\":\"/no/such\"}}}")?
+            std.sys.write_text("$home/.blood-lite/mcp.json", "{\"mcpServers\":{\"demo\":{\"command\":\"sh\",\"args\":[\"server.sh\"]},\"gone\":{\"command\":\"/no/such\"}}}")?
             let servers = load_mcp(home)
             assert servers.len() == 2
             assert mcp_spec(servers).contains("demo, gone") && mcp_spec([]) == ""

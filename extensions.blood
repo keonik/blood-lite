@@ -1,8 +1,8 @@
-/// Extensions: programs under `~/.blood-light/extensions/<name>/` that add tools, commands and
+/// Extensions: programs under `~/.blood-lite/extensions/<name>/` that add tools, commands and
 /// event hooks. Blood cannot load a plugin into a running program, so each call starts the program,
 /// writes one JSON line to it and reads one JSON object back. Nothing stays running between calls,
 /// a crash is only a failed call, and startup reads nothing but the manifests.
-namespace blood_light
+namespace blood_lite
 
 const EXT_TIMEOUT_S: u64 = 60
 const EXT_OUTPUT_MAX: u64 = 1048576
@@ -96,7 +96,7 @@ priv fn read_manifest(name: str, dir: str, raw: [u8]) -> Option<Extension> fails
 pub fn load_extensions(home: str) -> Vec<Extension> needs { std.sys.Fs, std.sys.Stdio } {
     let out: Vec<Extension> = []
     if home.is_empty() { return out }
-    let root = std.path.join(home, ".blood-light/extensions")
+    let root = std.path.join(home, ".blood-lite/extensions")
     let names: Vec<str> = []
     try {
         for entry in std.sys.Fs.list(root)? {
@@ -113,11 +113,11 @@ pub fn load_extensions(home: str) -> Vec<Extension> needs { std.sys.Fs, std.sys.
             if read_manifest(name, dir, raw.view_of())? is .Some(ext) {
                 out.push(ext.clone())
             } else {
-                std.sys.Stdio.eprintln("blood-light: extension $name has no command; skipped")
+                std.sys.Stdio.eprintln("blood-lite: extension $name has no command; skipped")
             }
         } catch {
             std.sys.IoError { .. } => {},
-            std.json.Bad { .. } => std.sys.Stdio.eprintln("blood-light: extension $name: extension.json is not valid; skipped"),
+            std.json.Bad { .. } => std.sys.Stdio.eprintln("blood-lite: extension $name: extension.json is not valid; skipped"),
         }
     }
     out
@@ -219,7 +219,7 @@ pub fn parse_reply(raw: str) -> ExtReply {
 
 pub fn call_extension(ext: Extension, request: str) -> ExtReply needs { std.sys.Process, std.sys.Clock, Interrupt } {
     let cmd = std.sys.command("env")
-    cmd.args = ["-u", "BLOOD_LIGHT_API_KEY", ext.program.clone()]
+    cmd.args = ["-u", "BLOOD_LITE_API_KEY", ext.program.clone()]
     for a in ext.args {
         cmd.args.push(a.clone())
     }
@@ -272,7 +272,7 @@ pub fn after_tool(policy: Policy, session: str, name: str, output: str) -> str n
         if !ext.events.contains("tool_result".clone()) { continue }
         let reply = call_extension(ext, event_request("tool_result", policy.cwd, session, ",\"tool\":${quote(name)},\"content\":${quote(result)}"))
         if !reply.failed.is_empty() {
-            std.sys.Stdio.eprintln("blood-light: extension ${ext.name} ${reply.failed}")
+            std.sys.Stdio.eprintln("blood-lite: extension ${ext.name} ${reply.failed}")
         } else if !reply.content.is_empty() {
             result = bounded(reply.content)
         }
@@ -287,7 +287,7 @@ pub fn notify_extensions(extensions: Vec<Extension>, event: str, cwd: str, sessi
         if !ext.events.contains(event.clone()) { continue }
         let reply = call_extension(ext, event_request(event, cwd, session, ""))
         if !reply.failed.is_empty() {
-            std.sys.Stdio.eprintln("blood-light: extension ${ext.name} ${reply.failed}")
+            std.sys.Stdio.eprintln("blood-lite: extension ${ext.name} ${reply.failed}")
         } else if !reply.context.is_empty() {
             context.push("\n\n")
             context.push(bounded(reply.context))
@@ -304,7 +304,7 @@ pub fn extension_command(extensions: Vec<Extension>, name: str, args: str, cwd: 
             let bare: str = name[1..name.len()].clone()
             let reply = call_extension(ext, "{\"type\":\"command\",\"name\":${quote(bare)},\"args\":${quote(args)},\"cwd\":${quote(cwd)}}")
             if !reply.failed.is_empty() {
-                std.sys.Stdio.eprintln("blood-light: extension ${ext.name} ${reply.failed}")
+                std.sys.Stdio.eprintln("blood-lite: extension ${ext.name} ${reply.failed}")
             } else if !reply.content.is_empty() {
                 std.sys.Stdio.eprintln(bounded(reply.content))
             }

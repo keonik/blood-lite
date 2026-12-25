@@ -1,6 +1,6 @@
-/// Which models there are and where they live. `~/.blood-light/models.json` is the user's; a
+/// Which models there are and where they live. `~/.blood-lite/models.json` is the user's; a
 /// project cannot add a provider, so it cannot send the conversation or a key elsewhere.
-namespace blood_light
+namespace blood_lite
 
 @derive(Copy, Eq)
 pub enum ProviderKind {

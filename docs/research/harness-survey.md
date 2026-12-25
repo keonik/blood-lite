@@ -1,4 +1,4 @@
-# Harness survey for Blood Light
+# Harness survey for Blood Lite
 
 Researched 2026-12-25. "Claim" means the project says so and it was not checked here. "Measured"
 means run on Glazed (Apple silicon, macOS 27.3, git 2.54), with all scratch work in `/tmp` and
@@ -6,7 +6,7 @@ removed afterwards. Star counts and release sizes are from the GitHub, npm and P
 
 ## Short version
 
-1. **Blood Light cannot claim to be the smallest or the fastest to start.** NullClaw claims a 678 KB
+1. **Blood Lite cannot claim to be the smallest or the fastest to start.** NullClaw claims a 678 KB
    binary, about 1 MB RSS and under 2 ms start. Bloodborne, a Blood port of pi, measured 0.6 ms
    `--version`. Boast about something users feel: overhead per turn, tokens per request, many agents
    at once, and instant forks.
@@ -36,7 +36,7 @@ Blood itself does **not** deliver cheap worktrees today. Each checkout has its o
 [#4090](https://github.com/anomalyco/blood/issues/4090) reports 52 GB after two days of agent
 worktrees, and [#2440](https://github.com/anomalyco/blood/issues/2440) proposes copying the main
 checkout's cache (63 s first build to 23 s, the reporter's numbers). Both are open. This matters
-for Blood Light's own development: its store was 670 MB.
+for Blood Lite's own development: its store was 670 MB.
 
 Searched: GitHub repo search and topics, the anomalyco organisation, the Blood repo (clone, issues,
 discussions), `blood-lang.org/llms.txt`, awesome-blood lists and the web. GitHub code search by
@@ -88,7 +88,7 @@ working copy) and `git clone --filter=blob:none` (saves download and history, no
 - **Orca.** `orca worktree create` has no strategy option. Today: a repo setup hook that runs
   `cp -c -R` on `node_modules` or `target` from the main checkout, or rift/lane for agents that
   manage their own trees. A native Orca option would be the clone recipe in the last row.
-- **Blood Light.** `--worktree NAME` and a `/fork` that forks files as well as conversation: on
+- **Blood Lite.** `--worktree NAME` and a `/fork` that forks files as well as conversation: on
   APFS call `clonefile` through FFI (Blood's `std.sys.Fs.copy_file` already uses `fclonefileat`
   per file), reflink on btrfs/XFS, sparse checkout elsewhere. Clone the `.blood` store in the same
   step for Blood projects. Do not shell out to `cp -c -R`; it was the slowest method tried.
@@ -149,7 +149,7 @@ memory and not time to first request. Codex is not installed here.
 
 | | Wall | Peak RSS |
 |---|---:|---:|
-| Blood Light (the binary in the repo; flag support not checked) | <10 ms | 2.4 MB |
+| Blood Lite (the binary in the repo; flag support not checked) | <10 ms | 2.4 MB |
 | Claude Code | <10 ms (a version fast path) | 35 MB |
 | opencode | 60 ms | 86 MB |
 | pi | 140 ms | 118 MB |
@@ -161,7 +161,7 @@ memory and not time to first request. Codex is not installed here.
 ★ marks where a small native binary gives an edge others would find hard to copy. Costs are
 relative guesses.
 
-| # | Idea | Impact | Cost | Notes for Blood Light |
+| # | Idea | Impact | Cost | Notes for Blood Lite |
 |---|---|---|---|---|
 | 1 | **Replay server + `--json` events** | High | Low-medium | A scripted model server plus an event stream. It is the proof for every claim, and gives regression evals. `--json` is already on "Next" |
 | 2 | **Run read-only tool calls in parallel** ★ | High | Low | `read`, and later `grep`/`glob`, as tasks. `bash` cannot be forked today (README), so it stays serial |
@@ -189,7 +189,7 @@ obvious reply.
 ### Two tracks, never mixed
 
 **Track A, harness overhead, with a replay model.** A local server that returns fixed streamed
-replies with fixed timing, so model noise is zero. It must speak Chat Completions (Blood Light, pi,
+replies with fixed timing, so model noise is zero. It must speak Chat Completions (Blood Lite, pi,
 opencode, Hermes), Responses (Codex) and Anthropic Messages (Claude Code), from one script. Check
 each harness's current API support before building.
 
@@ -219,10 +219,10 @@ calling it equal.
 - Pin versions and publish them, the script, raw results and configs.
 - Two configurations: empty `HOME` (defaults) and a documented "lean" setup for every contender
   (skills, MCP, telemetry, update checks and context files off where each allows it).
-- Same permission level, stated. Blood Light without a sandbox is doing less work than Codex.
+- Same permission level, stated. Blood Lite without a sandbox is doing less work than Codex.
 - Interleave contenders and rotate order; refuse to start above load 2 for publication numbers.
 - Report medians with spread, on macOS arm64 and one Linux machine.
-- Print the rows Blood Light loses. Speed without pass rate is not a result.
+- Print the rows Blood Lite loses. Speed without pass rate is not a result.
 
 The headline to aim for, if the numbers support it: "the same tasks passed, with X times less
 memory, Y ms less overhead per turn and Z% fewer input tokens."
@@ -236,7 +236,7 @@ memory, Y ms less overhead per turn and Z% fewer input tokens."
 - **Self-written skills and unbounded memory** injected every turn: cost, drift and an injection
   path. Keep caps and a diff a person can read.
 - **Changing the tool list or editing history mid-session**: it throws away the prefix cache.
-- **Keeping whole tool output in memory** for the session. Blood Light's bounded buffers are right.
+- **Keeping whole tool output in memory** for the session. Blood Lite's bounded buffers are right.
 - **A plugin runtime that needs a JavaScript or Python engine.** Extend with processes, MCP or ACP.
 - **Relying on a permission prompt alone as a safety story.**
 - **`--version` as the speed headline.** It skips what users wait for.
@@ -250,4 +250,4 @@ memory, Y ms less overhead per turn and Z% fewer input tokens."
 - Amp, Cursor and Manus are closed and were checked thinly.
 - Sizes compare different things (compressed download, unpacked package, wheel without runtime);
   each is labelled, and the benchmark plan's install-size row is what would settle it.
-- Blood Light's own numbers are quoted from its README, which is changing under another worker.
+- Blood Lite's own numbers are quoted from its README, which is changing under another worker.

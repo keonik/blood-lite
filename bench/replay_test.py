@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The binary against the replay server, twice: the same events both times, and the tools really ran.
 
-    python3 -I bench/replay_test.py ./blood-light
+    python3 -I bench/replay_test.py ./blood-lite
 """
 import json
 import os
@@ -36,7 +36,7 @@ def run(n):
     home, project = os.path.join(work, f"home{n}"), os.path.join(work, "project")
     os.makedirs(home)
     os.makedirs(project)
-    env = {"HOME": home, "PATH": os.environ["PATH"], "BLOOD_LIGHT_BASE_URL": f"http://127.0.0.1:{port}/v1", "BLOOD_LIGHT_MODEL": "replay"}
+    env = {"HOME": home, "PATH": os.environ["PATH"], "BLOOD_LITE_BASE_URL": f"http://127.0.0.1:{port}/v1", "BLOOD_LITE_MODEL": "replay"}
     done = subprocess.run([binary, "--json", "-p", "write and read a file"], cwd=project, env=env, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     with open(os.path.join(project, "a.txt")) as f:

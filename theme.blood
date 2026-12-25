@@ -1,6 +1,6 @@
 /// Colours for the screen. A theme names a colour for each kind of line; an unnamed one keeps the
 /// terminal's own.
-namespace blood_light
+namespace blood_lite
 
 /// `-1` none, `0..255` an indexed colour, `0x1000000 + rgb` a true colour.
 /// Blood's red, #dc1f3a.
@@ -55,12 +55,12 @@ pub fn parse_theme(name: str, raw: [u8]) -> Option<Theme> {
     }
 }
 
-/// A built-in theme, or `~/.blood-light/themes/<name>.json`.
+/// A built-in theme, or `~/.blood-lite/themes/<name>.json`.
 pub fn load_theme(home: str, name: str) -> Option<Theme> needs { std.sys.Fs } {
     if built_in_theme(name) is .Some(theme) { return .Some(theme.clone()) }
     if name.is_empty() || name.contains("/") { return .None }
     try {
-        let raw = std.sys.Fs.read(std.path.join(home, ".blood-light/themes/$name.json"))?
+        let raw = std.sys.Fs.read(std.path.join(home, ".blood-lite/themes/$name.json"))?
         parse_theme(name, raw.view_of())
     } catch {
         std.sys.IoError { .. } => .None,

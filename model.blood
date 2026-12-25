@@ -1,5 +1,5 @@
 /// The model service and its HTTP layer.
-namespace blood_light
+namespace blood_lite
 
 pub service Model {
     fn complete(messages: [Message]) -> Reply;
@@ -229,7 +229,7 @@ priv fn ask(base_url: str, key: str, body: str, echo: bool, thoughts: bool) -> R
     let waits: [u64; 3] = [2, 5, 15]
     for wait in waits {
         if !reply.retryable { break }
-        std.sys.Stdio.eprintln("blood-light: ${reply.error}; retrying in ${wait}s")
+        std.sys.Stdio.eprintln("blood-lite: ${reply.error}; retrying in ${wait}s")
         reply = send_cancellable(url, key, body, echo, thoughts, wait)
     }
     reply
@@ -250,7 +250,7 @@ pub fn fetch_models(base_url: str, key: str) -> Vec<ModelSpec> needs { http.Clie
         http.ClientError.Request { .. } => [],
         http.ClientError.Response { .. } => [],
         e => {
-            std.sys.Stdio.eprintln("blood-light: cannot list the models at $base_url: $e")
+            std.sys.Stdio.eprintln("blood-lite: cannot list the models at $base_url: $e")
             []
         },
     }
@@ -310,7 +310,7 @@ priv fn send(url: str, key: str, body: str, echo: bool, thoughts: bool, delay_s:
     } catch {
         http.ClientError.Request { kind, .. } => Reply { error: "request failed: $kind", retryable: true },
         http.ClientError.Response { status, .. } => Reply { error: "HTTP $status" },
-        e => Reply { error: "BLOOD_LIGHT_API_KEY is not a valid header value: $e" },
+        e => Reply { error: "BLOOD_LITE_API_KEY is not a valid header value: $e" },
     }
 }
 

@@ -1,4 +1,4 @@
-"""A small MCP server for trying Blood Light's client: one `shout` tool.
+"""A small MCP server for trying Blood Lite's client: one `shout` tool.
 
 stdio:  python3 echo_server.py
 HTTP:   python3 echo_server.py PORT    (http://127.0.0.1:PORT/mcp)

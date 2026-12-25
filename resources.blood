@@ -1,7 +1,7 @@
 /// Skills and prompt templates, the way pi and Claude Code find them. A skill's name and
 /// description go into the system prompt and the model reads the rest when it needs it; a
 /// template is text the user calls by `/name`.
-namespace blood_light
+namespace blood_lite
 
 pub struct Skill {
     pub name: str
@@ -213,17 +213,17 @@ priv fn write_index(file: str, skills: [Skill]) needs { std.sys.Fs } {
 }
 
 /// Every skill in the places `sources` names, the first of a name winning. Parsed files are kept in
-/// `~/.blood-light/cache/skills.json`, so only changed ones are read.
+/// `~/.blood-lite/cache/skills.json`, so only changed ones are read.
 pub fn load_skills(home: str, dirs: [str], sources: [str]) -> Vec<Skill> needs { std.sys.Fs } {
-    let index = std.path.join(home, ".blood-light/cache/skills.json")
+    let index = std.path.join(home, ".blood-lite/cache/skills.json")
     let known = read_index(index)
     let had = known.len()
     let scan = Scan { cache: move known }
     let root: str = if dirs.len > 0 { dirs[dirs.len - 1].clone() } else { home.clone() }
     for i in 0..sources.len {
         let source = sources[i].clone()
-        if source == "blood-light" {
-            scan_skills(mut scan, std.path.join(home, ".blood-light/skills"), 2, false, root)
+        if source == "blood-lite" {
+            scan_skills(mut scan, std.path.join(home, ".blood-lite/skills"), 2, false, root)
         } else if source == "claude" {
             scan_skills(mut scan, std.path.join(home, ".claude/skills"), 2, false, root)
         } else if source == "agents" {
@@ -359,8 +359,8 @@ priv fn scan_templates(dir: str, mut found: Vec<Template>) needs { std.sys.Fs } 
 
 pub fn load_templates(home: str, root: str) -> Vec<Template> needs { std.sys.Fs } {
     let found: Vec<Template> = []
-    scan_templates(std.path.join(home, ".blood-light/prompts"), mut found)
-    if root != home { scan_templates(std.path.join(root, ".blood-light/prompts"), mut found) }
+    scan_templates(std.path.join(home, ".blood-lite/prompts"), mut found)
+    if root != home { scan_templates(std.path.join(root, ".blood-lite/prompts"), mut found) }
     found
 }
 

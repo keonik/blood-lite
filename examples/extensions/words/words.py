@@ -1,5 +1,5 @@
-"""A Blood Light extension: one tool, one command, one guard. Copy the folder to
-~/.blood-light/extensions/. One JSON line comes in, one JSON object goes out."""
+"""A Blood Lite extension: one tool, one command, one guard. Copy the folder to
+~/.blood-lite/extensions/. One JSON line comes in, one JSON object goes out."""
 import json
 import sys
 

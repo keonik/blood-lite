@@ -1,5 +1,5 @@
 /// The screen's state and drawing, without a terminal.
-namespace blood_light
+namespace blood_lite
 
 priv fn press(mut c: Chat, code: u32, mods: u8) {
     c.handle(terminal.Event.Key { code, mods, kind: terminal.KEY_PRESS }, "", 24)
@@ -32,9 +32,9 @@ test "transcript: prompts, replies, reasoning, notes and the status line" {
     c.stream(.Reasoning, "let me think")
     c.stream(.Reply, "General ")
     c.stream(.Reply, "Kenobi.")
-    c.push(.Note, "blood-light: compacted 3 messages")
+    c.push(.Note, "blood-lite: compacted 3 messages")
     let shown = screen(mut c)
-    for want in ["> hello there", "let me think", "General Kenobi.", "compacted 3 messages", "local/chat | ask | ctx 25% of 100k | s-1", "ask Blood Light"] {
+    for want in ["> hello there", "let me think", "General Kenobi.", "compacted 3 messages", "local/chat | ask | ctx 25% of 100k | s-1", "ask Blood Lite"] {
         assert shown.contains(want)
     }
     assert c.submitted is .Some(_)
@@ -111,7 +111,7 @@ test "permission dialog: shown, answered, and the draft is left alone" {
     let c = new_chat()
     type_text(mut c, "draft")
     c.busy = true
-    c.question = "blood-light: allow rm -rf build\n  [y]es / [n]o / [a]lways allow 'rm'?"
+    c.question = "blood-lite: allow rm -rf build\n  [y]es / [n]o / [a]lways allow 'rm'?"
     let shown = screen(mut c)
     assert shown.contains("allow rm -rf build")
     assert shown.contains("y yes | n no | a always | Esc stop")

@@ -1,5 +1,5 @@
 /// Has the user pressed Ctrl+C during this turn? A service so tests can press it.
-namespace blood_light
+namespace blood_lite
 
 pub service Interrupt {
     fn pending() -> bool;
