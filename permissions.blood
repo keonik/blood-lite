@@ -30,6 +30,7 @@ pub struct Policy {
     /// Where `~` leads.
     pub home: str = ""
     pub extensions: Vec<Extension> = []
+    pub mcp: Vec<McpServer> = []
     /// Extension and MCP tools the user said may always run.
     pub allow_tools: Vec<str> = []
 }

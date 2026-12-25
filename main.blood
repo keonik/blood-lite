@@ -269,7 +269,8 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     let choice = if args.model.is_none() && !session.model.is_empty() { catalog.resolve(session.model) } else { Model.choice() }
     choice.thinking = level
     let extensions = load_extensions(home)
-    choice.extra_tools = extension_specs(extensions)
+    let servers = load_mcp(home)
+    choice.extra_tools = "${extension_specs(extensions)}${mcp_spec(servers)}"
     Model.choose(choice)
     let system = system_prompt(cwd)
     std.sys.Stdio.eprintln("blood-light: session ${session.id}")
@@ -308,6 +309,7 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     }
     system.push(skill_section(offered, prefs.prompt))
     base.extensions = extensions.clone()
+    base.mcp = servers.clone()
     if skills.len() > 0 || templates.len() > 0 {
         std.sys.Stdio.eprintln("blood-light: ${offered.len()} of ${skills.len()} skills (${prefs.prompt.label()}), ${templates.len()} prompt templates")
     }

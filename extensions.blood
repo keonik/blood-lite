@@ -323,7 +323,9 @@ pub fn perform(
 ) -> str needs { Approver, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     if before_tool(policy, session.id, name, arguments) is .Some(refused) { return refused.clone() }
     let output: str = ""
-    if tool_owner(policy.extensions, name) is .Some(at) {
+    if name == "mcp" && policy.mcp.len() > 0 {
+        output = mcp_tool(mut policy, mut session, arguments)?
+    } else if tool_owner(policy.extensions, name) is .Some(at) {
         let ext = policy.extensions[at].clone()
         let gated = gate_extra(mut policy, mut session, name, "the extension ${ext.name}'s tool $name ${preview(arguments)}", ext.safe)?
         if !gated.allowed { return gated.refusal.clone() }

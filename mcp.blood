@@ -1,0 +1,379 @@
+/// MCP servers from `~/.blood-light/mcp.json`. The model gets one tool, `mcp`, that lists,
+/// describes and calls their tools, so their schemas cost nothing until asked for. A server is
+/// started (or contacted) for a call and left again afterwards: nothing runs while idle, and no
+/// state carries from one call to the next.
+namespace blood_light
+
+const MCP_TIMEOUT_S: u64 = 60
+const MCP_PAGES: u64 = 20
+const MCP_VERSION: str = "2025-06-18"
+
+pub struct McpServer {
+    pub name: str
+    /// Empty for a server reached over HTTP.
+    pub command: str = ""
+    pub args: Vec<str> = []
+    pub env: Vec<str> = []
+    pub url: str = ""
+    pub headers: Vec<str> = []
+    /// Its tools run in auto mode without asking.
+    pub allow: bool = false
+}
+
+priv fn pairs(at: std.json.Cursor, key: str, between: str) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = []
+    if at.get_field(key)? is .Some(found) {
+        let fields = found
+        while fields.next_field()? is .Some(field) {
+            let name = std.text.from_utf8_lossy(field.key_raw).replace("\"", "")
+            out.push("$name$between${field.value.as_str()?}")
+        }
+    }
+    out
+}
+
+pub fn parse_mcp(raw: [u8]) -> Vec<McpServer> fails { std.json.Bad } {
+    let out: Vec<McpServer> = []
+    let servers = std.json.Cursor.new(raw).field("mcpServers")?
+    while servers.next_field()? is .Some(field) {
+        let at = field.value
+        let server = McpServer {
+            name: std.text.from_utf8_lossy(field.key_raw).replace("\"", ""),
+            command: at.str_or("command", "")?,
+            url: at.str_or("url", "")?,
+            env: pairs(at, "env", "=")?,
+            headers: pairs(at, "headers", ": ")?,
+            allow: at.bool_or("allow", false)?,
+        }
+        if at.get_field("args")? is .Some(list) {
+            let items = list
+            while items.next_elem()? is .Some(item) {
+                server.args.push(item.as_str()?)
+            }
+        }
+        if !server.command.is_empty() || !server.url.is_empty() { out.push(server.clone()) }
+    }
+    out
+}
+
+pub fn load_mcp(home: str) -> Vec<McpServer> needs { std.sys.Fs, std.sys.Stdio } {
+    if home.is_empty() { return [] }
+    try {
+        let raw = std.sys.Fs.read(std.path.join(home, ".blood-light/mcp.json"))?
+        parse_mcp(raw.view_of())?
+    } catch {
+        std.sys.IoError { .. } => [],
+        std.json.Bad { .. } => {
+            std.sys.Stdio.eprintln("blood-light: mcp.json is not {\"mcpServers\": {\"name\": {..}}}; no MCP servers")
+            []
+        },
+    }
+}
+
+/// The one entry for the `tools` array, led by a comma; nothing without servers.
+pub fn mcp_spec(servers: Vec<McpServer>) -> str {
+    if servers.len() == 0 { return "" }
+    let names: Vec<str> = []
+    for s in servers {
+        names.push(s.name.clone())
+    }
+    let about = "Use tools from MCP servers (${std.text.join(names, ", ")}). action list shows their tools, describe gives one tool's argument schema, call runs it."
+    ",{\"type\":\"function\",\"function\":{\"name\":\"mcp\",\"description\":${quote(about)},\"parameters\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"list\",\"describe\",\"call\"]},\"server\":{\"type\":\"string\"},\"tool\":{\"type\":\"string\"},\"arguments\":{\"type\":\"object\"}},\"required\":[\"action\"]}}}"
+}
+
+priv fn rpc_message(id: u64, method: str, params: str) -> str {
+    let number: str = if id == 0 { "" } else { ",\"id\":$id" }
+    "{\"jsonrpc\":\"2.0\"$number,\"method\":${quote(method)},\"params\":$params}"
+}
+
+priv fn hello() -> str {
+    rpc_message(1, "initialize", "{\"protocolVersion\":\"$MCP_VERSION\",\"capabilities\":{},\"clientInfo\":{\"name\":\"blood-light\",\"version\":\"0.1\"}}")
+}
+
+priv fn paged(params: str, cursor: str) -> str {
+    if cursor.is_empty() { params.clone() } else { "{\"cursor\":${quote(cursor)}}" }
+}
+
+/// The `result` of the response numbered `id`, as raw JSON; `None` if `line` is something else.
+priv fn result_of(line: str, id: u64) -> Option<str> fails { McpError } {
+    try {
+        let root = std.json.Cursor.new(std.bytes.of_str(line))
+        let .Some(found) = root.get_field("id")? else { return .None }
+        if found.kind()? is .Number {
+            if found.as_u64()? != id { return .None }
+        } else {
+            return .None
+        }
+        if root.get_field("error")? is .Some(error) { return .Some("!${error.str_or("message", "unknown error")?}") }
+        .Some(std.text.from_utf8_lossy(root.field("result")?.raw()?))
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+}
+
+pub struct McpError {
+    pub reason: str
+}
+
+priv fn good(result: str) -> str fails { McpError } {
+    if result.starts_with("!") { fail McpError { reason: result[1..result.len()].clone() } }
+    result.clone()
+}
+
+priv fn next_cursor(result: str) -> str {
+    text_field(std.json.Cursor.new(std.bytes.of_str(result)), "nextCursor")
+}
+
+/// The next whole line from the server that answers `id`.
+priv fn wait_for(mut child: std.sys.IoChild, mut pending: std.bytes.Bytes, id: u64, deadline: u64) -> str needs { std.sys.Process, std.sys.Clock, Interrupt } fails { McpError, std.sys.IoError } {
+    let buf = std.bytes.Bytes.new()
+    while true {
+        let data = pending.view_of()
+        let end = std.bytes.find_byte(data, 0, data.len, '\n')
+        if end < data.len {
+            let line = std.text.from_utf8_lossy(data[0..end])
+            pending.consume(end + 1)
+            if result_of(line, id)? is .Some(found) { return good(found)? }
+            continue
+        }
+        if Interrupt.pending() { fail McpError { reason: "interrupted by the user" } }
+        if std.sys.Clock.now() > deadline { fail McpError { reason: "gave no answer in $MCP_TIMEOUT_S seconds" } }
+        buf.clear()
+        let got: u64 = try { child.read_stdout_within(mut buf, 20_000_000)? } catch { std.sys.IoError { .. } => 0 }
+        if got > 0 {
+            if pending.len() > 4 * EXT_OUTPUT_MAX { fail McpError { reason: "sent a line too long to read" } }
+            pending.push_bytes(buf.view_of())
+            continue
+        }
+        // Its chatter must not fill the pipe and stall it.
+        buf.clear()
+        let _ = try child.read_stderr_within(mut buf, 0)
+        let ended: Option<std.sys.Exit> = try { child.try_wait()? } catch { std.sys.IoError { .. } => .None }
+        if ended.is_some() && pending.len() == 0 { fail McpError { reason: "the server exited without answering" } }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    ""
+}
+
+priv fn send_line(mut child: std.sys.IoChild, message: str) fails { std.sys.IoError } {
+    child.write_all(std.bytes.of_str("$message\n"))?
+}
+
+priv fn over_stdio(server: McpServer, cwd: str, method: str, params: str) -> Vec<str> needs { std.sys.Process, std.sys.Clock, Interrupt } fails { McpError } {
+    let pages: Vec<str> = []
+    let problem: str = ""
+    try {
+        let cmd = std.sys.command("env")
+        cmd.args = ["-u", "BLOOD_LIGHT_API_KEY"]
+        for pair in server.env {
+            cmd.args.push(pair.clone())
+        }
+        cmd.args.push(server.command.clone())
+        for a in server.args {
+            cmd.args.push(a.clone())
+        }
+        cmd.cwd = cwd.clone()
+        let options = std.sys.SpawnOptions.piped()
+        options.own_group = true
+        let child = std.sys.spawn_io(cmd, options)?
+        let deadline = std.sys.Clock.now() + MCP_TIMEOUT_S * 1_000_000_000
+        let pending = std.bytes.Bytes.new()
+        try {
+            send_line(mut child, hello())?
+            let _ = wait_for(mut child, mut pending, 1, deadline)?
+            send_line(mut child, rpc_message(0, "notifications/initialized", "{}"))?
+            let cursor: str = ""
+            for page in 0..MCP_PAGES {
+                send_line(mut child, rpc_message(page + 2, method, paged(params, cursor)))?
+                let result = wait_for(mut child, mut pending, page + 2, deadline)?
+                cursor = next_cursor(result)
+                pages.push(result)
+                if cursor.is_empty() { break }
+            }
+        } catch {
+            McpError { reason } => problem = reason.clone(),
+            std.sys.IoError { kind, .. } => problem = kind.message(),
+        }
+        std.sys.IoChild.abort(move child)
+    } catch {
+        std.sys.IoError { kind, .. } => problem = "cannot be run: ${kind.message()}",
+    }
+    if !problem.is_empty() { fail McpError { reason: problem } }
+    pages
+}
+
+/// A value inside quotes in a curl config file.
+priv fn curl_quoted(text: str) -> str {
+    text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ")
+}
+
+/// One POST. The URL, headers and body go to curl on stdin, so no token shows in `ps`.
+priv fn post(server: McpServer, session: str, body: str) -> (str, str) needs { std.sys.Process, std.sys.Clock, Interrupt } fails { McpError } {
+    let config: str = "url = \"${curl_quoted(server.url)}\"\ndata-binary = \"${curl_quoted(body)}\"\nheader = \"Content-Type: application/json\"\nheader = \"Accept: application/json, text/event-stream\"\nheader = \"MCP-Protocol-Version: $MCP_VERSION\"\n"
+    if !session.is_empty() { config.push("header = \"Mcp-Session-Id: ${curl_quoted(session)}\"\n") }
+    for h in server.headers {
+        config.push("header = \"${curl_quoted(h)}\"\n")
+    }
+    let cmd = std.sys.command("curl")
+    cmd.args = ["-sS", "-i", "--max-time", "$MCP_TIMEOUT_S", "-K", "-"]
+    let (output, problem) = ask_process(mut cmd, config, MCP_TIMEOUT_S + 5)
+    if !problem.is_empty() { fail McpError { reason: problem } }
+    let text = output.replace("\r\n", "\n")
+    // Interim responses (100 Continue) come before the real one.
+    while text.starts_with("HTTP/") {
+        let split: u64 = try { text.find("\n\n")? } catch { NotFound { .. } => text.len() }
+        let head: str = text[0..split].clone()
+        let rest: str = if split < text.len() { text[split + 2..text.len()].clone() } else { "" }
+        if rest.starts_with("HTTP/") {
+            text = rest
+            continue
+        }
+        let found: str = ""
+        for line in head.split("\n") {
+            if line.len() > 15 && lower_case(line[0..15].clone()) == "mcp-session-id:" { found = line[15..line.len()].trim().clone() }
+        }
+        let status = head.split("\n")[0].clone()
+        if !status.contains(" 200") && !status.contains(" 202") { fail McpError { reason: "answered $status" } }
+        return (found, rest)
+    }
+    fail McpError { reason: "did not answer over HTTP" }
+}
+
+/// The result numbered `id` in a JSON body or an event stream.
+priv fn from_body(body: str, id: u64) -> str fails { McpError } {
+    if result_of(body.trim().replace("\n", " "), id)? is .Some(found) { return good(found)? }
+    for line in body.split("\n") {
+        if !line.starts_with("data:") { continue }
+        if result_of(line[5..line.len()].trim().clone(), id)? is .Some(found) { return good(found)? }
+    }
+    fail McpError { reason: "the answer holds no result" }
+}
+
+priv fn over_http(server: McpServer, method: str, params: str) -> Vec<str> needs { std.sys.Process, std.sys.Clock, Interrupt } fails { McpError } {
+    let (session, greeting) = post(server, "", hello())?
+    let _ = from_body(greeting, 1)?
+    let _ = post(server, session, rpc_message(0, "notifications/initialized", "{}"))?
+    let pages: Vec<str> = []
+    let cursor: str = ""
+    for page in 0..MCP_PAGES {
+        let (_, body) = post(server, session, rpc_message(page + 2, method, paged(params, cursor)))?
+        let result = from_body(body, page + 2)?
+        cursor = next_cursor(result)
+        pages.push(result)
+        if cursor.is_empty() { break }
+    }
+    pages
+}
+
+priv fn mcp_request(server: McpServer, cwd: str, method: str, params: str) -> Vec<str> needs { std.sys.Process, std.sys.Clock, Interrupt } fails { McpError } {
+    if server.url.is_empty() { over_stdio(server, cwd, method, params)? } else { over_http(server, method, params)? }
+}
+
+/// Every tool of a server as `(name, description, schema)`.
+priv fn mcp_tools(server: McpServer, cwd: str) -> Vec<(str, str, str)> needs { std.sys.Process, std.sys.Clock, Interrupt } fails { McpError } {
+    let out: Vec<(str, str, str)> = []
+    for page in mcp_request(server, cwd, "tools/list", "{}")? {
+        try {
+            let tools = std.json.Cursor.new(std.bytes.of_str(page)).field("tools")?
+            while tools.next_elem()? is .Some(tool) {
+                let schema: str = "{}"
+                if tool.get_field("inputSchema")? is .Some(found) { schema = std.text.from_utf8_lossy(found.raw()?) }
+                out.push((tool.str_or("name", "")?, tool.str_or("description", "")?, schema))
+            }
+        } catch {
+            std.json.Bad { .. } => fail McpError { reason: "sent a tool list that cannot be read" },
+        }
+    }
+    out
+}
+
+priv fn first_line(text: str) -> str {
+    let line: str = text.trim().split("\n")[0].clone()
+    if line.len() <= 160 { return line }
+    let short: str = line[0..line.floor_char_boundary(160)].clone()
+    short.push("...")
+    short
+}
+
+/// The text of a `tools/call` result.
+pub fn call_text(result: str) -> str {
+    try {
+        let root = std.json.Cursor.new(std.bytes.of_str(result))
+        let parts: Vec<str> = []
+        if root.get_field("content")? is .Some(list) {
+            let items = list
+            while items.next_elem()? is .Some(item) {
+                let kind = item.str_or("type", "")?
+                parts.push(if kind == "text" { item.str_or("text", "")? } else { "[$kind content left out]" })
+            }
+        }
+        let text: str = std.text.join(parts, "\n")
+        if text.is_empty() && root.get_field("structuredContent")?.is_some() {
+            text = std.text.from_utf8_lossy(root.field("structuredContent")?.raw()?)
+        }
+        if root.bool_or("isError", false)? { "Error: $text" } else { text }
+    } catch {
+        std.json.Bad { .. } => "Error: the MCP server's answer cannot be read",
+    }
+}
+
+priv fn find_server(servers: Vec<McpServer>, name: str) -> McpServer fails { McpError } {
+    for s in servers {
+        if s.name == name { return s.clone() }
+    }
+    fail McpError { reason: "there is no MCP server named '$name'" }
+}
+
+/// The `mcp` tool. Calling a server's tool is gated like any unknown tool.
+pub fn mcp_tool(
+    mut policy: Policy,
+    mut session: Session,
+    arguments: str,
+) -> str needs { Approver, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let at = std.json.Cursor.new(std.bytes.of_str(arguments))
+    let action = text_field(at, "action")
+    let name = text_field(at, "server")
+    let tool = text_field(at, "tool")
+    let given: str = "{}"
+    try {
+        if at.get_field("arguments")? is .Some(found) {
+            // Small models often send the object as a string.
+            given = if found.kind()? is .Str { found.as_str()? } else { std.text.from_utf8_lossy(found.raw()?) }
+        }
+    } catch {
+        std.json.Bad { .. } => return "Error: the arguments of mcp must be a JSON object",
+    }
+    try {
+        if action == "list" {
+            let lines: Vec<str> = []
+            for server in policy.mcp {
+                if !name.is_empty() && server.name != name { continue }
+                try {
+                    for t in mcp_tools(server, policy.cwd)? {
+                        lines.push("${server.name} ${t.0}: ${first_line(t.1)}")
+                    }
+                } catch {
+                    McpError { reason } => lines.push("${server.name}: $reason"),
+                }
+            }
+            return bounded(std.text.join(lines, "\n"))
+        }
+        let server = find_server(policy.mcp, name)?
+        if action == "describe" {
+            for t in mcp_tools(server, policy.cwd)? {
+                if t.0 == tool { return bounded("${t.1}\n\narguments schema: ${t.2}") }
+            }
+            return "Error: $name has no tool named '$tool'"
+        }
+        if action != "call" { return "Error: action is list, describe or call" }
+        if tool.is_empty() { return "Error: call needs a tool" }
+        if json_object_or_null(given) == "null" { return "Error: arguments must be a JSON object" }
+        let gated = gate_extra(mut policy, mut session, "mcp:$name/$tool", "the MCP tool $name/$tool ${preview(given)}", server.allow)?
+        if !gated.allowed { return gated.refusal.clone() }
+        let pages = mcp_request(server, policy.cwd, "tools/call", "{\"name\":${quote(tool)},\"arguments\":${given.replace("\n", " ")}}")?
+        bounded(call_text(if pages.len() > 0 { pages[0].clone() } else { "{}" }))
+    } catch {
+        McpError { reason } => "Error: MCP server $name $reason",
+        std.sys.IoError { path, kind } => "Error: $path: ${kind.message()}",
+    }
+}
