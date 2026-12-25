@@ -1,0 +1,202 @@
+/// The screen's state and drawing, without a terminal.
+namespace blood_light
+
+priv fn press(mut c: Chat, code: u32, mods: u8) {
+    c.handle(terminal.Event.Key { code, mods, kind: terminal.KEY_PRESS }, "", 24)
+}
+
+priv fn type_text(mut c: Chat, text: str) {
+    for i in 0..text.len() {
+        press(mut c, text.byte(i).to_u32(), 0)
+    }
+}
+
+priv fn enter(mut c: Chat) { press(mut c, terminal.KEY_ENTER, 0) }
+
+/// The screen as text.
+priv fn screen(mut c: Chat) -> str {
+    let app = tui.TestApp.new<TuiMsg>(80, 24)
+    app.draw { mut v => c.draw(mut v, 80, 24) }
+    app.rt.capture_text()
+}
+
+test "transcript: prompts, replies, reasoning, notes and the status line" {
+    let c = new_chat()
+    c.model = "local/chat"
+    c.mode = "ask"
+    c.session = "s-1"
+    c.window = 100000
+    c.used = 25000
+    type_text(mut c, "hello there")
+    enter(mut c)
+    c.stream(.Reasoning, "let me think")
+    c.stream(.Reply, "General ")
+    c.stream(.Reply, "Kenobi.")
+    c.push(.Note, "blood-light: compacted 3 messages")
+    let shown = screen(mut c)
+    for want in ["> hello there", "let me think", "General Kenobi.", "compacted 3 messages", "local/chat | ask | ctx 25% of 100k | s-1", "ask Blood Light"] {
+        assert shown.contains(want)
+    }
+    assert c.submitted is .Some(_)
+    c.busy = true
+    assert screen(mut c).contains("working | Esc interrupts")
+}
+
+test "tool output is folded and expands" {
+    let c = new_chat()
+    c.tool_started("1", "bash", "{\"command\":\"seq 20\"}")
+    assert screen(mut c).contains("$$ seq 20")
+    let output: str = ""
+    for i in 0..20 {
+        output.push("row $i\n")
+    }
+    c.tool_finished("1", output)
+    let folded = screen(mut c)
+    assert folded.contains("row 19")
+    assert folded.contains("15 earlier lines (Ctrl+O)")
+    assert !folded.contains("row 3 ")
+    press(mut c, 'o', terminal.MOD_CTRL)
+    let open = screen(mut c)
+    assert open.contains("row 3")
+    assert !open.contains("earlier lines")
+    c.tool_started("2", "read", "{\"path\":\"a.txt\"}")
+    c.tool_finished("2", output)
+    press(mut c, 'o', terminal.MOD_CTRL)
+    assert screen(mut c).contains("15 more lines (Ctrl+O)")
+}
+
+test "editing: cursor keys, newlines, paste as one prompt" {
+    let c = new_chat()
+    type_text(mut c, "helo")
+    press(mut c, terminal.KEY_LEFT, 0)
+    type_text(mut c, "l")
+    assert c.input.text() == "hello"
+    press(mut c, terminal.KEY_END, 0)
+    press(mut c, terminal.KEY_ENTER, terminal.MOD_SHIFT)
+    type_text(mut c, "a")
+    press(mut c, terminal.KEY_ENTER, terminal.MOD_ALT)
+    type_text(mut c, "b")
+    assert c.input.text() == "hello\na\nb"
+    assert c.submitted is .None
+    enter(mut c)
+    assert (c.submitted ?? "") == "hello\na\nb"
+    assert c.input.is_empty()
+    c.handle(terminal.Event.Paste { span: std.bytes.Span { off: 0, len: 0 } }, "one\ntwo", 24)
+    assert c.input.text() == "one\ntwo"
+    assert (c.submitted ?? "") == "hello\na\nb"
+}
+
+test "history: up and down from the first and last line" {
+    let c = new_chat()
+    type_text(mut c, "first")
+    enter(mut c)
+    type_text(mut c, "second")
+    enter(mut c)
+    press(mut c, terminal.KEY_UP, 0)
+    assert c.input.text() == "second"
+    press(mut c, terminal.KEY_UP, 0)
+    assert c.input.text() == "first"
+    press(mut c, terminal.KEY_DOWN, 0)
+    press(mut c, terminal.KEY_DOWN, 0)
+    assert c.input.is_empty()
+    // Inside a two-line draft, up moves the cursor and leaves the text alone.
+    type_text(mut c, "x")
+    press(mut c, terminal.KEY_ENTER, terminal.MOD_ALT)
+    type_text(mut c, "y")
+    press(mut c, terminal.KEY_UP, 0)
+    assert c.input.text() == "x\ny"
+}
+
+test "permission dialog: shown, answered, and the draft is left alone" {
+    let c = new_chat()
+    type_text(mut c, "draft")
+    c.busy = true
+    c.question = "blood-light: allow rm -rf build\n  [y]es / [n]o / [a]lways allow 'rm'?"
+    let shown = screen(mut c)
+    assert shown.contains("allow rm -rf build")
+    assert shown.contains("y yes | n no | a always | Esc stop")
+    press(mut c, 'x', 0)
+    assert c.answer is .None
+    press(mut c, 'a', 0)
+    assert c.answer is .Some(.Always)
+    press(mut c, 'n', 0)
+    assert c.answer is .Some(.No)
+    press(mut c, 'y', 0)
+    assert c.answer is .Some(.Yes)
+    assert c.input.text() == "draft"
+    press(mut c, terminal.KEY_ESCAPE, 0)
+    assert c.interrupted
+}
+
+test "cancel and exit" {
+    let c = new_chat()
+    c.busy = true
+    press(mut c, terminal.KEY_ESCAPE, 0)
+    assert c.interrupted && !c.quit
+    c.interrupted = false
+    press(mut c, 'c', terminal.MOD_CTRL)
+    assert c.interrupted && !c.quit
+    press(mut c, 'c', terminal.MOD_CTRL)
+    assert c.quit
+
+    let idle = new_chat()
+    type_text(mut idle, "abc")
+    press(mut idle, 'c', terminal.MOD_CTRL)
+    assert idle.input.is_empty() && !idle.quit
+    assert screen(mut idle).contains("Ctrl+C again to exit")
+    // Any other key disarms it.
+    type_text(mut idle, "d")
+    press(mut idle, 'c', terminal.MOD_CTRL)
+    assert !idle.quit
+    press(mut idle, 'c', terminal.MOD_CTRL)
+    assert idle.quit
+
+    let typed = new_chat()
+    type_text(mut typed, "/quit")
+    enter(mut typed)
+    assert typed.quit && typed.submitted is .None
+}
+
+test "slash commands: menu, completion and parsing" {
+    let c = new_chat()
+    type_text(mut c, "/co")
+    assert screen(mut c).contains("/compact  summarise the older history now")
+    press(mut c, terminal.KEY_TAB, 0)
+    assert c.input.text() == "/compact "
+    let found = parse_command("/model  qwen ")
+    let .Some(command) = found else {
+        assert false
+        return
+    }
+    assert command.name == "/model" && command.arg == "qwen"
+    assert parse_command("/etc/hosts is wrong").is_none()
+    assert parse_command("hello /model").is_none()
+    assert matching_commands("/").len() == 8
+}
+
+test "a saved session is redrawn" {
+    let c = new_chat()
+    let messages: Vec<Message> = [
+        user_message("list them"),
+        Message { role: "assistant", content: "Looking.", tool_calls: [ToolCall { id: "c1", name: "bash", arguments: "{\"command\":\"ls\"}" }] },
+        tool_message("c1", "a.txt"),
+        Message { role: "assistant", content: "One file." },
+    ]
+    c.replay(messages)
+    let shown = screen(mut c)
+    for want in ["> list them", "Looking.", "$$ ls", "a.txt", "One file."] {
+        assert shown.contains(want)
+    }
+    assert c.history.len() == 1
+}
+
+test "PgUp scrolls back through a long transcript" {
+    let c = new_chat()
+    for i in 0..100 {
+        c.push(.Note, "line $i")
+    }
+    assert screen(mut c).contains("line 99")
+    press(mut c, terminal.KEY_PAGE_UP, 0)
+    let up = screen(mut c)
+    assert up.contains("scrolled up") && !up.contains("line 99")
+}

@@ -1,31 +1,13 @@
-/// The full-screen interface. The agent loop is unchanged: what it prints, asks and polls goes
-/// through `Stdio`, `Approver`, `Interrupt` and `Model`, and these layers answer from a screen.
+/// The full-screen interface. The agent loop is unchanged: what it prints, asks, polls and reports
+/// goes through `Stdio`, `Approver`, `Interrupt`, `Observer` and `Model`, and these layers answer
+/// from a screen.
 namespace blood_light
 
 /// What the agent printed: a chunk of the reply, or a line about what it is doing.
 pub enum UiEvent {
     Delta(str)
+    Thought(str)
     Note(str)
-}
-
-@derive(Copy)
-enum TuiMsg { Unused }
-
-@derive(Copy)
-enum EntryKind {
-    Prompt
-    Reply
-    Note
-}
-
-struct Entry {
-    kind: EntryKind
-    text: str
-}
-
-struct Line {
-    kind: EntryKind
-    text: str
 }
 
 linear struct Ui {
@@ -33,33 +15,32 @@ linear struct Ui {
     host: terminal.Host
     wake: terminal.WakeChannel
     inbox: std.sync.Channel<UiEvent>
-    input: tui.TextInputState
-    log: Vec<Entry> = []
-    history: Vec<str> = []
-    history_at: u64 = 0
-    /// Lines scrolled up from the newest.
-    scroll_back: u64 = 0
-    footer: str = ""
-    question: str = ""
-    answer: Option<Answer> = .None
-    submitted: Option<str> = .None
-    busy: bool = false
-    interrupted: bool = false
-    quit: bool = false
-    /// The last entry is a reply still being streamed.
-    streaming: bool = false
+    chat: Chat
     dirty: bool = true
+    /// When an armed Ctrl+C stops counting.
+    disarm_at: u64 = 0
 }
 
 pub service Screen {
     fn waker() -> terminal.Waker;
-    fn status(text: str);
+    /// What the status line says.
+    fn describe(model: str, mode: str, session: str, window: u64);
+    fn context(used: u64);
+    fn model() -> str;
     /// The next prompt, or `None` when the user quits.
     fn prompt() -> Option<str>;
+    /// Marks work outside a prompt, such as `/compact`, so Esc stops it.
+    fn begin();
     /// Redraws and handles input, waiting at most `millis` for some.
     fn pump(millis: u64);
     fn interrupted() -> bool;
     fn ask(question: str) -> Answer;
+    fn note(text: str);
+    fn tool_started(id: str, name: str, arguments: str);
+    fn tool_finished(id: str, output: str);
+    /// Replaces the transcript with a session's.
+    fn show(messages: [Message]);
+    fn toggle_expanded();
 }
 
 pub layer Screen.Terminal(move inbox: std.sync.Channel<UiEvent>): Screen needs { std.sys.Env, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
@@ -68,43 +49,109 @@ pub layer Screen.Terminal(move inbox: std.sync.Channel<UiEvent>): Screen needs {
 
     fn waker() -> terminal.Waker { ui.with { mut u => u.wake.waker() } }
 
-    fn status(text: str) {
+    fn describe(model: str, mode: str, session: str, window: u64) {
         ui.with { mut u =>
-            u.footer = text.clone()
+            u.chat.model = model.clone()
+            u.chat.mode = mode.clone()
+            u.chat.session = session.clone()
+            u.chat.window = window
             u.dirty = true
         }
     }
 
+    fn context(used: u64) {
+        ui.with { mut u =>
+            u.chat.used = used
+            u.dirty = true
+        }
+    }
+
+    fn model() -> str { ui.with { mut u => u.chat.model.clone() } }
+
     fn prompt() -> Option<str> {
         ui.with { mut u =>
-            u.busy = false
-            u.streaming = false
+            receive_events(mut u)
+            u.chat.busy = false
+            u.chat.close_stream()
             u.dirty = true
-            while !u.quit && u.submitted.is_none() {
+            while !u.chat.quit && u.chat.submitted.is_none() {
                 step(mut u, 0)
             }
-            let next = std.mem.replace(mut u.submitted, .None)
-            u.busy = next.is_some()
-            u.interrupted = false
+            let next = std.mem.replace(mut u.chat.submitted, .None)
+            u.chat.busy = next.is_some()
+            u.chat.interrupted = false
             next
+        }
+    }
+
+    fn begin() {
+        ui.with { mut u =>
+            u.chat.busy = true
+            u.chat.interrupted = false
+            u.dirty = true
         }
     }
 
     fn pump(millis: u64) { ui.with { mut u => step(mut u, millis) } }
 
-    fn interrupted() -> bool { ui.with { mut u => u.interrupted || u.quit } }
+    fn interrupted() -> bool { ui.with { mut u => u.chat.interrupted || u.chat.quit } }
 
     fn ask(question: str) -> Answer {
         ui.with { mut u =>
-            u.question = question.clone()
-            u.answer = .None
+            receive_events(mut u)
+            u.chat.question = question.clone()
+            u.chat.answer = .None
             u.dirty = true
-            while u.answer.is_none() && !u.interrupted && !u.quit {
+            while u.chat.answer.is_none() && !u.chat.interrupted && !u.chat.quit {
                 step(mut u, 0)
             }
-            u.question = ""
+            u.chat.question = ""
             u.dirty = true
-            u.answer ?? Answer.No
+            u.chat.answer ?? Answer.No
+        }
+    }
+
+    // What was printed before these must be in the log before them.
+    fn note(text: str) {
+        ui.with { mut u =>
+            receive_events(mut u)
+            u.chat.close_stream()
+            u.chat.push(.Note, text)
+            u.dirty = true
+        }
+    }
+
+    fn tool_started(id: str, name: str, arguments: str) {
+        ui.with { mut u =>
+            receive_events(mut u)
+            u.chat.tool_started(id, name, arguments)
+            u.dirty = true
+            step(mut u, 1)
+        }
+    }
+
+    fn tool_finished(id: str, output: str) {
+        ui.with { mut u =>
+            receive_events(mut u)
+            u.chat.tool_finished(id, output)
+            u.dirty = true
+            step(mut u, 1)
+        }
+    }
+
+    fn show(messages: [Message]) {
+        ui.with { mut u =>
+            receive_events(mut u)
+            u.chat.log.clear()
+            u.chat.replay(messages)
+            u.dirty = true
+        }
+    }
+
+    fn toggle_expanded() {
+        ui.with { mut u =>
+            u.chat.expanded = !u.chat.expanded
+            u.dirty = true
         }
     }
 }
@@ -120,8 +167,9 @@ priv fn open_ui(move inbox: std.sync.Channel<UiEvent>) -> Ui needs { std.sys.Env
     let host = tui.open_host(config)
     let size = host.size()
     if size.ws_col > 0 && size.ws_row > 0 { rt.resize(size.ws_col, size.ws_row) }
-    let greeting: Vec<Entry> = [Entry { kind: .Note, text: "Blood Light. Grab yourself a Blood Light." }]
-    Ui { rt, host, wake, inbox, input: tui.TextInputState.multiline(), log: greeting }
+    let chat = new_chat()
+    chat.push(.Note, "Blood Light. Grab yourself a Blood Light.")
+    Ui { rt, host, wake, inbox, chat }
 }
 
 priv fn close_ui(move lock: std.sync.Mutex<Ui>) needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
@@ -136,18 +184,12 @@ priv fn receive_events(mut u: Ui) {
         match u.inbox.try_recv() {
             .Ok(event) => {
                 match event {
-                    .Delta(text) => {
-                        if !u.streaming {
-                            u.log.push(Entry { kind: .Reply, text: "" })
-                            u.streaming = true
-                        }
-                        let last = u.log.len() - 1
-                        u.log[last].text.push(text)
-                    },
+                    .Delta(text) => u.chat.stream(.Reply, text),
+                    .Thought(text) => u.chat.stream(.Reasoning, text),
                     .Note(text) => {
-                        u.streaming = false
+                        u.chat.close_stream()
                         // An empty line only closes the reply before it.
-                        if !text.is_empty() { u.log.push(Entry { kind: .Note, text: text.clone() }) }
+                        if !text.is_empty() { u.chat.push(.Note, text) }
                     },
                 }
                 u.dirty = true
@@ -161,222 +203,52 @@ priv fn receive_events(mut u: Ui) {
 priv fn step(mut u: Ui, millis: u64) needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
     receive_events(mut u)
     if !u.host.is_tty() {
-        u.quit = true
+        u.chat.quit = true
         return
     }
     if u.rt.modes.want != 0 { let _ = u.host.apply(mut u.rt.modes) }
+    if u.chat.busy {
+        let tick = u.host.now() / 120_000_000
+        if tick != u.chat.tick {
+            u.chat.tick = tick
+            u.dirty = true
+        }
+    }
+    // Two presses of Ctrl+C quit only when they come close together.
+    if u.chat.armed && u.host.now() >= u.disarm_at {
+        u.chat.armed = false
+        u.dirty = true
+    }
     if u.dirty || u.rt.is_dirty() {
         paint(mut u)
         u.dirty = false
     }
     let until = if millis == 0 { 0u64 } else { u.host.now() + millis * 1_000_000 }
+    if u.chat.armed && (until == 0 || until > u.disarm_at) { until = u.disarm_at }
     let scratch: [u8; 4096] = [0; 4096]
     let events: Vec<terminal.Event> = []
     let _ = u.rt.poll_host(mut u.host, u.wake, u.rt.keys.wait_deadline(until), mut scratch)
     u.rt.step_bytes(b"", u.host.now(), mut events)
     for event in events {
         let _ = u.rt.route_event(event)
-        handle(mut u, event)
+        let pasted: str = ""
+        if event is .Paste { span } {
+            let from = span.off.to_u64()
+            pasted = std.text.from_utf8_lossy(u.rt.rx.view_of()[from..from + span.len.to_u64()])
+        }
+        let was_armed = u.chat.armed
+        u.chat.handle(event, pasted, u.rt.rows.to_u64())
+        if u.chat.armed && !was_armed { u.disarm_at = u.host.now() + 2_000_000_000 }
         u.dirty = true
     }
     receive_events(mut u)
 }
 
-priv fn handle(mut u: Ui, event: terminal.Event) {
-    if event is .Paste { span } {
-        if u.question.is_empty() {
-            let from = span.off.to_u64()
-            let text = std.text.from_utf8_lossy(u.rt.rx.view_of()[from..from + span.len.to_u64()])
-            let _ = u.input.paste(text)
-        }
-        return
-    }
-    let .Key { code, mods, kind, .. } = event else { return }
-    if kind == terminal.KEY_RELEASE { return }
-    let ctrl = mods == terminal.MOD_CTRL
-    if code == terminal.KEY_PAGE_UP {
-        u.scroll_back += page(u)
-        return
-    }
-    if code == terminal.KEY_PAGE_DOWN {
-        let by = page(u)
-        u.scroll_back = if u.scroll_back > by { u.scroll_back - by } else { 0 }
-        return
-    }
-    if ctrl && code == 'c' {
-        if u.busy {
-            u.interrupted = true
-        } else if !u.input.is_empty() {
-            u.input.clear()
-        } else {
-            u.quit = true
-        }
-        return
-    }
-    if ctrl && code == 'd' && u.input.is_empty() && !u.busy {
-        u.quit = true
-        return
-    }
-    if !u.question.is_empty() {
-        if code == 'y' {
-            u.answer = .Some(Answer.Yes)
-        } else if code == 'n' {
-            u.answer = .Some(Answer.No)
-        } else if code == 'a' {
-            u.answer = .Some(Answer.Always)
-        } else if code == terminal.KEY_ESCAPE {
-            u.interrupted = true
-        }
-        return
-    }
-    if code == terminal.KEY_ESCAPE {
-        if u.busy { u.interrupted = true }
-        return
-    }
-    if (code == terminal.KEY_UP || code == terminal.KEY_DOWN) && u.input.line_count() <= 1 {
-        recall(mut u, code == terminal.KEY_UP)
-        return
-    }
-    // While a turn runs the box keeps a draft; Enter sends it once the turn is over.
-    if u.busy && code == terminal.KEY_ENTER && mods == 0u8 { return }
-    if u.input.handle_key(tui.KeyEvent { code, mods, kind }) is .Submit {
-        submit(mut u)
-    }
-}
-
-priv fn submit(mut u: Ui) {
-    let text = u.input.text().trim().clone()
-    if text.is_empty() { return }
-    u.input.clear()
-    if text == "exit" || text == "quit" {
-        u.quit = true
-        return
-    }
-    u.history.push(text.clone())
-    u.history_at = u.history.len()
-    u.log.push(Entry { kind: .Prompt, text: text.clone() })
-    u.streaming = false
-    u.scroll_back = 0
-    u.submitted = .Some(text)
-}
-
-priv fn recall(mut u: Ui, back: bool) {
-    if back && u.history_at > 0 {
-        u.history_at -= 1
-    } else if !back && u.history_at < u.history.len() {
-        u.history_at += 1
-    } else {
-        return
-    }
-    let text = if u.history_at < u.history.len() { u.history[u.history_at].clone() } else { "" }
-    u.input.set_text(text)
-}
-
-priv fn page(u: Ui) -> u64 {
-    let rows = u.rt.rows.to_u64()
-    if rows > 8 { rows - 6 } else { 2 }
-}
-
-priv fn input_rows(u: Ui) -> u64 {
-    std.num.min(u.input.line_count(), 6) + 2
-}
-
-/// Appends `entry` wrapped to `width` columns.
-priv fn wrap_entry(entry: Entry, width: u64, mut out: Vec<Line>) {
-    let text = entry.text.replace("\t", "    ")
-    if entry.kind is .Prompt { text = "> $text" }
-    for part in text.trim().split("\n") {
-        if part.is_empty() {
-            out.push(Line { kind: entry.kind, text: "" })
-            continue
-        }
-        let start: u64 = 0
-        while start < part.len() {
-            let brk = ui.tokens.wrap_break(part, start, part.len(), width)
-            out.push(Line { kind: entry.kind, text: part[start..brk.end].clone() })
-            if brk.next <= start { break }
-            start = brk.next
-        }
-    }
-}
-
-/// The lines that fit in `height`, `scroll_back` above the newest.
-priv fn visible_lines(mut u: Ui, width: u64, height: u64) -> Vec<Line> {
-    // Wrap from the newest entry back, only as far as the view reaches.
-    let blocks: Vec<Vec<Line>> = []
-    let total: u64 = 0
-    let at = u.log.len()
-    while at > 0 && total < height + u.scroll_back {
-        at -= 1
-        let block: Vec<Line> = []
-        wrap_entry(u.log[at], width, mut block)
-        // A blank line sets a prompt off from the turn before it.
-        if u.log[at].kind is .Prompt && at > 0 {
-            let spaced: Vec<Line> = [Line { kind: .Note, text: "" }]
-            for line in block {
-                spaced.push(Line { kind: line.kind, text: line.text.clone() })
-            }
-            block = spaced
-        }
-        total += block.len()
-        blocks.push(move block)
-    }
-    let most = if total > height { total - height } else { 0 }
-    u.scroll_back = std.num.min(u.scroll_back, most)
-    let first = most - u.scroll_back
-    let lines: Vec<Line> = []
-    let index: u64 = 0
-    let next = blocks.len()
-    while next > 0 {
-        next -= 1
-        for i in 0..blocks[next].len() {
-            if index >= first && lines.len() < height {
-                lines.push(Line { kind: blocks[next][i].kind, text: blocks[next][i].text.clone() })
-            }
-            index += 1
-        }
-    }
-    lines
-}
-
 priv fn paint(mut u: Ui) needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
     let cols = u.rt.cols.to_u64()
     let rows = u.rt.rows.to_u64()
-    let box_rows = input_rows(u)
-    let question: Vec<Line> = []
-    if !u.question.is_empty() {
-        wrap_entry(Entry { kind: .Note, text: u.question.clone() }, if cols > 1 { cols - 1 } else { 1 }, mut question)
-    }
-    let taken = box_rows + 1 + question.len()
-    let height = if rows > taken { rows - taken } else { 1 }
-    let lines = visible_lines(mut u, if cols > 1 { cols - 1 } else { 1 }, height)
-    let hint = if !u.question.is_empty() {
-        "y yes | n no | a always | Esc stop"
-    } else if u.scroll_back > 0 {
-        "scrolled up | PgDn for newer"
-    } else if u.busy {
-        "working | Esc interrupts"
-    } else {
-        "Enter sends | Shift+Enter newline | Ctrl+D quits"
-    }
-    let footer = "${u.footer} | $hint"
     u.rt.mark_dirty()
-    let _ = u.rt.render(u.host.now(), { mut v =>
-        v.col(tui.Box { width: .Fill, height: .Fill }) { mut v =>
-            v.col(tui.Box { width: .Fill, height: .Fill, justify: .End, clip: true }) { mut v =>
-                for line in lines {
-                    let dim = line.kind is .Note
-                    let bold = line.kind is .Prompt
-                    v.text_untrusted(if line.text.is_empty() { " " } else { line.text }, tui.TextOptions { dim, bold })
-                }
-            }
-            for line in question {
-                v.text_untrusted(line.text, tui.TextOptions { bold: true })
-            }
-            tui.text_input(mut v, "input", mut u.input, "ask Blood Light", tui.TextInputOptions { border: .Rounded, height: tui.Sizing.fixed(box_rows.to_u16()) })
-            v.text_untrusted(footer, tui.TextOptions { dim: true })
-        }
-    })
+    let _ = u.rt.render(u.host.now(), { mut v => u.chat.draw(mut v, cols, rows) })
     let _ = u.rt.flush(mut u.host)
 }
 
@@ -394,8 +266,9 @@ pub layer std.sys.Stdio.ToScreen(move out: std.sync.Sink<UiEvent>, waker: termin
         let _ = waker.wake()
     }
 
+    /// Only the model's reasoning is written this way on the screen.
     fn write_err_bytes(data: [u8]) fails { std.sys.IoError } {
-        let _ = out.try_send(UiEvent.Note(std.text.from_utf8_lossy(data)))
+        let _ = out.try_send(UiEvent.Thought(std.text.from_utf8_lossy(data)))
         let _ = waker.wake()
     }
 
@@ -418,4 +291,10 @@ pub layer Interrupt.Screen: Interrupt needs { Screen } {
 
 pub layer Approver.Screen: Approver needs { Screen } {
     fn ask(question: str) -> Answer { Screen.ask(question) }
+}
+
+pub layer Observer.Screen: Observer needs { Screen } {
+    fn context(used: u64, window: u64) { Screen.context(used) }
+    fn tool_started(id: str, name: str, arguments: str) { Screen.tool_started(id, name, arguments) }
+    fn tool_finished(id: str, output: str) { Screen.tool_finished(id, output) }
 }

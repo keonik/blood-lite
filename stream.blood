@@ -3,6 +3,8 @@ namespace blood_light
 
 pub struct Reply {
     pub content: str = ""
+    /// What the model thought aloud; shown, never sent back.
+    pub reasoning: str = ""
     pub tool_calls: Vec<ToolCall> = []
     pub finish: str = ""
     pub prompt_tokens: u64 = 0
@@ -77,6 +79,8 @@ priv fn apply_chunk(mut reply: Reply, data: str, mut added: str) fails { std.jso
     if !finish.is_empty() { reply.finish = finish }
     let found = choice.get_field("delta")?
     let .Some(delta) = found else { return }
+    reply.reasoning.push(text_field(delta, "reasoning_content"))
+    reply.reasoning.push(text_field(delta, "reasoning"))
     let text = text_field(delta, "content")
     reply.content.push(text)
     added.push(text)

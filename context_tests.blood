@@ -43,7 +43,7 @@ test "tokens come from usage, else four bytes each" {
 }
 
 test "nothing happens under three quarters of the window" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script([]) } {
+    provide { Observer.Lines, std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script([]) } {
         let session = Session.create("s", "under")?
         history(mut session, 5, 2000)?
         let size = session.meter.estimate(request_bytes("sys", session.messages))
@@ -53,7 +53,7 @@ test "nothing happens under three quarters of the window" {
 }
 
 test "old tool output is stubbed and the last three steps are left alone" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script([]) } {
+    provide { Observer.Lines, std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script([]) } {
         let session = Session.create("s", "stub")?
         history(mut session, 6, 4000)?
         // About 6,500 tokens of history; over the line at 6,000, under it once three are cut.
@@ -84,7 +84,7 @@ test "a stub keeps the first and last lines" {
 
 test "compaction replaces old turns, keeps pairs, and survives resume" {
     let script: Vec<Reply> = [Reply { content: "they wrote files", finish: "stop" }]
-    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
+    provide { Observer.Lines, std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
         let session = Session.create("s", "compact")?
         history(mut session, 6, 4000)?
         // Stubbing alone can't get under 1,500: the three recent outputs are about 3,000 tokens.
@@ -105,7 +105,7 @@ test "compaction replaces old turns, keeps pairs, and survives resume" {
 
 test "a second compaction keeps the original request" {
     let script: Vec<Reply> = [Reply { content: "first", finish: "stop" }, Reply { content: "second", finish: "stop" }]
-    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
+    provide { Observer.Lines, std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
         let session = Session.create("s", "twice")?
         history(mut session, 4, 4000)?
         assert make_room(mut session, "sys", 2000)?
@@ -122,7 +122,7 @@ test "a second compaction keeps the original request" {
 
 test "a failed summary leaves the history as it was" {
     let script: Vec<Reply> = [Reply { error: "boom" }]
-    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
+    provide { Observer.Lines, std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
         let session = Session.create("s", "failed")?
         history(mut session, 6, 4000)?
         assert make_room(mut session, "sys", 2000)?
@@ -135,7 +135,7 @@ test "the loop trims before asking and records usage" {
         Reply { content: "summary", finish: "stop" },
         Reply { content: "ok", finish: "stop", prompt_tokens: 700, completion_tokens: 5 },
     ]
-    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
+    provide { Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
         let session = Session.create("s", "loop")?
         history(mut session, 6, 4000)?
         let outcome = run_turn(mut session, mut yolo(), "go on", "sys", 3, 2000)?

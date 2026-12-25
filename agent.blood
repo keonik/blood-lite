@@ -9,6 +9,19 @@ pub enum Outcome {
     Failed(str)
 }
 
+/// Hears what the loop is doing. `Observer.Lines` prints a line per tool call.
+pub service Observer {
+    fn context(used: u64, window: u64);
+    fn tool_started(id: str, name: str, arguments: str);
+    fn tool_finished(id: str, output: str);
+}
+
+pub layer Observer.Lines: Observer needs { std.sys.Stdio } {
+    fn context(used: u64, window: u64) {}
+    fn tool_started(id: str, name: str, arguments: str) { std.sys.Stdio.eprintln("-> $name ${preview(arguments)}") }
+    fn tool_finished(id: str, output: str) {}
+}
+
 pub fn system_prompt(cwd: str) -> str {
     "You are a coding agent working in $cwd. You have four tools: read, write, edit and bash. Use them to do the task yourself rather than describing how. Refer to files in that directory by relative path. bash already starts there, so never prefix a command with cd; some commands, files outside that directory and files that hold secrets need the user's permission, and single plain commands are the most likely to be allowed. Read a file before you edit it, and run code to check that it works. When the task is done, reply with a short plain-text summary and no tool call."
 }
@@ -20,7 +33,7 @@ pub fn run_turn(
     system: str,
     max_turns: u64,
     window: u64,
-) -> Outcome needs { Model, Approver, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+) -> Outcome needs { Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     session.add(user_message(prompt))?
     for turn in 0..max_turns {
         if Interrupt.pending() || !make_room(mut session, system, window)? { return .Interrupted }
@@ -29,6 +42,7 @@ pub fn run_turn(
             history.push(m.clone())
         }
         let sent = request_bytes(system, session.messages)
+        Observer.context(session.meter.estimate(sent), window)
         let reply = Model.complete(history)
         if reply.prompt_tokens > 0 {
             session.meter = Meter { tokens: reply.prompt_tokens, bytes: sent }
@@ -51,7 +65,7 @@ pub fn run_turn(
         if calls.len() == 0 { return .Done(reply.content.clone()) }
 
         for call in calls {
-            std.sys.Stdio.eprintln("-> ${call.name} ${preview(call.arguments)}")
+            Observer.tool_started(call.id, call.name, call.arguments)
             // Every call gets an answer, even after Ctrl+C, so the history stays valid.
             let output = if Interrupt.pending() {
                 "Error: interrupted by the user before this tool ran."
@@ -63,6 +77,7 @@ pub fn run_turn(
                     gated.refusal.clone()
                 }
             }
+            Observer.tool_finished(call.id, output)
             session.add(tool_message(call.id, output))?
         }
         if Interrupt.pending() { return .Interrupted }

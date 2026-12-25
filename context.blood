@@ -188,6 +188,30 @@ pub fn make_room(
         return true
     }
     std.sys.Stdio.eprintln("blood-light: context ~$size of $window tokens; summarising the first $cut messages")
+    summarise_first(mut session, system, window, cut)?
+}
+
+/// `/compact`: summarises the older history now. Keeps the latest exchange.
+pub fn compact_now(
+    mut session: Session,
+    system: str,
+    window: u64,
+) -> bool needs { Model, Interrupt, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let cut = tail_start(session.messages, 1)
+    if cut < 2 {
+        std.sys.Stdio.eprintln("blood-light: nothing old enough to summarise yet")
+        return true
+    }
+    std.sys.Stdio.eprintln("blood-light: summarising the first $cut messages")
+    summarise_first(mut session, system, window, cut)?
+}
+
+priv fn summarise_first(
+    mut session: Session,
+    system: str,
+    window: u64,
+    cut: u64,
+) -> bool needs { Model, Interrupt, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let transcript = render_transcript(session.messages.view_of()[0..cut], window * 2)
     let reply = Model.summarise(transcript)
     if reply.interrupted || Interrupt.pending() { return false }

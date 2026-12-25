@@ -158,6 +158,7 @@ priv fn trim_slash(url: str) -> str {
 }
 
 struct Setup {
+    dir: str
     session: Session
     policy: Policy
     system: str
@@ -187,13 +188,13 @@ priv fn set_up(args: Args, home: str, window: u64) -> Setup needs { Approver, st
         if total > cap { std.sys.Stdio.eprintln("blood-light: context files are $total bytes; truncated to $cap") }
         system.push(context_section(files, cap))
     }
-    Setup { session, policy, system }
+    Setup { dir, session, policy, system }
 }
 
 priv fn run(args: Args, home: str, window: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
     try {
         // Setup may ask whether to trust the project's permission file.
-        let Setup { session, policy, system } = provide { Approver.Tty } { set_up(args, home, window)? }
+        let Setup { dir, session, policy, system } = provide { Approver.Tty } { set_up(args, home, window)? }
         if args.prompt is .Some(task) {
             one_shot(mut session, mut policy, task, system, args.max_turns, window)?
         } else {
@@ -226,11 +227,12 @@ priv fn run_screen(args: Args, home: str, window: u64, move config: ModelConfig)
         let waker = Screen.waker()
         provide { std.sys.Stdio.ToScreen(move output, waker) } {
             let served = config.clone()
+            let model = config.model.clone()
             scope {
                 let worker = fork { serve_model(served, requests, cancels, reply_sink, waker) }
                 // Leaving this block drops the senders, which ends the worker.
-                let ended = provide { Model.Screen(move config, move request_sink, move cancel_sink, move replies), Interrupt.Screen, Approver.Screen } {
-                    session_on_screen(args, home, window, mut id)
+                let ended = provide { Model.Screen(move config, move request_sink, move cancel_sink, move replies), Interrupt.Screen, Approver.Screen, Observer.Screen } {
+                    session_on_screen(args, home, model, window, mut id)
                 }
                 std.tasks.Task.join_ok(move worker)
                 ended
@@ -244,11 +246,15 @@ priv fn run_screen(args: Args, home: str, window: u64, move config: ModelConfig)
     status
 }
 
-priv fn session_on_screen(args: Args, home: str, window: u64, mut id: str) -> u8 needs { Screen, Model, Approver, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+priv fn session_on_screen(args: Args, home: str, model: str, window: u64, mut id: str) -> u8 needs { Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
     try {
-        let Setup { session, policy, system } = set_up(args, home, window)?
+        // Setup may ask a question, which the status line should already describe.
+        Screen.describe(model, args.permissions, "", window)
+        let Setup { dir, session, policy, system } = set_up(args, home, window)?
         id = session.id.clone()
-        converse(mut session, mut policy, system, args.max_turns, window)?
+        if session.messages.len() > 0 { Screen.show(session.messages) }
+        converse(dir, mut session, mut policy, system, args.max_turns, window)?
+        id = session.id.clone()
         0u8
     } catch {
         std.sys.IoError { path, kind } => {
@@ -264,12 +270,135 @@ priv fn session_on_screen(args: Args, home: str, window: u64, mut id: str) -> u8
     }
 }
 
-priv fn converse(mut session: Session, mut policy: Policy, system: str, max_turns: u64, window: u64) needs { Screen, Model, Approver, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn describe(session: Session, policy: Policy, system: str, model: str, window: u64) needs { Screen } {
+    Screen.describe(model, policy.mode.label(), session.id, window)
+    Screen.context(session.meter.estimate(request_bytes(system, session.messages)))
+}
+
+priv fn converse(dir: str, mut session: Session, mut policy: Policy, system: str, max_turns: u64, window: u64) needs { Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     while true {
-        let used = session.meter.estimate(request_bytes(system, session.messages))
-        Screen.status("${Model.name()} | ${policy.mode.label()} | context ~${used * 100 / window}%")
+        describe(session, policy, system, Screen.model(), window)
         let .Some(prompt) = Screen.prompt() else { break }
-        report(run_turn(mut session, mut policy, prompt, system, max_turns, window)?, max_turns)
+        if parse_command(prompt) is .Some(command) {
+            run_command(command.name, command.arg, dir, mut session, mut policy, system, window)?
+        } else {
+            report(run_turn(mut session, mut policy, prompt, system, max_turns, window)?, max_turns)
+        }
+    }
+}
+
+priv fn run_command(
+    name: str,
+    arg: str,
+    dir: str,
+    mut session: Session,
+    mut policy: Policy,
+    system: str,
+    window: u64,
+) needs { Screen, Model, Interrupt, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    if name == "/help" {
+        let help: str = KEY_HELP.clone()
+        for command in COMMANDS {
+            help.push("\n  ${command.0}  ${command.1}")
+        }
+        Screen.note(help)
+    } else if name == "/model" {
+        if arg.is_empty() {
+            Screen.note("model: ${Screen.model()} (/model NAME to change it)")
+        } else {
+            Screen.describe(arg, policy.mode.label(), session.id, window)
+            Screen.note("model: $arg. The context window stays at $window tokens.")
+        }
+    } else if name == "/permissions" {
+        if !arg.is_empty() {
+            let .Some(mode) = parse_mode(arg) else {
+                Screen.note("/permissions takes ask, auto or yolo")
+                return
+            }
+            policy.mode = mode
+        }
+        let text: str = "permissions: ${policy.mode.label()}"
+        for rule in policy.allow_bash {
+            text.push("\n  command: $rule")
+        }
+        for path in policy.allow_paths {
+            text.push("\n  read and write: $path")
+        }
+        for path in policy.allow_read {
+            text.push("\n  read: $path")
+        }
+        Screen.note(text)
+    } else if name == "/compact" {
+        Screen.begin()
+        if !compact_now(mut session, system, window)? { Screen.note("compaction interrupted") }
+    } else if name == "/clear" {
+        try {
+            session = Session.create(dir, session_id(std.time.format_rfc3339(std.sys.Clock.wall())))?
+            Screen.show([])
+            Screen.note("new session ${session.id}")
+        } catch {
+            std.sys.IoError { path, kind } => Screen.note("cannot start a session: $path: ${kind.message()}"),
+        }
+    } else if name == "/resume" {
+        if arg.is_empty() {
+            Screen.note(session_list(dir))
+        } else {
+            try {
+                let other = Session.load(dir, arg)?
+                other.repair()?
+                session = other
+                Screen.show(session.messages)
+                Screen.note("resumed ${session.id}")
+            } catch {
+                SessionError { reason } => Screen.note(reason),
+                std.sys.IoError { path, kind } => Screen.note("$path: ${kind.message()}"),
+            }
+        }
+    } else if name == "/expand" {
+        Screen.toggle_expanded()
+    } else {
+        Screen.note("there is no command $name; /help lists them")
+    }
+}
+
+/// The ten newest sessions with the first thing asked in each.
+pub fn session_list(dir: str) -> str needs { std.sys.Fs } {
+    let ids: Vec<str> = []
+    try {
+        for entry in std.sys.Fs.list(dir)? {
+            if entry.name.ends_with(".jsonl") { ids.push(entry.name[0..entry.name.len() - 6].clone()) }
+        }
+    } catch {
+        std.sys.IoError { .. } => return "no saved sessions",
+    }
+    ids.sort()
+    if ids.len() == 0 { return "no saved sessions" }
+    let text: str = "sessions, newest first (/resume ID):"
+    let at = ids.len()
+    let shown: u64 = 0
+    while at > 0 && shown < 10 {
+        at -= 1
+        shown += 1
+        text.push("\n  ${ids[at]}  ${first_prompt(session_path(dir, ids[at]))}")
+    }
+    text
+}
+
+priv fn first_prompt(path: str) -> str needs { std.sys.Fs } {
+    try {
+        let raw = std.sys.Fs.read(path)?
+        let text = std.text.from_utf8_lossy(raw.view_of())
+        for line in text.split("\n") {
+            if !line.starts_with("{\"role\":\"user\"") { continue }
+            let message = decode_message(line)?
+            let flat = message.content.replace("\n", " ")
+            if flat.len() <= 60 { return flat }
+            return flat[0..flat.floor_char_boundary(60)].clone()
+        }
+        ""
+    } catch {
+        std.sys.IoError { .. } => "(unreadable)",
+        std.json.Bad { .. } => "(damaged)",
     }
 }
 
@@ -313,7 +442,7 @@ priv fn build_policy(args: Args, cwd: str, home: str) -> Policy needs { Approver
 
 priv fn turn(mut session: Session, mut policy: Policy, prompt: str, system: str, max_turns: u64, window: u64) -> Outcome needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
     // Ctrl+C is watched only while a turn runs; at the prompt it quits as usual.
-    provide { Interrupt.Signal, Approver.Tty } {
+    provide { Interrupt.Signal, Approver.Tty, Observer.Lines } {
         run_turn(mut session, mut policy, prompt, system, max_turns, window)?
     }
 }
