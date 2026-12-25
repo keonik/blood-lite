@@ -3,8 +3,8 @@
 *A stupidly light agent for doing anything. Grab yourself a Blood Light.*
 
 A small coding agent written in [Blood](https://github.com/anomalyco/blood) v0.0.22: four tools
-(`read`, `write`, `edit`, `bash`) and a loop, after [pi](https://pi.dev). About 5,300 lines plus
-1,500 of tests. It talks to any OpenAI-compatible `/v1/chat/completions` endpoint with streaming and
+(`read`, `write`, `edit`, `bash`) and a loop, after [pi](https://pi.dev). About 7,500 lines plus
+1,800 of tests. It talks to any OpenAI-compatible `/v1/chat/completions` endpoint with streaming and
 tool calls, or hands turns to Claude Code.
 
 A permission gate asks before, or denies, commands, writes and reads outside the project. There is no sandbox: what you allow
@@ -13,7 +13,7 @@ runs as you. In a terminal it opens a full-screen interface.
 ## Build
 
 ```sh
-blood test                                      # 81 tests, no model or claude needed
+blood test                                      # 93 tests, no model or claude needed
 blood build blood_light.main -o blood-light     # needs Clang 16+
 ```
 
@@ -405,44 +405,57 @@ Choices worth knowing:
 
 ## Verified
 
-`blood test`: 81 passed. The model is scripted and `claude` is a shell script in the tests. Live:
+`blood test`: 93 passed. The model is scripted and `claude` is a shell script in the tests. Live,
+this pass:
 
-- `local/chat`, `-p`: a `read` task; a two-colour PNG named in the prompt was answered correctly;
-  `local/chat-small` refused the image with the note.
-- Claude Code (`haiku`), `-p`: it ran `cat` and the call was shown; `--resume` recalled a word from
-  the first turn.
-- In an Orca terminal: the model picker, a Claude turn with folded tool output and a Markdown list,
-  back to `local/chat` which knew what had been said to Claude, a template raising an approval
-  prompt, "always" still holding after a restart, `/tree`, `/fork`, `/export`, the resume picker,
-  `/skill:` and the model reading a skill by itself, `/image`, and Esc during Claude's `sleep 47`,
-  which left no process behind after a fix for one found by this run.
-- Earlier passes: trimming, compaction, AGENTS.md, the gate and the screen's keys
-  ([transcript](docs/transcript.md)).
+- `local/chat`: the example extension's tool and command; MCP over stdio and HTTP with the example
+  server.
+- A reasoning model (`Qwen4-35B`) with `--thinking off` and `high`.
+- A 4000x3000 PNG, sent as 2000x1500 and described correctly.
+- `--mode json`, and an RPC client that answered an approval, aborted mid-stream and exited.
+- `claude -p` (`haiku`): the Read tool was refused `.env` even in `yolo`, a write was refused in
+  `ask`, and, as warned above, `python3` under Bash read the `.env`.
 
-Not run live: `/clone`, a second configured HTTP provider, `opus` and `sonnet`, and reasoning
-(`local/chat` sends none).
+Not run live: pasting from the real clipboard (only a stand-in `osascript`), themes on a real
+terminal (rendering is tested, colours were not looked at), `opus` and `sonnet`, and a second
+configured HTTP provider. Earlier passes drove the screen by hand
+([transcript](docs/transcript.md), [screen capture](docs/tui-session.md)).
 
 ## Numbers
 
-The last pass (`f836530`) and this one, measured on Glazed (Apple silicon, macOS), 2026-12-25,
-alternating where it could be, 5-minute load under 4.
+Glazed (Apple silicon, macOS), 2026-12-25. `bench/measure.py` produces the runtime rows.
 
-| | last pass | now |
+**Each feature**, built from its commit and measured in one series. Other jobs kept the 5-minute
+load near 6, so read build times as rough. Idle and peak RSS are for `--plain` with 69 skills and a
+real task.
+
+| | binary | idle / peak RSS | tokens per request, 0 / 69 skills | cold build |
+|---|---|---|---|---|
+| before this pass | 3.42 MB | 5.0 / 6.0 MB | 839 / **6,831** | 5.8 s |
+| skill limits | 3.46 | 4.6 / 5.3 | 840 / **1,118** | 4.3 |
+| thinking levels | 3.47 | 4.6 / 5.6 | 842 / 1,120 | 6.8 |
+| `@`, clipboard, resize | 3.49 | 4.6 / 5.4 | 843 / 1,121 | 4.6 |
+| JSON and RPC | 3.64 | 4.6 / 5.4 | 842 / 1,120 | 7.1 |
+| themes | 3.65 | 4.7 / 5.8 | 842 / 1,120 | 4.8 |
+| extensions | 3.75 | 4.7 / 5.7 | 841 / 1,119 | 4.6 |
+| MCP | 3.89 | 4.7 / 5.8 | 840 / 1,118 | 5.5 |
+| Claude gate | **3.89** | **4.7 / 5.8** | **840 / 1,118** | 4.4 |
+
+Configured extras add to a request only when you have them: the example extension 61 tokens, two
+MCP servers 136.
+
+**Start-up**, before and after the whole pass, the two binaries alternating, median of 60:
+
+| time to prompt | before | after |
 |---|---|---|
-| Binary | 3.22 MB | 3.42 MB |
-| Start, `--plain` / screen, empty `HOME`, median of 30 | 27.1 / 27.5 ms | 25.5 / 27.8 ms |
-| Start, `--plain` / screen, real `HOME` (69 skills) | 27.8 / 27.4 ms | 38.2 / 40.5 ms |
-| Idle RSS, `--plain` / screen, empty `HOME` | 3.9 / 4.8 MB | 3.9 / 4.9 MB |
-| Idle RSS, `--plain` / screen, real `HOME` | 3.9 / 4.8 MB | 5.0 / 6.0 MB |
-| Peak RSS, `-p` task, 5 runs | 4.7 MB | 4.8-4.9 MB |
-| Task wall time, `-p`, median of 5 | 2.00 s | 2.05 s |
-| Prompt tokens for "Reply ok", real `HOME` | about 800 | 6,800 |
-| Clean release build, median of 3 | 4.0 s | 4.2 s |
-| Rebuild, nothing changed | 0.08 s | 0.08 s |
-| Rebuild, one function body edited | 0.84 s | 0.91 s |
+| `--plain`, 0 skills | 8.0 ms | **7.8 ms** |
+| screen, 0 skills | 16.6 ms | **16.5 ms** |
+| `--plain`, 69 skills | 13.1 ms | **10.1 ms** |
+| screen, 69 skills | 17.7 ms | **16.1 ms** |
 
-Start-up times here are higher and noisier than the last pass recorded (10-11 ms) with the same
-binary, so compare only across a row. The `.blood` store has grown to 670 MB.
+Idle RSS is 4.0 MB (`--plain`) and 5.0 MB (screen) with no skills, 4.7 and 5.6 MB with 69. A
+rebuild with nothing changed takes 0.07 s, and with one function body edited 1.7 s (under load).
+The `.blood` store has grown to 900 MB.
 
 ## Writing it in Blood
 

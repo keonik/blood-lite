@@ -13,6 +13,8 @@ struct Inbox {
 pub service Commands {
     /// The next command, waiting at most `millis` for one; `millis` 0 does not wait.
     fn next(millis: u64) -> Option<str>;
+    /// Returns lines taken with `next` to the front of the queue, in their order.
+    fn put_back(lines: Vec<str>);
     /// Reads what has arrived without waiting, and answers `abort` at once.
     fn poll();
     fn aborted() -> bool;
@@ -73,6 +75,16 @@ pub layer Commands.Stdin: Commands needs { std.os.Libc, std.sys.Stdio } {
             if i.queue.len() == 0 { fill(mut i, millis * 1_000_000) }
             let line: Option<str> = try { .Some(i.queue.remove(0)?) } catch { std.NotFound { .. } => .None }
             line
+        }
+    }
+
+    fn put_back(lines: Vec<str>) {
+        inbox.with { mut i =>
+            let queue = lines.clone()
+            for line in i.queue {
+                queue.push(line.clone())
+            }
+            i.queue = queue
         }
     }
 
@@ -138,10 +150,14 @@ pub layer Approver.Rpc: Approver needs { Commands } {
             Commands.poll()
             if Commands.aborted() || Commands.closed() { break Answer.No }
             let .Some(line) = Commands.next(100) else { continue }
-            if command_field(line, "type") != "extension_ui_response" || command_field(line, "id") != id { continue }
+            if command_field(line, "type") != "extension_ui_response" || command_field(line, "id") != id {
+                later.push(line.clone())
+                continue
+            }
             let value = command_field(line, "value")
             break if value == "yes" { Answer.Yes } else if value == "always" { Answer.Always } else { Answer.No }
         }
+        Commands.put_back(later)
         answer
     }
 }

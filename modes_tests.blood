@@ -49,13 +49,27 @@ layer std.sys.Stdio.Keep: std.sys.Stdio needs { std.sys.Fs } {
 }
 
 layer Commands.Script(move lines: Vec<str>): Commands needs { std.sys.Fs } {
-    let at: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    let queue: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new(move lines)
 
-    fn next(millis: u64) -> Option<str> { lines.get_cloned(at.fetch_add(1, std.sync.Ordering.SeqCst)) }
+    fn next(millis: u64) -> Option<str> {
+        queue.with { mut q =>
+            let line: Option<str> = try { .Some(q.remove(0)?) } catch { std.NotFound { .. } => .None }
+            line
+        }
+    }
+    fn put_back(lines: Vec<str>) {
+        queue.with { mut q =>
+            let all = lines.clone()
+            for line in q {
+                all.push(line.clone())
+            }
+            q = all
+        }
+    }
     fn poll() {}
     fn aborted() -> bool { false }
     fn reset() {}
-    fn closed() -> bool { at.load(std.sync.Ordering.SeqCst) >= lines.len() }
+    fn closed() -> bool { queue.with { mut q => q.len() == 0 } }
     fn say(line: str) { append("said", "$line\n") }
 }
 
@@ -67,6 +81,8 @@ test "rpc: an approval is asked and answered" {
                 assert Approver.ask("allow it?") is .Always
                 assert Approver.ask("and this?") is .No
             }
+            // What arrived while it was asking is still there.
+            assert Commands.next(0) == .Some("{\"type\":\"get_state\"}")
         }
         let said = std.sys.Fs.read_text("said")?
         assert said.contains("extension_ui_request") && said.contains("allow it?")
