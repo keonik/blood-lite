@@ -93,10 +93,53 @@ pub fn claude_mode(mode: Mode) -> str {
     }
 }
 
+/// `is_secret` in Claude Code's rule syntax; `//` starts at the filesystem root. Bash is not
+/// bound by these.
+const SECRET_GLOBS: [str; 13] = [
+    "//**/.env*", "//**/*.pem", "//**/*.key", "//**/id_*", "//**/.netrc", "//**/.ssh/**",
+    "//**/.aws/**", "//**/Keychains/**", "//**/.config/**/*token*", "//**/.config/**/*key*",
+    "//**/.pi/agent/models.json", "//**/.blood-light/models.json", "//**/.blood-light/mcp.json",
+]
+
+/// Blood Light's grants and secret list as Claude Code rules.
+pub fn claude_rules(policy: Policy) -> (Vec<str>, Vec<str>) {
+    let allow: Vec<str> = []
+    for rule in policy.allow_bash {
+        allow.push("Bash(${rule.trim()}:*)")
+    }
+    for path in policy.allow_paths {
+        allow.push("Edit(/$path)")
+        allow.push("Edit(/$path/**)")
+        allow.push("Read(/$path)")
+        allow.push("Read(/$path/**)")
+    }
+    for path in policy.allow_read {
+        allow.push("Read(/$path)")
+        allow.push("Read(/$path/**)")
+    }
+    let deny: Vec<str> = []
+    for glob in SECRET_GLOBS {
+        deny.push("Read($glob)")
+        deny.push("Edit($glob)")
+    }
+    (allow, deny)
+}
+
 /// What `claude` is run with. Only the user's own settings are loaded: a repository's settings can
 /// run hooks, and nothing here has asked whether to trust it.
-pub fn claude_args(choice: Choice, mode: Mode, resume: str, context: str) -> Vec<str> {
-    let args: Vec<str> = ["-u", "BLOOD_LIGHT_API_KEY", choice.command.clone(), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--setting-sources", "user", "--permission-mode", claude_mode(mode)]
+pub fn claude_args(choice: Choice, policy: Policy, resume: str, context: str) -> Vec<str> {
+    let args: Vec<str> = ["-u", "BLOOD_LIGHT_API_KEY", choice.command.clone(), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--setting-sources", "user", "--permission-mode", claude_mode(policy.mode)]
+    let (allow, deny) = claude_rules(policy)
+    if allow.len() > 0 {
+        args.push("--allowedTools")
+        for rule in allow {
+            args.push(rule.clone())
+        }
+    }
+    args.push("--disallowedTools")
+    for rule in deny {
+        args.push(rule.clone())
+    }
     if !choice.model.is_empty() && choice.model != "default" {
         args.push("--model")
         args.push(choice.model.clone())
@@ -276,14 +319,14 @@ priv fn follow_claude(
 /// Hands `prompt` to Claude Code and follows it to the end.
 pub fn claude_turn(
     mut session: Session,
-    mode: Mode,
+    policy: Policy,
     prompt: str,
     context: str,
     choice: Choice,
     echo: bool,
 ) -> Outcome needs { Observer, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let asked = claude_prompt(session, prompt)
-    let args = claude_args(choice, mode, session.claude_id, context)
+    let args = claude_args(choice, policy, session.claude_id, context)
     let typed = Message { role: "user", content: prompt.clone(), images: std.mem.replace(mut session.attach, []) }
     Observer.user(typed)
     session.add(move typed)?

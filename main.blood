@@ -487,7 +487,7 @@ priv fn switch_model(work: Workspace, mut session: Session, name: str) needs { S
     session.use_model("${choice.provider}/${choice.model}")?
     let about: str = "model: ${choice.provider}/${choice.model}, ${choice.window / 1000}k context, ${if choice.images { "sees images" } else { "text only" }}"
     if choice.kind == .ClaudeCli {
-        about.push("\nEach turn now goes to Claude Code. It runs its own tools under its own rules; Blood Light's permission gate does not apply, and what it does is shown read-only.")
+        about.push("\nEach turn now goes to Claude Code. It runs its own tools under its own rules; Blood Light passes it the permission mode, your --allow-bash and --allow-path grants and a secret-file deny list, but cannot ask you anything for it: what would prompt is refused. Hooks, extensions and MCP settings here do not apply, and what it does is shown read-only.")
     }
     Screen.note(about)
 }

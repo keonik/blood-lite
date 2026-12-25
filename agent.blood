@@ -67,7 +67,7 @@ pub fn run_turn(
         // Claude Code has its own instructions for its own tools; it gets only what we add to ours.
         let base = system_prompt(policy.cwd)
         let extra: str = if system.starts_with(base) { system[base.len()..system.len()].trim().clone() } else { system.clone() }
-        return claude_turn(mut session, policy.mode, prompt, without_own_skills(extra, policy.home), choice, Model.echo())?
+        return claude_turn(mut session, policy, prompt, without_own_skills(extra, policy.home), choice, Model.echo())?
     }
     let images = std.mem.replace(mut session.attach, [])
     let asked = Message { role: "user", content: prompt.clone(), images }

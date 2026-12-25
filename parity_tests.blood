@@ -214,10 +214,10 @@ test "claude: the stream's events" {
     assert claude_events("{\"type\":\"assistant\",\"parent_tool_use_id\":\"x\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"sub\"}]}}").len() == 0
     let called = claude_events("{\"type\":\"assistant\",\"parent_tool_use_id\":null,\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"ls\"}}]}}")
     assert called.len() == 1
-    let args = claude_args(Choice { command: "claude", model: "haiku" }, .Auto, "abc", "extra")
+    let args = claude_args(Choice { command: "claude", model: "haiku" }, Policy { mode: .Auto, cwd: "/w" }, "abc", "extra")
     assert args.contains("--resume") && args.contains("acceptEdits") && args.contains("haiku")
     assert args.contains("--setting-sources")
-    assert !claude_args(Choice { command: "claude", model: "default" }, .Ask, "", "").contains("--model")
+    assert !claude_args(Choice { command: "claude", model: "default" }, Policy { mode: .Ask, cwd: "/w" }, "", "").contains("--model")
 }
 
 const FAKE_CLAUDE: str = r#"#!/bin/sh
@@ -246,7 +246,7 @@ test "claude: a turn with a fake claude, then a resumed one" {
         let choice = Choice { kind: ProviderKind.ClaudeCli, command: fake.clone(), model: "haiku", window: 200000 }
         let session = Session.create(dir, "s")?
         session.add(user_message("earlier, another model was asked this"))?
-        let outcome = claude_turn(mut session, .Auto, "list files", "", choice, false)?
+        let outcome = claude_turn(mut session, Policy { mode: .Auto, cwd: "/w" }, "list files", "", choice, false)?
         assert outcome is .Done("One file.")
         assert session.claude_id == "sess-9"
         // user, user, assistant with the call, its result, the closing text.
@@ -260,12 +260,12 @@ test "claude: a turn with a fake claude, then a resumed one" {
         assert asked.contains("earlier, another model was asked this") && asked.ends_with("list files")
         assert !std.sys.Fs.read_text(std.path.join(dir, "args"))?.contains("--resume")
         let again = Session.load(dir, "s")?
-        let _ = claude_turn(mut again, .Auto, "and again", "", choice, false)?
+        let _ = claude_turn(mut again, Policy { mode: .Auto, cwd: "/w" }, "and again", "", choice, false)?
         assert std.sys.Fs.read_text(std.path.join(dir, "args"))?.contains("--resume sess-9")
         // Nothing new happened elsewhere, so only the prompt is sent.
         assert std.sys.Fs.read_text(std.path.join(dir, "stdin"))?.ends_with("list filesand again")
         std.sys.write_text(std.path.join(dir, "fail"), "")?
-        let bad = claude_turn(mut again, .Auto, "x", "", choice, false)?
+        let bad = claude_turn(mut again, Policy { mode: .Auto, cwd: "/w" }, "x", "", choice, false)?
         assert bad is .Failed("claude: not logged in")
         std.sys.Fs.remove_tree(dir)?
     }
@@ -381,7 +381,7 @@ test "thinking: levels reach only the models that take them" {
     assert model == "local/chat" && level == "low"
     let (whole, none) = split_level("llama3:8b")
     assert whole == "llama3:8b" && none.is_empty()
-    assert claude_args(Choice { command: "claude", model: "haiku", thinking: "minimal" }, .Ask, "", "").contains("--effort")
+    assert claude_args(Choice { command: "claude", model: "haiku", thinking: "minimal" }, Policy { mode: .Ask, cwd: "/w" }, "", "").contains("--effort")
 }
 
 test "@ completes files, found only once asked for" {
@@ -441,4 +441,13 @@ test "images: size from the header, and the clipboard through a fake osascript" 
         assert none
         std.sys.Fs.remove_tree(dir)?
     }
+}
+
+test "claude gets the permission mode, the grants and the secret deny list" {
+    let policy = Policy { mode: .Ask, cwd: "/w", allow_bash: ["git status"], allow_paths: ["/o/out"], allow_read: ["/s/skill"] }
+    let args = claude_args(Choice { command: "claude", model: "haiku" }, policy, "", "")
+    assert args.contains("default") && args.contains("Bash(git status:*)")
+    assert args.contains("Edit(//o/out/**)") && args.contains("Read(//s/skill/**)")
+    assert args.contains("--disallowedTools") && args.contains("Read(//**/.env*)") && args.contains("Edit(//**/.ssh/**)")
+    assert !claude_args(Choice { command: "claude" }, Policy { mode: .Yolo, cwd: "/w" }, "", "").contains("--allowedTools")
 }

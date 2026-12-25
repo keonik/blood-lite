@@ -76,11 +76,28 @@ A `claude-cli` provider (`claude-code/sonnet`, `opus`, `haiku`) runs `claude -p`
 with `--resume` for continuity, and uses your Claude login and plan. A custom one is
 `{"type": "claude-cli", "command": "/path/to/claude", "models": [{"id": "sonnet"}]}`.
 
-**Claude Code runs its own tools, under its own rules. Blood Light's permission gate, secret guard
-and `--allow-*` flags do not apply to it.** The screen shows its tool calls and results read-only.
-The mode is passed through as `--permission-mode`: `ask` is `default` (in `-p` Claude Code refuses
-whatever it would have asked about), `auto` is `acceptEdits`, `yolo` is `bypassPermissions`. Only
-your user settings are loaded (`--setting-sources user`), so a repository's hooks and permission
+Claude Code runs its own tools. Blood Light cannot stand between it and them, so it hands over its
+rules at the start of each turn:
+
+| Blood Light | `claude -p` |
+|---|---|
+| `ask` / `auto` / `yolo` | `--permission-mode default` / `acceptEdits` / `bypassPermissions` |
+| `--allow-bash PREFIX` and "always" answers | `--allowedTools 'Bash(PREFIX:*)'` |
+| `--allow-path`, read grants, skill folders | `--allowedTools` `Edit(...)` and `Read(...)` rules |
+| the secret-file list | `--disallowedTools` `Read(...)` and `Edit(...)` rules, in every mode |
+
+**What this still does not cover:**
+
+- Nothing can be asked. What would prompt in Blood Light is refused by Claude Code.
+- The deny rules bind Claude Code's file tools, not what a `bash` command opens. In `yolo`, or
+  through an allowed command, `python3 -c 'open(".env")'` reads the file.
+- Claude Code's own idea of a read-only command and of `acceptEdits` differs from ours: it decides
+  what runs without asking.
+- The secret list is matched by Claude Code, by name and case-sensitively. It also denies secrets
+  in `yolo`, where Blood Light itself would not.
+- Extensions, their hooks and Blood Light's MCP servers do not see Claude Code's tool calls.
+
+The screen shows its tool calls and results read-only. Only your user settings are loaded (`--setting-sources user`), so a repository's hooks and permission
 rules do not run. It gets our context files and project skills as an appended system prompt, and is
 told what other models did since its last turn. Interrupting asks it to stop, then kills whatever
 it started.
@@ -119,9 +136,86 @@ with the repository and are not behind a trust prompt, like `AGENTS.md`.
 ## Images
 
 Write an image's path in the prompt (dropping a file on the terminal does that) or use
-`/image PATH`. PNG, JPEG, GIF and WebP up to 5 MB are sent as `image_url` data URLs and kept in the
+`/image PATH`, or paste from the clipboard with Ctrl+V. An image over 2000 pixels a side or 3.4 MB
+is shrunk first with macOS's `sips`. PNG, JPEG, GIF and WebP are sent as `image_url` data URLs and kept in the
 session. Only full paths (`/…`, `./…`, `~/…`) are picked up from a prompt. A text-only model gets a
 note instead, and history with images is sent to it without them.
+
+## Thinking levels
+
+`/thinking`, `--thinking L`, a `model:level` name, Shift+Tab, or `"thinking"` in `settings.json`
+set `off`, `minimal`, `low`, `medium`, `high` or `xhigh` (sent as `high`). A model takes it if its
+entry says `"reasoning": true`, or it is a `Qwen4*` model on the built-in gateway. It is sent as
+`reasoning_effort`; `off` sends Qwen's `enable_thinking: false`. Claude Code gets `--effort`.
+
+## JSON events and RPC
+
+`-p "..." --mode json` prints pi's event stream, one JSON object per line: `session`,
+`agent_start`, `turn_start`, `message_start`/`update`/`end`, `tool_execution_start`/`end`,
+`turn_end`, `agent_end`, `agent_settled`. `--mode rpc` serves pi's protocol on stdin and stdout:
+`prompt`, `steer`, `follow_up`, `abort`, `get_state`, `get_messages`, `get_last_assistant_text`,
+`get_available_models`, `set_model`, `set_thinking_level`, `compact`, `new_session`,
+`switch_session`, `export_html` and `get_commands`. A permission prompt arrives as
+`extension_ui_request` with the options `yes`, `no` and `always`. `steer` and `follow_up` are
+queued for the next turn rather than injected into the running one. Not implemented: `fork`,
+`clone`, `bash`, `cycle_model`, `set_auto_compaction` and session statistics.
+
+## Themes
+
+The default is `blood`: Blood's red, `#dc1f3a`, for prompts, tool titles and headings.
+`/theme plain|light|mono` or `"theme"` in `~/.blood-light/settings.json` changes it, and
+`~/.blood-light/themes/NAME.json` makes your own:
+`{"prompt": "#dc1f3a", "tool": 1, "heading": "#dc1f3a", "code": 6}` (a 256-colour index or
+`#rrggbb`).
+
+## Extensions
+
+A folder in `~/.blood-light/extensions/` with an `extension.json` adds tools the model can call,
+slash commands and event hooks ([example](examples/extensions/words)):
+
+```json
+{"command": ["python3", "words.py"], "safe": true,
+ "tools": [{"name": "word_count", "description": "...", "parameters": {"type": "object"}}],
+ "commands": [{"name": "haiku", "description": "..."}],
+ "events": ["session_start", "tool_call", "tool_result", "turn_end"]}
+```
+
+The program gets one JSON line on stdin and prints one JSON object.
+
+| Sent | Answer |
+|---|---|
+| `{"type":"tool","name","arguments","cwd"}` | `{"content"}` or `{"error"}` |
+| `{"type":"command","name","args","cwd"}` | `{"content"}` to show, `{"prompt"}` to send to the model |
+| `{"type":"event","event":"tool_call","tool","arguments",...}` | `{"block": true, "reason"}` to stop it |
+| `..."tool_result","tool","content"` | `{"content"}` to replace the result |
+| `..."session_start"` | `{"context"}` to add to the system prompt |
+
+**Why a process per call, not a plugin.** Blood has no way to load code into a running program. A
+long-lived subprocess would save the interpreter's start on each call but sit in memory while idle;
+one per call costs nothing until used, any language works, and a crash is one failed call. The
+price is that an extension keeps no state except on disk. pi's extensions can also draw UI, register
+providers and rewrite context; these cannot.
+
+An extension tool asks before it runs in `ask` mode, and in `auto` unless its manifest says
+`"safe": true`. A `tool_call` hook that fails blocks the call. Extensions are only read from your
+home directory: a repository cannot install one. Hooks and commands run as you, ungated.
+
+## MCP
+
+`~/.blood-light/mcp.json` lists servers, over stdio or HTTP:
+
+```json
+{"mcpServers": {
+  "files": {"command": "npx", "args": ["-y", "some-mcp-server"], "env": {"KEY": "..."}},
+  "search": {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ..."}, "allow": true}}}
+```
+
+The model gets **one** tool, `mcp`, with `list`, `describe` and `call`, so a server's schemas cost
+nothing until asked for: two configured servers add 136 tokens to a request. A server is started,
+asked and stopped for each operation. There is nothing running while idle, but a server that keeps
+state between calls (a browser, say) loses it. A call asks like an extension tool does; `"allow":
+true` lets `auto` run it. HTTP goes through `curl`, with headers on its stdin and not its command
+line. No OAuth, resources or prompts. Try it with [`examples/mcp/echo_server.py`](examples/mcp/echo_server.py).
 
 ## The screen
 
@@ -141,7 +235,9 @@ In a terminal, `blood-light` opens a full-screen interface built on Blood's `pkg
 | PgUp, PgDn | scroll |
 | Ctrl+O | show or fold all tool output |
 | Alt+Up, Alt+Down / Ctrl+T | choose a tool call / unfold that one |
-| Tab | complete a slash command |
+| Tab | complete a slash command, or a file after `@` |
+| Ctrl+V | attach the clipboard's image (also `/paste`) |
+| Shift+Tab | next thinking level |
 | `y`, `n`, `a` | answer a permission prompt |
 | Esc | interrupt the turn, or leave a list |
 | Ctrl+C | interrupt, or clear the input; twice within 2 s quits |
@@ -157,7 +253,9 @@ In a terminal, `blood-light` opens a full-screen interface built on Blood's `pkg
 | `/tree` | go back to before an earlier prompt in this session; both branches stay |
 | `/fork`, `/clone` | a new session from before a prompt, or a copy |
 | `/export [FILE]` | HTML, or Markdown for `.md`; an existing file is not overwritten |
-| `/image PATH` | attach to the next prompt |
+| `/image PATH`, `/paste` | attach a file, or the clipboard's image, to the next prompt |
+| `/thinking [LEVEL]`, `/theme NAME` | thinking level; colours |
+| `/skills` | list or change the skills offered |
 | `/expand`, `/quit` | |
 
 `--plain` takes `/model NAME`, templates, skills and image paths, but not the other commands. The
@@ -176,19 +274,24 @@ pi 1.2.0, from its documentation.
 | Permission gate, secret guard | have | pi has project trust, no per-call gate |
 | OpenAI-compatible providers, `/model`, per-model window | partial | no Anthropic or Google APIs, no `modelOverrides`, `!command` keys or Ctrl+P cycling |
 | Subscriptions and `/login` | partial | Claude through `claude -p` only |
-| Thinking levels | missing | reasoning is shown if the server sends it |
-| Skills | partial | no `.agents/skills` in the project, no `/reload` |
+| Thinking levels | have | no per-level token budgets |
+| Skills | partial | no `.agents/skills` in the project, no `/reload`; adds selection and names-only mode |
 | Prompt templates | have | no `/reload` |
 | Sessions, resume, `/tree`, `/fork`, `/clone` | partial | no search, rename or delete in the picker; no branch summaries |
 | `/export` | partial | HTML and Markdown; no JSONL, `/share` or `/import` |
-| Images | partial | paths only: no clipboard paste, resizing or inline display |
+| Images | partial | paths, clipboard (macOS) and resizing; no inline display |
 | Compaction | partial | `/compact` takes no instructions |
 | Context files | have | |
 | Markdown in the transcript | partial | no tables, links, italics or syntax colouring |
 | Folded tool output, per call | have | |
-| `@` file completion, message queueing | missing | a draft can be typed while a turn runs |
-| `--mode json`, RPC, SDK | missing | |
-| Extensions, packages, MCP, themes, keybinding settings | missing | Claude Code turns have Claude Code's own MCP |
+| `@` file completion | have | |
+| Message queueing | partial | RPC only; on screen a draft can be typed while a turn runs |
+| `--mode json`, RPC | partial | main commands; see above |
+| SDK | missing | pi's is TypeScript; RPC is the way in |
+| Themes | partial | four colours, not pi's full token set |
+| Extensions | partial | tools, commands, hooks; no UI, providers or context rewriting |
+| MCP | have | stdio and HTTP tools; no OAuth, resources or prompts (pi needs an extension for MCP) |
+| Packages, keybinding settings | missing | |
 
 ## Permissions
 
@@ -205,7 +308,7 @@ model is told why. The exit status is still 0.
 
 **Secrets** ask for both reading and writing, even inside the directory: `.env*`, `*.pem`, `*.key`,
 `id_*`, `.netrc`, anything under `.ssh`, `.aws` or a keychain, names containing `token` or `key`
-under `.config`, and pi's and Blood Light's `models.json`. A directory grant does not cover them; `--allow-path` must
+under `.config`, and pi's and Blood Light's `models.json` and `mcp.json`. A directory grant does not cover them; `--allow-path` must
 name the file, or the whole command must be an `--allow-bash` rule.
 
 **Commands that read** (`cat`, `head`, `tail`, `less`, `grep`, `rg`, `ls`, `find`, `wc`, `sed`,
@@ -238,7 +341,8 @@ What the gate does not cover:
 - Secrets are recognised by name only. One in `config.yaml` is read like any file.
 - `AGENTS.md` is read at startup without the gate, even if it is a link elsewhere.
 - `auto` started in `$HOME` allows writes to all of it.
-- None of this covers Claude Code turns; see above.
+- Claude Code turns follow Claude Code's rules, with the limits listed above.
+- Extensions, hooks and MCP servers are programs you installed; what they do is not checked.
 
 ## Context files
 
@@ -270,10 +374,13 @@ main.blood       args, env, REPL, one-shot, session commands; wires the layers
   ├ providers.blood  models.json, model lists, names   resources.blood: skills, templates
   ├ export.blood     Markdown and HTML                 markdown.blood, images.blood
   ├ tui.blood        the terminal and its layers   (chat.blood: what is shown, pure)
+  ├ rpc_serve.blood  RPC mode   (rpc.blood: its services, events.blood: JSON events)
+  ├ theme.blood, settings.blood, files.blood
   ├ project.blood    AGENTS.md discovery
   └ agent.blood      the loop: model -> tool calls -> results -> model
       ├ claude.blood     a turn through `claude -p`
       ├ context.blood    trimming and compaction
+      ├ extensions.blood   hooks and extension tools   (mcp.blood: MCP servers)
       ├ permissions.blood  the gate   (access.blood: secrets and reads, trust.blood: project files)
       ├ Model          model.blood   HTTP + retry + Ctrl+C race    (stream.blood: SSE -> Reply, pure)
       ├ Interrupt      interrupt.blood   "was Ctrl+C pressed?"
@@ -382,10 +489,10 @@ Rough edges and workarounds:
 
 ## Next
 
-1. **Skills cost:** a way to choose which are offered, or a shorter list.
-2. **Screen:** mouse scrolling, `@` completion, clipboard images, search in the pickers. Scrolled-up
+1. Parallel read-only tool calls, prompt-cache discipline, instant workspace forks, a resident
+   mode: see [the harness survey](docs/research/harness-survey.md).
+2. **Screen:** mouse scrolling, search in the pickers. Scrolled-up
    text moves while a reply streams.
 3. **A sandbox** for `bash`.
 4. **Line editing** in `--plain`: pasted newlines send separate prompts there.
-5. A `--json` event stream for programmatic drivers.
-6. Parallel read-only tool calls, and `grep`/`glob` if the model keeps shelling out for them.
+5. `grep`/`glob` tools if the model keeps shelling out for them.
