@@ -136,9 +136,11 @@ struct Turn {
     finished: bool = false
 }
 
-priv fn flush(mut session: Session, mut turn: Turn) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn flush(mut session: Session, mut turn: Turn) needs { Observer, std.sys.Fs } fails { std.sys.IoError } {
     if turn.text.is_empty() && turn.calls.len() == 0 { return }
-    session.add(Message { role: "assistant", content: turn.text.clone(), tool_calls: turn.calls.clone() })?
+    let said = Message { role: "assistant", content: turn.text.clone(), tool_calls: turn.calls.clone() }
+    Observer.reply_end(said)
+    session.add(move said)?
     turn.text = ""
     turn.calls = []
 }
@@ -157,6 +159,7 @@ priv fn apply(
         },
         .Thought(text) => {},
         .Text(text) => {
+            if turn.text.is_empty() && turn.calls.len() == 0 { Observer.reply_start() }
             if !turn.text.is_empty() { turn.text.push("\n") }
             turn.text.push(text)
             if echo { std.sys.Stdio.eprintln("") }
@@ -281,7 +284,9 @@ pub fn claude_turn(
 ) -> Outcome needs { Observer, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let asked = claude_prompt(session, prompt)
     let args = claude_args(choice, mode, session.claude_id, context)
-    session.add(Message { role: "user", content: prompt.clone(), images: std.mem.replace(mut session.attach, []) })?
+    let typed = Message { role: "user", content: prompt.clone(), images: std.mem.replace(mut session.attach, []) }
+    Observer.user(typed)
+    session.add(move typed)?
     let cmd = std.sys.command("env")
     cmd.args = args
     let options = std.sys.SpawnOptions.piped()

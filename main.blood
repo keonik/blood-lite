@@ -7,6 +7,8 @@ const USAGE: str = """
                        [--allow-bash PREFIX]... [--allow-path DIR]...
 
       -p PROMPT       run one task, print the final answer, exit 0 (done) or 1
+      --mode json     with -p: print the run as pi's JSON event stream
+      --mode rpc      serve pi's JSON protocol on stdin and stdout
       --resume ID     continue a saved session
       --model NAME    a model id or provider/id (else BLOOD_LIGHT_MODEL, else the
                       default in ~/.blood-light/models.json, else local/chat)
@@ -44,6 +46,8 @@ pub struct Args {
     pub plain: bool = false
     pub skills: str = ""
     pub thinking: str = ""
+    /// `text`, `json` or `rpc`.
+    pub mode: str = "text"
 }
 
 pub struct UsageError {
@@ -70,7 +74,7 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             i += 1
             continue
         }
-        let known: [str; 9] = ["--thinking", "-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills"]
+        let known: [str; 10] = ["--mode", "--thinking", "-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills"]
         let found = false
         for k in known {
             if flag == k { found = true }
@@ -86,6 +90,9 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             args.prompt = .Some(value)
         } else if flag == "--resume" {
             args.resume = .Some(value)
+        } else if flag == "--mode" {
+            if value != "text" && value != "json" && value != "rpc" { fail UsageError { reason: "--mode is text, json or rpc" } }
+            args.mode = value
         } else if flag == "--thinking" {
             if !is_level(value) { fail UsageError { reason: "--thinking is off, minimal, low, medium, high or xhigh" } }
             args.thinking = value
@@ -106,6 +113,8 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
         }
         i += 2
     }
+    if args.mode == "json" && args.prompt.is_none() { fail UsageError { reason: "--mode json needs -p PROMPT" } }
+    if args.mode == "rpc" && args.prompt.is_some() { fail UsageError { reason: "--mode rpc takes prompts on stdin, not -p" } }
     args
 }
 
@@ -136,7 +145,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
         },
     }
     if args.permissions.is_empty() {
-        args.permissions = env_or("BLOOD_LIGHT_PERMISSIONS", if args.prompt.is_none() { "ask" } else { "auto" })
+        args.permissions = env_or("BLOOD_LIGHT_PERMISSIONS", if args.prompt.is_none() && args.mode != "rpc" { "ask" } else { "auto" })
         if parse_mode(args.permissions).is_none() {
             std.sys.Stdio.eprintln("blood-light: BLOOD_LIGHT_PERMISSIONS is ask, auto or yolo")
             return 2
@@ -156,12 +165,16 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
         let (model, level) = split_level(name)
         let choice = catalog.resolve(model)
         choice.thinking = if args.thinking.is_empty() { level } else { args.thinking.clone() }
-        let screen = args.prompt.is_none() && !args.plain && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
+        let screen = args.mode == "text" && args.prompt.is_none() && !args.plain && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
         if screen {
             run_screen(args, home, move catalog, move choice)
+        } else if args.mode == "rpc" {
+            run_rpc(args, home, move catalog, move choice)
+        } else if args.mode == "json" {
+            run_json(args, home, move catalog, move choice)
         } else {
             let echo = args.prompt.is_none()
-            provide { Model.Http(move choice, echo) } {
+            provide { Model.Http(move choice, echo, false) } {
                 run(args, home, catalog)
             }
         }
@@ -360,9 +373,9 @@ priv fn run_screen(args: Args, home: str, move catalog: Catalog, move choice: Ch
         let waker = Screen.waker()
         provide { std.sys.Stdio.ToScreen(move output, waker) } {
             scope {
-                let worker = fork { serve_model(requests, cancels, reply_sink, waker) }
+                let worker = fork { serve_model(requests, cancels, reply_sink, .Some(waker)) }
                 // Leaving this block drops the senders, which ends the worker.
-                let ended = provide { Model.Screen(move choice, true, move request_sink, move cancel_sink, move replies), Interrupt.Screen, Approver.Screen, Observer.Screen } {
+                let ended = provide { Waiter.Screen, Model.Worker(move choice, true, move request_sink, move cancel_sink, move replies), Interrupt.Screen, Approver.Screen, Observer.Screen } {
                     session_on_screen(args, home, catalog, mut id)
                 }
                 std.tasks.Task.join_ok(move worker)
@@ -772,7 +785,7 @@ priv fn build_policy(args: Args, cwd: str, home: str) -> Policy needs { Approver
     let policy = Policy {
         mode: parse_mode(args.permissions) ?? Mode.Ask,
         cwd: cwd.clone(),
-        can_prompt: args.prompt.is_none() && std.sys.Stdio.is_tty(0),
+        can_prompt: args.mode == "rpc" || (args.prompt.is_none() && std.sys.Stdio.is_tty(0)),
         home: home.clone(),
         in_git: std.sys.Fs.exists(std.path.join(root, ".git"))?,
     }
@@ -881,4 +894,70 @@ priv fn read_line(mut pending: std.bytes.Bytes) -> Option<str> needs { std.sys.S
     let rest = std.text.from_utf8_lossy(pending.view_of())
     pending.clear()
     .Some(rest)
+}
+
+priv fn session_header(session: Session, cwd: str) -> str needs { std.sys.Clock } {
+    "{\"type\":\"session\",\"version\":3,\"id\":${quote(session.id)},\"timestamp\":${quote(std.time.format_rfc3339(std.sys.Clock.wall()))},\"cwd\":${quote(cwd)}}"
+}
+
+priv fn run_json(args: Args, home: str, move catalog: Catalog, move choice: Choice) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, http.Client } {
+    let cwd: str = try { std.sys.Fs.resolve(".")? } catch { std.sys.IoError { .. } => "." }
+    // The model layer goes inside the event layer, so what it prints becomes events.
+    provide { Observer.Json } {
+        provide { std.sys.Stdio.Json } {
+            provide { Model.Http(move choice, true, true) } {
+                json_run(args, home, catalog, cwd)
+            }
+        }
+    }
+}
+
+priv fn json_run(args: Args, home: str, catalog: Catalog, cwd: str) -> u8 needs { Model, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
+    try {
+        // Nothing can be asked in this mode, so the terminal approver is never reached.
+        let Setup { work, session, policy } = provide { Approver.Tty } { set_up(args, home, catalog)? }
+        Observer.line(session_header(session, cwd))
+        Observer.line("{\"type\":\"agent_start\"}")
+        provide { Interrupt.Signal, Approver.Tty } {
+            let prompt = prepare(work, mut session, args.prompt ?? "")
+            let outcome = run_turn(mut session, mut policy, prompt, work.system, args.max_turns, Model.choice().window)?
+            let failed: str = if outcome is .Failed(why) { why.clone() } else { "" }
+            Observer.run_end(outcome is .Interrupted, failed)
+            if outcome is .Done(_) { 0u8 } else { 1u8 }
+        }
+    } catch {
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("blood-light: $path: ${kind.message()}")
+            1u8
+        },
+        SessionError { reason } => {
+            std.sys.Stdio.eprintln("blood-light: $reason")
+            1u8
+        },
+    }
+}
+
+priv fn run_rpc(args: Args, home: str, move catalog: Catalog, move choice: Choice) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, http.Client, std.os.Libc, terminal.TermWakeSys } {
+    let requests = std.sync.Channel.new<Request>(0)
+    let cancels = std.sync.Channel.new<u64>(0)
+    let replies = std.sync.Channel.new<Answered>(0)
+    let request_sink = requests.sink()
+    let cancel_sink = cancels.sink()
+    let reply_sink = replies.sink()
+    let status = provide { Commands.Stdin, Observer.Json } {
+        provide { std.sys.Stdio.Json } {
+            scope {
+                let worker = fork { serve_model(requests, cancels, reply_sink, .None) }
+                let ended = provide { Waiter.Rpc, Model.Worker(move choice, true, move request_sink, move cancel_sink, move replies), Interrupt.Rpc, Approver.Rpc } {
+                    serve_rpc(args, home, catalog)
+                }
+                std.tasks.Task.join_ok(move worker)
+                ended
+            }
+        }
+    }
+    std.sync.Sink.release(move reply_sink)
+    std.sync.Channel.release(move requests)
+    std.sync.Channel.release(move cancels)
+    status
 }

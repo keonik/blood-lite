@@ -349,4 +349,15 @@ pub layer Observer.Screen: Observer needs { Screen } {
     fn context(used: u64, window: u64) { Screen.context(used) }
     fn tool_started(id: str, name: str, arguments: str) { Screen.tool_started(id, name, arguments) }
     fn tool_finished(id: str, output: str) { Screen.tool_finished(id, output) }
+    fn user(m: Message) {}
+    fn reply_start() {}
+    fn reply_end(m: Message) {}
+    fn turn_end() {}
+    fn run_end(aborted: bool, error: str) {}
+    fn line(text: str) {}
+}
+
+pub layer Waiter.Screen: Waiter needs { Screen } {
+    fn interrupted() -> bool { Screen.interrupted() }
+    fn pump(millis: u64) { Screen.pump(millis) }
 }

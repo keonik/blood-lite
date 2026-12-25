@@ -1,0 +1,158 @@
+/// Acting on RPC commands.
+namespace blood_light
+
+priv fn model_object(c: Choice) -> str {
+    "{\"provider\":${quote(c.provider)},\"id\":${quote(c.model)},\"contextWindow\":${c.window},\"reasoning\":${c.reasoning},\"input\":[\"text\"${if c.images { ",\"image\"" } else { "" }}]}"
+}
+
+
+/// One command. A prompt runs to its end before the next command is read, except `abort`.
+priv fn act(line: str, mut work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { Commands, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let id = command_field(line, "id")
+    let kind = command_field(line, "type")
+    if kind == "prompt" || kind == "steer" || kind == "follow_up" {
+        let message = command_field(line, "message")
+        for url in rpc_images(line) {
+            session.attach.push(url.clone())
+        }
+        if message.is_empty() {
+            Commands.say(failure(id, kind, "message is empty"))
+            return
+        }
+        Commands.say(response(id, kind, ""))
+        Commands.reset()
+        Commands.say("{\"type\":\"agent_start\"}")
+        let prompt = prepare(work, mut session, message)
+        let outcome = run_turn(mut session, mut policy, prompt, work.system, max_turns, Model.choice().window)?
+        let failed: str = if outcome is .Failed(why) { why.clone() } else { "" }
+        Observer.run_end(outcome is .Interrupted, failed)
+    } else if kind == "abort" {
+        Commands.say(response(id, kind, ""))
+    } else if kind == "get_state" {
+        let c = Model.choice()
+        Commands.say(response(id, kind, "{\"model\":${model_object(c)},\"thinkingLevel\":${quote(c.thinking)},\"permissionMode\":${quote(policy.mode.label())},\"isStreaming\":false,\"isCompacting\":false,\"sessionId\":${quote(session.id)},\"sessionFile\":${quote(session.path)},\"messageCount\":${session.messages.len()}}"))
+    } else if kind == "get_messages" {
+        let all: Vec<str> = []
+        for m in session.messages {
+            all.push(event_message(m))
+        }
+        Commands.say(response(id, kind, "{\"messages\":[${std.text.join(all, ",")}]}"))
+    } else if kind == "get_last_assistant_text" {
+        let text: str = "null"
+        for m in session.messages {
+            if m.role == "assistant" && !m.content.is_empty() { text = quote(m.content) }
+        }
+        Commands.say(response(id, kind, "{\"text\":$text}"))
+    } else if kind == "get_available_models" {
+        let all: Vec<str> = []
+        for row in work.catalog.listing() {
+            all.push(model_object(work.catalog.resolve(row.0)))
+        }
+        Commands.say(response(id, kind, "{\"models\":[${std.text.join(all, ",")}]}"))
+    } else if kind == "set_model" {
+        let provider = command_field(line, "provider")
+        let name = command_field(line, "modelId")
+        if name.is_empty() {
+            Commands.say(failure(id, kind, "modelId is missing"))
+            return
+        }
+        let choice = work.catalog.resolve(if provider.is_empty() { name } else { "$provider/$name" })
+        choice.thinking = Model.choice().thinking
+        Model.choose(choice.clone())
+        session.use_model("${choice.provider}/${choice.model}")?
+        Commands.say(response(id, kind, model_object(choice)))
+    } else if kind == "set_thinking_level" {
+        let level = command_field(line, "level")
+        if !is_level(level) {
+            Commands.say(failure(id, kind, "level is off, minimal, low, medium, high or xhigh"))
+            return
+        }
+        let choice = Model.choice()
+        choice.thinking = level.clone()
+        Model.choose(choice)
+        session.use_thinking(level)?
+        Commands.say(response(id, kind, ""))
+    } else if kind == "compact" {
+        Commands.reset()
+        let done = compact_now(mut session, work.system, Model.choice().window)?
+        Commands.say(response(id, kind, "{\"aborted\":${!done}}"))
+    } else if kind == "new_session" {
+        try {
+            session = Session.create(work.dir, stamp())?
+            policy = with_session_grants(work.base, session)
+            Commands.say(response(id, kind, "{\"cancelled\":false}"))
+        } catch {
+            std.sys.IoError { kind: why, .. } => Commands.say(failure(id, kind, why.message())),
+        }
+    } else if kind == "switch_session" {
+        let wanted = command_field(line, "sessionPath")
+        let name: str = std.path.file_name(wanted) ?? wanted.clone()
+        if name.ends_with(".jsonl") { name = name[0..name.len() - 6].clone() }
+        try {
+            let other = Session.load(work.dir, name)?
+            other.repair()?
+            session = other
+            policy = with_session_grants(work.base, session)
+            Commands.say(response(id, kind, "{\"cancelled\":false}"))
+        } catch {
+            SessionError { reason } => Commands.say(failure(id, kind, reason)),
+            std.sys.IoError { kind: why, .. } => Commands.say(failure(id, kind, why.message())),
+        }
+    } else if kind == "export_html" {
+        let path = command_field(line, "outputPath")
+        if path.is_empty() { path = "blood-light-${session.id}.html" }
+        try {
+            std.sys.write_text(path, to_html(session.id, session.messages))?
+            Commands.say(response(id, kind, "{\"path\":${quote(path)}}"))
+        } catch {
+            std.sys.IoError { kind: why, .. } => Commands.say(failure(id, kind, why.message())),
+        }
+    } else if kind == "get_commands" {
+        let all: Vec<str> = []
+        for t in work.templates {
+            all.push("{\"name\":${quote(t.name)},\"description\":${quote(t.description)},\"source\":\"prompt\"}")
+        }
+        for s in work.skills {
+            all.push("{\"name\":${quote("skill:${s.name}")},\"description\":${quote(s.description)},\"source\":\"skill\"}")
+        }
+        Commands.say(response(id, kind, "{\"commands\":[${std.text.join(all, ",")}]}"))
+    } else if kind != "extension_ui_response" {
+        Commands.say(failure(id, if kind.is_empty() { "parse" } else { kind }, "not a command this agent has"))
+    }
+}
+
+pub fn rpc_images(line: str) -> Vec<str> {
+    let found: Vec<str> = []
+    try {
+        let root = std.json.Cursor.new(std.bytes.of_str(line))
+        if root.get_field("images")? is .Some(list) {
+            let items = list
+            while items.next_elem()? is .Some(item) {
+                found.push("data:${item.field("mimeType")?.as_str()?};base64,${item.field("data")?.as_str()?}")
+            }
+        }
+    } catch {
+        std.json.Bad { .. } => {},
+    }
+    found
+}
+
+priv fn serve_rpc(args: Args, home: str, catalog: Catalog) -> u8 needs { Commands, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    try {
+        let Setup { work, session, policy } = set_up(args, home, catalog)?
+        while !Commands.closed() {
+            let .Some(line) = Commands.next(200) else { continue }
+            act(line, mut work, mut session, mut policy, args.max_turns)?
+        }
+        0u8
+    } catch {
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("blood-light: $path: ${kind.message()}")
+            1u8
+        },
+        SessionError { reason } => {
+            std.sys.Stdio.eprintln("blood-light: $reason")
+            1u8
+        },
+    }
+}

@@ -48,7 +48,7 @@ priv fn not_http(choice: Choice) -> Reply {
 }
 
 /// `echo` prints reply text as it arrives (the REPL); one-shot mode prints only the final answer.
-pub layer Model.Http(move first: Choice, echo: bool): Model needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
+pub layer Model.Http(move first: Choice, echo: bool, thoughts: bool): Model needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
     let current: std.sync.Mutex<Choice> = std.sync.Mutex.new(move first)
 
     fn choice() -> Choice { current.with { mut c => c.clone() } }
@@ -60,7 +60,7 @@ pub layer Model.Http(move first: Choice, echo: bool): Model needs { http.Client,
     fn complete(messages: [Message]) -> Reply {
         let chosen = current.with { mut c => c.clone() }
         if chosen.kind != .OpenAi { return not_http(chosen) }
-        let reply = ask(chosen.base_url, chosen.api_key, request_body(chosen, messages, true), echo, false)
+        let reply = ask(chosen.base_url, chosen.api_key, request_body(chosen, messages, true), echo, thoughts)
         if echo && !reply.content.is_empty() {
             std.sys.Stdio.eprintln("")
         }
@@ -88,16 +88,22 @@ pub struct Answered {
     pub reply: Reply
 }
 
-/// The full screen's model: requests go to a worker task while this thread keeps the screen.
+/// What a model that answers from another task does while it waits.
+pub service Waiter {
+    fn interrupted() -> bool;
+    fn pump(millis: u64);
+}
+
+/// The screen's and RPC's model: requests go to a worker task while this thread keeps watch.
 /// A layer needing both `Screen` and `http.Client` fails the build's thread-safety check, so the
 /// two only meet through channels.
-pub layer Model.Screen(
+pub layer Model.Worker(
     move first: Choice,
     echo: bool,
     move requests: std.sync.Sink<Request>,
     move cancels: std.sync.Sink<u64>,
     move replies: std.sync.Channel<Answered>,
-): Model needs { Screen, std.sys.Stdio } {
+): Model needs { Waiter, std.sys.Stdio } {
     let current: std.sync.Mutex<Choice> = std.sync.Mutex.new(move first)
     let next: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
     defer close_worker(move requests, move cancels, move replies)
@@ -120,11 +126,11 @@ pub layer Model.Screen(
                 if answered.id == id { break answered.reply.clone() }
                 continue
             }
-            if Screen.interrupted() && !cancelled {
+            if Waiter.interrupted() && !cancelled {
                 let _ = cancels.send(id)
                 cancelled = true
             }
-            Screen.pump(100)
+            Waiter.pump(100)
         }
         // Ends the streamed block on the screen.
         std.sys.Stdio.eprintln("")
@@ -143,11 +149,11 @@ pub layer Model.Screen(
                 if answered.id == id { break answered.reply.clone() }
                 continue
             }
-            if Screen.interrupted() && !cancelled {
+            if Waiter.interrupted() && !cancelled {
                 let _ = cancels.send(id)
                 cancelled = true
             }
-            Screen.pump(100)
+            Waiter.pump(100)
         }
     }
 }
@@ -163,7 +169,7 @@ pub fn serve_model(
     requests: std.sync.Channel<Request>,
     cancels: std.sync.Channel<u64>,
     replies: std.sync.Sink<Answered>,
-    waker: terminal.Waker,
+    waker: Option<terminal.Waker>,
 ) needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals, terminal.TermWakeSys } {
     while true {
         let request = try { requests.recv()? } catch { std.sync.ChannelClosed { .. } => break }
@@ -172,7 +178,7 @@ pub fn serve_model(
             wait_cancel(cancels, request.id),
         }
         let _ = replies.send(Answered { id: request.id, reply })
-        let _ = waker.wake()
+        if waker is .Some(screen) { let _ = screen.wake() }
     }
 }
 

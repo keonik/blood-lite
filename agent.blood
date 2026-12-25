@@ -14,12 +14,27 @@ pub service Observer {
     fn context(used: u64, window: u64);
     fn tool_started(id: str, name: str, arguments: str);
     fn tool_finished(id: str, output: str);
+    /// The prompt, as it joins the conversation.
+    fn user(m: Message);
+    /// A model request is about to be answered, and then has been.
+    fn reply_start();
+    fn reply_end(m: Message);
+    fn turn_end();
+    fn run_end(aborted: bool, error: str);
+    /// An event of the mode's own, such as the session header.
+    fn line(text: str);
 }
 
 pub layer Observer.Lines: Observer needs { std.sys.Stdio } {
     fn context(used: u64, window: u64) {}
     fn tool_started(id: str, name: str, arguments: str) { std.sys.Stdio.eprintln("-> $name ${preview(arguments)}") }
     fn tool_finished(id: str, output: str) {}
+    fn user(m: Message) {}
+    fn reply_start() {}
+    fn reply_end(m: Message) {}
+    fn turn_end() {}
+    fn run_end(aborted: bool, error: str) {}
+    fn line(text: str) {}
 }
 
 pub fn system_prompt(cwd: str) -> str {
@@ -55,7 +70,9 @@ pub fn run_turn(
         return claude_turn(mut session, policy.mode, prompt, without_own_skills(extra, policy.home), choice, Model.echo())?
     }
     let images = std.mem.replace(mut session.attach, [])
-    session.add(Message { role: "user", content: prompt.clone(), images })?
+    let asked = Message { role: "user", content: prompt.clone(), images }
+    Observer.user(asked)
+    session.add(move asked)?
     for turn in 0..max_turns {
         if Interrupt.pending() || !make_room(mut session, system, window)? { return .Interrupted }
         let history: Vec<Message> = [Message { role: "system", content: system.clone() }]
@@ -64,6 +81,7 @@ pub fn run_turn(
         }
         let sent = request_bytes(system, session.messages)
         Observer.context(session.meter.estimate(sent), window)
+        Observer.reply_start()
         let reply = Model.complete(history)
         if reply.prompt_tokens > 0 {
             session.meter = Meter { tokens: reply.prompt_tokens, bytes: sent }
@@ -82,8 +100,13 @@ pub fn run_turn(
         if cut && calls.len() > 0 {
             return .Failed("the reply hit the output token limit in the middle of a tool call")
         }
-        session.add(Message { role: "assistant", content: reply.content.clone(), tool_calls: reply.tool_calls.clone() })?
-        if calls.len() == 0 { return .Done(reply.content.clone()) }
+        let answered = Message { role: "assistant", content: reply.content.clone(), tool_calls: reply.tool_calls.clone() }
+        Observer.reply_end(answered)
+        session.add(move answered)?
+        if calls.len() == 0 {
+            Observer.turn_end()
+            return .Done(reply.content.clone())
+        }
 
         for call in calls {
             Observer.tool_started(call.id, call.name, call.arguments)
@@ -101,6 +124,7 @@ pub fn run_turn(
             Observer.tool_finished(call.id, output)
             session.add(tool_message(call.id, output))?
         }
+        Observer.turn_end()
         if Interrupt.pending() { return .Interrupted }
     }
     .MaxTurns

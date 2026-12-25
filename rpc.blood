@@ -1,0 +1,147 @@
+/// `--mode rpc`: pi's protocol. Commands arrive on stdin, one JSON object per line; responses and
+/// events leave on stdout.
+namespace blood_light
+
+struct Inbox {
+    buffer: std.bytes.Bytes
+    /// Lines not yet acted on.
+    queue: Vec<str> = []
+    aborted: bool = false
+    closed: bool = false
+}
+
+pub service Commands {
+    /// The next command, waiting at most `millis` for one; `millis` 0 does not wait.
+    fn next(millis: u64) -> Option<str>;
+    /// Reads what has arrived without waiting, and answers `abort` at once.
+    fn poll();
+    fn aborted() -> bool;
+    /// Starts a run with no abort pending.
+    fn reset();
+    fn closed() -> bool;
+    /// Writes a response or event line.
+    fn say(line: str);
+}
+
+priv fn take_lines(mut inbox: Inbox) {
+    while true {
+        let data = inbox.buffer.view_of()
+        let end = std.bytes.find_byte(data, 0, data.len, '\n')
+        if end >= data.len { break }
+        let line = std.text.from_utf8_lossy(data[0..end]).trim().clone()
+        inbox.buffer.consume(end + 1)
+        if !line.is_empty() { inbox.queue.push(line) }
+    }
+}
+
+priv fn fill(mut inbox: Inbox, wait_ns: u64) needs { std.os.Libc } {
+    if inbox.closed { return }
+    try {
+        if std.sys.read_fd_within(0, "stdin", mut inbox.buffer, wait_ns, false)? == 0 { inbox.closed = true }
+    } catch {
+        // Nothing has arrived yet.
+        std.sys.IoError { .. } => {},
+    }
+    take_lines(mut inbox)
+}
+
+pub fn command_field(line: str, key: str) -> str {
+    text_field(std.json.Cursor.new(std.bytes.of_str(line)), key)
+}
+
+pub fn response(id: str, command: str, data: str) -> str {
+    let out: str = "{"
+    if !id.is_empty() { out.push("\"id\":${quote(id)},") }
+    out.push("\"type\":\"response\",\"command\":${quote(command)},\"success\":true")
+    if !data.is_empty() { out.push(",\"data\":$data") }
+    out.push("}")
+    out
+}
+
+pub fn failure(id: str, command: str, why: str) -> str {
+    let out: str = "{"
+    if !id.is_empty() { out.push("\"id\":${quote(id)},") }
+    out.push("\"type\":\"response\",\"command\":${quote(command)},\"success\":false,\"error\":${quote(why)}}")
+    out
+}
+
+pub layer Commands.Stdin: Commands needs { std.os.Libc, std.sys.Stdio } {
+    let inbox: std.sync.Mutex<Inbox> = std.sync.Mutex.new(Inbox { buffer: std.bytes.Bytes.new() })
+
+    fn next(millis: u64) -> Option<str> {
+        inbox.with { mut i =>
+            if i.queue.len() == 0 { fill(mut i, millis * 1_000_000) }
+            let line: Option<str> = try { .Some(i.queue.remove(0)?) } catch { std.NotFound { .. } => .None }
+            line
+        }
+    }
+
+    fn poll() {
+        let stops = inbox.with { mut i =>
+            fill(mut i, 0)
+            let found: Vec<str> = []
+            let kept: Vec<str> = []
+            for line in i.queue {
+                if command_field(line, "type") == "abort" {
+                    found.push(command_field(line, "id"))
+                    i.aborted = true
+                } else {
+                    kept.push(line.clone())
+                }
+            }
+            i.queue = kept
+            found
+        }
+        for id in stops {
+            let _ = try std.sys.Stdio.write_out(std.bytes.of_str("${response(id, "abort", "")}\n"))
+        }
+    }
+
+    fn aborted() -> bool { inbox.with { mut i => i.aborted } }
+
+    fn reset() { inbox.with { mut i => i.aborted = false } }
+
+    fn closed() -> bool { inbox.with { mut i => i.closed && i.queue.len() == 0 } }
+
+    fn say(line: str) {
+        let _ = try std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))
+    }
+}
+
+pub layer Interrupt.Rpc: Interrupt needs { Commands } {
+    fn pending() -> bool {
+        Commands.poll()
+        Commands.aborted()
+    }
+}
+
+pub layer Waiter.Rpc: Waiter needs { Commands, std.sys.Clock } {
+    fn interrupted() -> bool {
+        Commands.poll()
+        Commands.aborted()
+    }
+
+    fn pump(millis: u64) { std.sys.Clock.sleep(std.time.millis((if millis > 10 { 10u64 } else { millis }).to_i64())) }
+}
+
+/// Asks the client the way pi's extension dialogs do.
+pub layer Approver.Rpc: Approver needs { Commands } {
+    let asked: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+
+    fn ask(question: str) -> Answer {
+        let id = "ui-${asked.fetch_add(1, std.sync.Ordering.SeqCst)}"
+        let request = "{\"type\":\"extension_ui_request\",\"id\":\"$id\",\"method\":\"select\",\"title\":${quote(question)},\"options\":[\"yes\",\"no\",\"always\"]}"
+        Commands.say(request)
+        // Commands sent meanwhile wait their turn.
+        let later: Vec<str> = []
+        let answer = loop {
+            Commands.poll()
+            if Commands.aborted() || Commands.closed() { break Answer.No }
+            let .Some(line) = Commands.next(100) else { continue }
+            if command_field(line, "type") != "extension_ui_response" || command_field(line, "id") != id { continue }
+            let value = command_field(line, "value")
+            break if value == "yes" { Answer.Yes } else if value == "always" { Answer.Always } else { Answer.No }
+        }
+        answer
+    }
+}

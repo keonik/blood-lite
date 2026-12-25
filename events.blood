@@ -1,0 +1,137 @@
+/// `--mode json`: pi's event stream, one JSON object per line on stdout.
+namespace blood_light
+
+priv fn blocks(m: Message) -> str {
+    let parts: Vec<str> = []
+    if !m.content.is_empty() { parts.push("{\"type\":\"text\",\"text\":${quote(m.content)}}") }
+    for url in m.images {
+        parts.push("{\"type\":\"image\",\"url\":${quote(url)}}")
+    }
+    for call in m.tool_calls {
+        parts.push("{\"type\":\"toolCall\",\"id\":${quote(call.id)},\"name\":${quote(call.name)},\"arguments\":${json_object(call.arguments)}}")
+    }
+    "[${std.text.join(parts, ",")}]"
+}
+
+/// `text` if it is a JSON object, else an empty one: models do write broken arguments.
+pub fn json_object(text: str) -> str {
+    if !text.trim().starts_with("{") { return "{}" }
+    try {
+        let _ = std.json.Doc.parse(text)?
+        text.replace("\n", " ")
+    } catch {
+        std.json.Bad { .. } => "{}",
+    }
+}
+
+/// A message as pi's clients expect one.
+pub fn event_message(m: Message) -> str {
+    if m.role == "tool" {
+        return "{\"role\":\"toolResult\",\"toolCallId\":${quote(m.tool_call_id)},\"content\":${blocks(m)},\"isError\":${m.content.starts_with("Error")}}"
+    }
+    "{\"role\":${quote(m.role)},\"content\":${blocks(m)}}"
+}
+
+pub fn delta_event(kind: str, delta: str) -> str {
+    "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"$kind\",\"contentIndex\":0,\"delta\":${quote(delta)}}}"
+}
+
+struct TurnLog {
+    reply: str = ""
+    results: Vec<str> = []
+    /// Every message of the run, for `agent_end`.
+    all: Vec<str> = []
+}
+
+priv fn emit(line: str) needs { std.sys.Stdio } {
+    let out: str = line.clone()
+    out.push("\n")
+    // A reader that has gone away wants nothing more.
+    let _ = try std.sys.Stdio.write_out(std.bytes.of_str(out))
+}
+
+pub layer Observer.Json: Observer needs { std.sys.Stdio } {
+    let log: std.sync.Mutex<TurnLog> = std.sync.Mutex.new(TurnLog {})
+
+    fn context(used: u64, window: u64) {}
+
+    fn user(m: Message) {
+        let body = event_message(m)
+        emit("{\"type\":\"message_start\",\"message\":$body}")
+        emit("{\"type\":\"message_end\",\"message\":$body}")
+        log.with { mut l => l.all.push(body.clone()) }
+    }
+
+    fn reply_start() {
+        emit("{\"type\":\"turn_start\"}")
+        emit("{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[]}}")
+    }
+
+    fn reply_end(m: Message) {
+        let body = event_message(m)
+        emit("{\"type\":\"message_end\",\"message\":$body}")
+        log.with { mut l =>
+            l.reply = body.clone()
+            l.all.push(body.clone())
+        }
+    }
+
+    fn tool_started(id: str, name: str, arguments: str) {
+        emit("{\"type\":\"tool_execution_start\",\"toolCallId\":${quote(id)},\"toolName\":${quote(name)},\"args\":${json_object(arguments)}}")
+    }
+
+    fn tool_finished(id: str, output: str) {
+        emit("{\"type\":\"tool_execution_end\",\"toolCallId\":${quote(id)},\"result\":{\"content\":[{\"type\":\"text\",\"text\":${quote(output)}}]},\"isError\":${output.starts_with("Error")}}")
+        let body = event_message(tool_message(id, output))
+        emit("{\"type\":\"message_start\",\"message\":$body}")
+        emit("{\"type\":\"message_end\",\"message\":$body}")
+        log.with { mut l =>
+            l.results.push(body.clone())
+            l.all.push(body.clone())
+        }
+    }
+
+    fn turn_end() {
+        let line = log.with { mut l =>
+            let reply: str = if l.reply.is_empty() { "null" } else { l.reply.clone() }
+            let done: str = "{\"type\":\"turn_end\",\"message\":$reply,\"toolResults\":[${std.text.join(l.results, ",")}]}"
+            l.reply = ""
+            l.results = []
+            done
+        }
+        emit(line)
+    }
+
+    fn line(text: str) { emit(text) }
+
+    fn run_end(aborted: bool, error: str) {
+        let messages = log.with { mut l =>
+            let all: str = std.text.join(l.all, ",")
+            l.all = []
+            all
+        }
+        if !error.is_empty() { emit("{\"type\":\"error\",\"error\":${quote(error)}}") }
+        emit("{\"type\":\"agent_end\",\"messages\":[$messages],\"willRetry\":false}")
+        emit("{\"type\":\"agent_settled\",\"aborted\":$aborted}")
+    }
+}
+
+/// Turns reply text into events. What the agent says about itself still goes to stderr.
+pub layer std.sys.Stdio.Json: std.sys.Stdio needs { std.sys.Stdio } {
+    fn eprintln(s: str) {
+        if !s.is_empty() { std.sys.Stdio.eprintln(s) }
+    }
+
+    fn write_out(data: [u8]) fails { std.sys.IoError } {
+        emit(delta_event("text_delta", std.text.from_utf8_lossy(data)))
+    }
+
+    /// Only the model's reasoning is written this way here.
+    fn write_err_bytes(data: [u8]) fails { std.sys.IoError } {
+        emit(delta_event("thinking_delta", std.text.from_utf8_lossy(data)))
+    }
+
+    fn read_in(mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { 0 }
+
+    fn is_tty(fd: i32) -> bool { false }
+}

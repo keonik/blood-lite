@@ -1,0 +1,82 @@
+/// JSON events, RPC, themes, extensions, MCP and what Claude Code is told to keep off.
+namespace blood_light
+
+test "json mode: a turn as pi's events" {
+    let script: Vec<Reply> = [
+        Reply { finish: "tool_calls", tool_calls: [ToolCall { id: "a", name: "read", arguments: "{\"path\":\"f\"}" }] },
+        Reply { content: "done", finish: "stop" },
+    ]
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, Interrupt.Never, Approver.Never, Model.Script(move script) } {
+        provide { std.sys.Stdio.Keep } {
+            provide { Observer.Json } {
+                std.sys.write_text("f", "content")?
+                let session = Session.create("s", "j")?
+                let rules = Policy { mode: Mode.Yolo, cwd: "/" }
+                let _ = run_turn(mut session, mut rules, "go", "sys", 5, 131072)?
+                Observer.run_end(false, "")
+            }
+        }
+        let text = std.sys.Fs.read_text("out")?
+        let kinds: Vec<str> = []
+        for line in text.split("\n") {
+            if !line.is_empty() { kinds.push(command_field(line, "type")) }
+        }
+        let want: [str; 18] = ["message_start", "message_end", "turn_start", "message_start", "message_end", "tool_execution_start", "tool_execution_end", "message_start", "message_end", "turn_end", "turn_start", "message_start", "message_end", "turn_end", "agent_end", "agent_settled", "", ""]
+        assert kinds.len() == 16
+        for i in 0..16 {
+            assert kinds[i] == want[i]
+        }
+        assert text.contains("\"toolCall\"") && text.contains("\"role\":\"toolResult\"")
+        assert json_object("{broken") == "{}"
+    }
+}
+
+priv fn append(path: str, text: str) needs { std.sys.Fs } {
+    let old: str = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } => "",
+        std.Malformed { .. } => "",
+    }
+    let _ = try std.sys.write_text(path, "$old$text")
+}
+
+/// Collects what would be printed in the file `out`.
+layer std.sys.Stdio.Keep: std.sys.Stdio needs { std.sys.Fs } {
+    fn eprintln(s: str) {}
+    fn write_out(data: [u8]) fails { std.sys.IoError } { append("out", std.text.from_utf8_lossy(data)) }
+    fn write_err_bytes(data: [u8]) fails { std.sys.IoError } {}
+    fn read_in(mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { 0 }
+    fn is_tty(fd: i32) -> bool { false }
+}
+
+layer Commands.Script(move lines: Vec<str>): Commands needs { std.sys.Fs } {
+    let at: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+
+    fn next(millis: u64) -> Option<str> { lines.get_cloned(at.fetch_add(1, std.sync.Ordering.SeqCst)) }
+    fn poll() {}
+    fn aborted() -> bool { false }
+    fn reset() {}
+    fn closed() -> bool { at.load(std.sync.Ordering.SeqCst) >= lines.len() }
+    fn say(line: str) { append("said", "$line\n") }
+}
+
+test "rpc: an approval is asked and answered" {
+    let lines: Vec<str> = ["{\"type\":\"get_state\"}", "{\"type\":\"extension_ui_response\",\"id\":\"ui-0\",\"value\":\"always\"}"]
+    provide { std.sys.MemFs } {
+        provide { Commands.Script(move lines) } {
+            provide { Approver.Rpc } {
+                assert Approver.ask("allow it?") is .Always
+                assert Approver.ask("and this?") is .No
+            }
+        }
+        let said = std.sys.Fs.read_text("said")?
+        assert said.contains("extension_ui_request") && said.contains("allow it?")
+        assert said.split("\n").len() == 3
+    }
+}
+
+test "rpc: records" {
+    assert command_field("{\"type\":\"prompt\",\"id\":\"7\"}", "id") == "7"
+    assert response("7", "abort", "") == "{\"id\":\"7\",\"type\":\"response\",\"command\":\"abort\",\"success\":true}"
+    assert failure("", "x", "no").contains("\"success\":false")
+    assert rpc_images("{\"images\":[{\"type\":\"image\",\"data\":\"QQ==\",\"mimeType\":\"image/png\"}]}")[0] == "data:image/png;base64,QQ=="
+}
