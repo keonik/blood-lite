@@ -1,0 +1,177 @@
+/// Read confinement and project-file trust. Symlink and search cases use a real temporary
+/// directory.
+namespace blood_light
+
+priv fn rules(cwd: str) -> Policy {
+    Policy { mode: Mode.Auto, cwd: cwd.clone(), home: "/home/u", can_prompt: true, in_git: true }
+}
+
+priv fn says_ask(v: Verdict) -> bool {
+    match v {
+        .Ask(_) => true,
+        _ => false,
+    }
+}
+
+priv fn says_allow(v: Verdict) -> bool {
+    match v {
+        .Allow(_) => true,
+        _ => false,
+    }
+}
+
+test "secrets are recognised by name" {
+    let secrets: [str; 12] = [
+        "/w/.env", "/w/.ENV.local", "/w/certs/server.pem", "/w/a.key", "/w/id_rsa", "/home/u/.ssh/config",
+        "/home/u/.aws/credentials", "/home/u/.config/gh/token.json", "/home/u/.config/x/y/apikeys",
+        "/home/u/Library/Keychains/login.keychain-db", "/home/u/.netrc", "/home/u/.pi/agent/models.json",
+    ]
+    for path in secrets {
+        assert is_secret(path)
+    }
+    let plain: [str; 6] = ["/w/env.md", "/w/keys.txt", "/w/src/token.rs", "/home/u/.config/fish/config.fish", "/w/models.json", "/w/a.pem.md"]
+    for path in plain {
+        assert !is_secret(path)
+    }
+}
+
+test "reading: inside runs, outside and secrets ask, grants are exact for secrets" {
+    let policy = rules("/work/p")
+    assert says_allow(judge_read(policy, "a.txt", "/work/p/a.txt"))
+    assert says_ask(judge_read(policy, "/etc/hosts", "/etc/hosts"))
+    assert says_ask(judge_read(policy, ".env", "/work/p/.env"))
+    // A link named like a secret counts, wherever it leads.
+    assert says_ask(judge_read(policy, ".env", "/work/p/settings.txt"))
+    policy.allow_paths.push("/work")
+    assert says_allow(judge_read(policy, "../q/a", "/work/q/a"))
+    assert says_ask(judge_read(policy, ".env", "/work/p/.env"))
+    assert says_ask(judge_write(policy, "/work/p/server.key"))
+    policy.allow_paths.push("/work/p/.env")
+    assert says_allow(judge_read(policy, ".env", "/work/p/.env"))
+    assert says_allow(judge_write(policy, "/work/p/.env"))
+    assert says_allow(judge_read(Policy { mode: Mode.Yolo, cwd: "/work/p" }, ".env", "/work/p/.env"))
+}
+
+test "read paths that escape through dot-dot and links" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.keep(move std.r#test.TempDir.with_prefix("ba-read")?)
+        let base = canonical("/", dir)
+        let cwd = std.path.join(base, "proj")
+        std.sys.Fs.make_dir_all(std.path.join(cwd, "src"))?
+        std.sys.Fs.make_dir_all(std.path.join(base, "out"))?
+        std.sys.write_text(std.path.join(base, "out/data"), "x")?
+        std.sys.write_text(std.path.join(cwd, "src/a.txt"), "x")?
+        std.sys.Fs.symlink("../out", std.path.join(cwd, "door"))?
+        std.sys.Fs.symlink(std.path.join(base, "out/data"), std.path.join(cwd, "file"))?
+        let policy = rules(cwd)
+        let outside: [str; 5] = ["../out/data", "src/../../out/data", "door/data", "file", "door/../out/data"]
+        for path in outside {
+            assert says_ask(judge_read(policy, path, canonical(cwd, path)))
+            let command = "cat $path"
+            assert bash_problem(policy, command).is_some()
+        }
+        assert says_allow(judge_read(policy, "src/a.txt", canonical(cwd, "src/a.txt")))
+        assert bash_problem(policy, "cat src/a.txt").is_none()
+        // A search does not follow a link out without asking.
+        assert bash_problem(policy, "grep -r x .").is_some()
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "bash: what a reading command opens is judged" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.keep(move std.r#test.TempDir.with_prefix("ba-bash")?)
+        let cwd = canonical("/", dir)
+        std.sys.Fs.make_dir_all(std.path.join(cwd, "src"))?
+        std.sys.Fs.make_dir_all(std.path.join(cwd, "conf"))?
+        std.sys.write_text(std.path.join(cwd, "src/a.py"), "x")?
+        std.sys.write_text(std.path.join(cwd, "conf/.env"), "SECRET=1")?
+        std.sys.write_text(std.path.join(cwd, "conf/b.txt"), "x")?
+        let policy = rules(cwd)
+        let fine: [str; 9] = [
+            "ls -la", "cat src/a.py", "head -n 5 src/a.py", "wc -l src/*.py", "grep -rn x src",
+            "grep x conf/*", "find . -name '*.py'", "rg x", "grep -rn x . --exclude=.env",
+        ]
+        for command in fine {
+            assert bash_problem(policy, command).is_none()
+        }
+        let guarded: [str; 17] = [
+            "cat /etc/passwd", "head ../x", "less ~/.ssh/id_rsa", "tail -n1 ~/notes", "cat conf/.env",
+            "cat conf/.e*", "cat conf/.[e]nv", "cat */b.txt", "cat conf/{b.txt,.env}", "grep -r SECRET .",
+            "grep -rn x conf", "rg --hidden x", "grep -f/etc/x y", "wc --files0-from=/etc/x", "cat ~other/a",
+            "git diff --no-index /etc/passwd /dev/null", "ls /",
+        ]
+        for command in guarded {
+            assert bash_problem(policy, command).is_some()
+        }
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "one-shot: a read outside is denied with the reason, a rule for cat does not open secrets" {
+    let script: Vec<Reply> = [
+        calls("read", "{\"path\":\"/etc/hosts\"}"),
+        calls("bash", "{\"command\":\"cat .env\"}"),
+        says("done"),
+    ]
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Yes, .Yes]), Model.Script(move script) } {
+        std.sys.Fs.make_dir_all("/work")?
+        let session = Session.create("s", "read")?
+        let policy = Policy { mode: Mode.Auto, cwd: "/work" }
+        policy.allow_bash.push("cat")
+        let _ = run_turn(mut session, mut policy, "go", "sys", 5, 131072)?
+        assert session.messages[2].content.starts_with("Error: permission denied: /etc/hosts is outside the working directory /work.")
+        assert session.messages[4].content.starts_with("Error: permission denied: /work/.env looks like it holds a secret.")
+    }
+}
+
+test "always on a read grants reading only" {
+    let script: Vec<Reply> = [calls("read", "{\"path\":\"/x/a\"}"), calls("write", "{\"path\":\"/x/a\",\"content\":\"2\"}"), says("done")]
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Always]), Model.Script(move script) } {
+        std.sys.Fs.make_dir_all("/x")?
+        std.sys.write_text("/x/a", "1")?
+        let session = Session.create("s", "always")?
+        let policy = Policy { mode: Mode.Auto, cwd: "/work", can_prompt: true }
+        let _ = run_turn(mut session, mut policy, "go", "sys", 5, 131072)?
+        assert session.messages[2].content.starts_with("1")
+        assert session.messages[4].content.starts_with("Error: permission denied: /x/a is outside")
+        assert std.sys.Fs.read_text("/x/a")? == "1"
+    }
+}
+
+const GRANTS: str = r#"{"allow_bash":["make"]}"#
+
+priv fn load(can_prompt: bool) -> u64 needs { Approver, std.sys.Fs, std.sys.Stdio } {
+    let policy = Policy { mode: Mode.Auto, cwd: "/r", can_prompt }
+    try {
+        let _ = load_project_grants(mut policy, "/r/.blood-light/permissions.json", "/r", "/h/trusted.json")?
+        policy.allow_bash.len()
+    } catch {
+        SessionError { .. } => 99,
+        std.sys.IoError { .. } => 98,
+    }
+}
+
+test "a project file grants nothing until approved, and again after it changes" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Approver.Script([.No, .Yes]) } {
+        std.sys.Fs.make_dir_all("/r/.blood-light")?
+        std.sys.write_text("/r/.blood-light/permissions.json", GRANTS)?
+        // Nobody to ask: ignored, and no answer is used up.
+        assert load(false) == 0
+        assert load(true) == 0
+        assert load(true) == 1
+        // Approved: no question, with or without a prompt (the script has only no left).
+        assert load(true) == 1
+        assert load(false) == 1
+        std.sys.write_text("/r/.blood-light/permissions.json", r#"{"allow_bash":["make","rm"]}"#)?
+        assert load(false) == 0
+        assert load(true) == 0
+        assert approvals("/h/trusted.json").len() == 1
+    }
+}
+
+test "the content hash is stable and control characters are not shown" {
+    assert content_hash(std.bytes.of_str("a").view_of()) != content_hash(std.bytes.of_str("b").view_of())
+    assert content_hash(std.bytes.of_str("a").view_of()).len() == 64
+    assert printable(std.bytes.of_str("a\x1b[2Jb\rc").view_of()) == "a?[2Jb?c"
+}

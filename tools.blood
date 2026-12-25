@@ -20,12 +20,12 @@ pub struct BadArgs {
     pub reason: str
 }
 
-/// `path` overrides the `write` or `edit` argument with the one the permission gate judged.
+/// `judged` overrides the `read`, `write` or `edit` path with the one the permission gate judged.
 pub fn run_tool(name: str, arguments: str, judged: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Interrupt } {
     try {
         let args = std.json.Cursor.new(std.bytes.of_str(arguments))
         if name == "read" {
-            read_tool(want(args, "path")?, number(args, "offset", 1), number(args, "limit", READ_MAX_LINES))?
+            read_tool(target(args, judged)?, number(args, "offset", 1), number(args, "limit", READ_MAX_LINES))?
         } else if name == "write" {
             write_tool(target(args, judged)?, want(args, "content")?)?
         } else if name == "edit" {

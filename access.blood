@@ -1,0 +1,231 @@
+/// Which paths may be looked at: secrets, and what a `bash` command would read. The write rules
+/// are in permissions.blood.
+namespace blood_light
+
+priv fn lower(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Whether `path` looks like it holds a key or token. By name only; contents are not read.
+pub fn is_secret(path: str) -> bool {
+    let parts = lower(path).split("/")
+    let config = false
+    for i in 0..parts.len() {
+        let part = parts[i].clone()
+        if part == ".ssh" || part == ".aws" || part == "keychains" { return true }
+        if part.ends_with(".keychain") || part.ends_with(".keychain-db") { return true }
+        if config && (part.contains("token") || part.contains("key")) { return true }
+        if part == ".config" { config = true }
+    }
+    if parts.len() == 0 { return false }
+    let name = parts[parts.len() - 1].clone()
+    // pi keeps the gateway key here.
+    if name == "models.json" && parts.len() > 2 && parts[parts.len() - 3] == ".pi" { return true }
+    name.starts_with(".env") || name.starts_with("id_") || name.ends_with(".pem") || name.ends_with(".key") || name == ".netrc"
+}
+
+/// The part of `path` below `root`: empty when they are the same, `None` when outside.
+pub fn below(root: str, path: str) -> Option<str> {
+    if path == root { return .Some("") }
+    let prefix: str = if root.ends_with("/") { root.clone() } else { "$root/" }
+    if !path.starts_with(prefix) { return .None }
+    .Some(path[prefix.len()..path.len()].clone())
+}
+
+/// Why looking at `path` needs permission, or empty. `given` is the name as asked for, so that a
+/// link called `.env` counts as well as one that leads to it; `path` must be `canonical`. A secret
+/// is covered only by a grant naming that very file.
+pub fn read_problem(policy: Policy, given: str, path: str) -> str {
+    for grant in policy.allow_paths {
+        if grant == path { return "" }
+    }
+    for grant in policy.allow_read {
+        if grant == path { return "" }
+    }
+    if is_secret(path) || is_secret(given) { return "$path looks like it holds a secret" }
+    if below(policy.cwd, path).is_some() { return "" }
+    for grant in policy.allow_paths {
+        if below(grant, path).is_some() { return "" }
+    }
+    for grant in policy.allow_read {
+        if below(grant, path).is_some() { return "" }
+    }
+    "$path is outside the working directory ${policy.cwd}"
+}
+
+pub fn judge_read(policy: Policy, given: str, path: str) -> Verdict {
+    if policy.mode == Mode.Yolo { return .Allow("yolo mode") }
+    if path.is_empty() { return .Deny("the path runs through a loop of symbolic links") }
+    let why = read_problem(policy, given, path)
+    if why.is_empty() { .Allow("readable") } else { .Ask(why) }
+}
+
+/// What a command would read that needs permission.
+pub struct Problem {
+    pub why: str
+    /// What "always" grants; empty when there is no single path to grant.
+    pub path: str = ""
+}
+
+priv fn one_of(name: str, list: str) -> bool {
+    let names = list.split(" ")
+    for each in names {
+        if each == name { return true }
+    }
+    false
+}
+
+const READERS: str = "cat head tail less more grep egrep fgrep rg wc ls find git sed awk sort uniq cut strings xxd od hexdump base64 diff cmp file stat cp"
+
+/// Looks at the arguments of a command that reads files. Commands with shell syntax are not
+/// judged here: they ask anyway. Other programs can read anything, and they ask anyway too.
+pub fn bash_problem(policy: Policy, command: str) -> Option<Problem> needs { std.sys.Fs } {
+    if has_shell_syntax(command) { return .None }
+    let words = split_words(command)
+    if words.unbalanced || words.list.len() == 0 { return .None }
+    let parts = words.list[0].split("/")
+    let name = parts[parts.len() - 1].clone()
+    if !one_of(name, READERS) { return .None }
+
+    let recursive = name == "rg"
+    let hidden = name != "rg"
+    let skip: Vec<str> = []
+    let targets: Vec<str> = []
+    let skip_next = false
+    for i in 1..words.list.len() {
+        let word = words.list[i].clone()
+        if skip_next {
+            skip_next = false
+            continue
+        }
+        if name == "grep" || name == "egrep" || name == "fgrep" {
+            if word == "--recursive" || word == "--dereference-recursive" || (word.starts_with("-") && !word.starts_with("--") && (word.contains("r") || word.contains("R"))) { recursive = true }
+            if word.starts_with("--exclude=") { let pattern: str = word[10..word.len()].clone()
+                skip.push(pattern) }
+        }
+        if name == "rg" && (word == "--hidden" || word == "-." || word.starts_with("-u")) { hidden = true }
+        // These take a name to match, not a file to open.
+        if name == "find" && one_of(word, "-name -iname -path -ipath -regex") {
+            skip_next = true
+            continue
+        }
+        if word.starts_with("--exclude") || word.starts_with("--include") || word.starts_with("--glob") { continue }
+        let value: str = ""
+        if word.starts_with("--") {
+            let at: u64 = try { word.find("=")? } catch { NotFound { .. } => word.len() }
+            if at < word.len() { value = word[at + 1..word.len()].clone() }
+        } else if word.starts_with("-") {
+            // A value glued to its flag, as in `-f/etc/x`.
+            if word.len() > 2 && (word.contains("/") || word.contains(".") || word.contains("~")) { value = word[2..word.len()].clone() }
+        } else {
+            value = word.clone()
+        }
+        if value.is_empty() { continue }
+        if value == "~" {
+            value = policy.home.clone()
+        } else if value.starts_with("~/") {
+            let rest: str = value[2..value.len()].clone()
+            value = std.path.join(policy.home, rest)
+        } else if value.starts_with("~") {
+            return .Some(Problem { why: "$value is in another home directory" })
+        }
+        if words.globbed.contains(value) {
+            if glob_problem(policy, value) is .Some(problem) { return .Some(Problem { why: problem.why.clone() }) }
+            continue
+        }
+        let path = canonical(policy.cwd, value)
+        if path.is_empty() { return .Some(Problem { why: "$value runs through a loop of symbolic links" }) }
+        let why = read_problem(policy, value, path)
+        if !why.is_empty() { return .Some(Problem { why, path }) }
+        targets.push(path)
+    }
+    if !recursive { return .None }
+    // A search opens every file below its targets, or below here when it names none.
+    let roots: Vec<str> = []
+    for path in targets {
+        if is_dir(path) { roots.push(path.clone()) }
+    }
+    if roots.len() == 0 { roots.push(policy.cwd.clone()) }
+    tree_problem(policy, roots, skip, hidden)
+}
+
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.lstat(path)?.kind is .Dir
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+/// `*.ext`, `prefix*` or a plain name.
+priv fn skipped(patterns: [str], name: str) -> bool {
+    for i in 0..patterns.len {
+        let p = patterns[i].clone()
+        if p == name { return true }
+        if p.starts_with("*") && name.ends_with(p[1..p.len()]) { return true }
+        if p.ends_with("*") && name.starts_with(p[0..p.len() - 1]) { return true }
+    }
+    false
+}
+
+const SCAN_LIMIT: u64 = 20000
+
+priv fn tree_problem(policy: Policy, roots: Vec<str>, skip: Vec<str>, hidden: bool) -> Option<Problem> needs { std.sys.Fs } {
+    let queue = roots.clone()
+    let at: u64 = 0
+    let seen: u64 = 0
+    while at < queue.len() {
+        let dir = queue[at].clone()
+        at += 1
+        let entries: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => [] }
+        for entry in entries {
+            seen += 1
+            if seen > SCAN_LIMIT { return .Some(Problem { why: "too many files to check for secrets; search a smaller directory" }) }
+            let name = entry.name.clone()
+            if name == ".git" || skipped(skip.view_of(), name) || (!hidden && name.starts_with(".")) { continue }
+            let path = std.path.join(dir, name)
+            let kind: Option<std.sys.Stat> = try { .Some(std.sys.Fs.lstat(path)?) } catch { std.sys.IoError { .. } => .None }
+            let .Some(info) = kind else { continue }
+            if info.kind is .Dir {
+                if is_secret(path) { return .Some(Problem { why: "the search would read $path, which looks like it holds secrets" }) }
+                queue.push(path)
+            } else if info.kind is .Symlink {
+                let target = canonical(policy.cwd, path)
+                let why = read_problem(policy, path, target)
+                if !why.is_empty() { return .Some(Problem { why: "the search would follow $path: $why" }) }
+            } else {
+                let why = read_problem(policy, path, path)
+                if !why.is_empty() { return .Some(Problem { why: "the search would read it: $why (search elsewhere, or add --exclude=$name)" }) }
+            }
+        }
+    }
+    .None
+}
+
+/// A glob reaches only the files of one directory; refuse it if a secret could be among them.
+priv fn glob_problem(policy: Policy, pattern: str) -> Option<Problem> needs { std.sys.Fs } {
+    if pattern.contains("{") { return .Some(Problem { why: "$pattern uses braces, which can name any file" }) }
+    let parts = pattern.split("/")
+    let last = parts[parts.len() - 1].clone()
+    let head: str = pattern[0..pattern.len() - last.len()].clone()
+    if head.contains("*") || head.contains("?") || head.contains("[") {
+        return .Some(Problem { why: "$pattern searches more than one directory" })
+    }
+    let dir = canonical(policy.cwd, if head.is_empty() { "." } else { head })
+    let why = read_problem(policy, if head.is_empty() { "." } else { head }, dir)
+    if !why.is_empty() { return .Some(Problem { why }) }
+    if is_secret(pattern) { return .Some(Problem { why: "$pattern names files that hold secrets" }) }
+    let entries: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => [] }
+    for entry in entries {
+        // `*` leaves hidden files out unless the pattern starts with a dot.
+        if entry.name.starts_with(".") && !last.starts_with(".") { continue }
+        let path = std.path.join(dir, entry.name)
+        if is_secret(path) { return .Some(Problem { why: "$pattern could match $path, which looks like it holds a secret" }) }
+    }
+    .None
+}

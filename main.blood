@@ -163,7 +163,7 @@ struct Setup {
     system: str
 }
 
-priv fn set_up(args: Args, home: str, window: u64) -> Setup needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
+priv fn set_up(args: Args, home: str, window: u64) -> Setup needs { Approver, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
     let cwd = std.sys.Fs.resolve(".")?
     let dir = std.path.join(home, ".blood-light/sessions")
     let session = if args.resume is .Some(id) {
@@ -192,7 +192,8 @@ priv fn set_up(args: Args, home: str, window: u64) -> Setup needs { std.sys.Fs, 
 
 priv fn run(args: Args, home: str, window: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
     try {
-        let Setup { session, policy, system } = set_up(args, home, window)?
+        // Setup may ask whether to trust the project's permission file.
+        let Setup { session, policy, system } = provide { Approver.Tty } { set_up(args, home, window)? }
         if args.prompt is .Some(task) {
             one_shot(mut session, mut policy, task, system, args.max_turns, window)?
         } else {
@@ -273,13 +274,14 @@ priv fn converse(mut session: Session, mut policy: Policy, system: str, max_turn
 }
 
 /// Flags, then the global grants, then the project's. Says what the files granted.
-priv fn build_policy(args: Args, cwd: str, home: str) -> Policy needs { std.sys.Fs, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
+priv fn build_policy(args: Args, cwd: str, home: str) -> Policy needs { Approver, std.sys.Fs, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
     let dirs = project_dirs(cwd)
     let root = dirs[dirs.len() - 1].clone()
     let policy = Policy {
         mode: parse_mode(args.permissions) ?? Mode.Ask,
         cwd: cwd.clone(),
         can_prompt: args.prompt.is_none() && std.sys.Stdio.is_tty(0),
+        home: home.clone(),
         in_git: std.sys.Fs.exists(std.path.join(root, ".git"))?,
     }
     for rule in args.allow_bash {
@@ -293,11 +295,10 @@ priv fn build_policy(args: Args, cwd: str, home: str) -> Policy needs { std.sys.
         std.sys.Stdio.eprintln("blood-light: permissions from $global/permissions.json")
     }
     let project = std.path.join(root, ".blood-light/permissions.json")
-    if project != std.path.join(global, "permissions.json") {
+    if canonical(cwd, project) != canonical(cwd, std.path.join(global, "permissions.json")) {
         let bash = policy.allow_bash.len()
         let paths = policy.allow_paths.len()
-        if load_grants(mut policy, project, root)? {
-            // A cloned repository can carry this file, so show what it grants.
+        if load_project_grants(mut policy, project, root, std.path.join(global, "trusted.json"))? {
             for i in bash..policy.allow_bash.len() {
                 std.sys.Stdio.eprintln("blood-light: $project allows command '${policy.allow_bash[i]}'")
             }

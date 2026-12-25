@@ -1,0 +1,97 @@
+/// A project's permission file arrives with the repository, so it grants nothing until the user
+/// has read it and said yes. The approval holds for that path with that exact content.
+namespace blood_light
+
+const SHOWN_LIMIT: u64 = 16384
+
+pub fn content_hash(data: [u8]) -> str {
+    let hasher = std.hash.Blake3.new()
+    hasher.update(data)
+    let digest = hasher.finish()
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for byte in digest {
+        out.push_byte(digits.byte((byte >> 4).to_u64()))
+        out.push_byte(digits.byte((byte & 15).to_u64()))
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub struct Approval {
+    pub path: str
+    pub hash: str
+}
+
+/// What `store` records; a missing or damaged file approves nothing.
+pub fn approvals(store: str) -> Vec<Approval> needs { std.sys.Fs } {
+    let found: Vec<Approval> = []
+    try {
+        let raw = std.sys.Fs.read(store)?
+        let items = std.json.Cursor.new(raw.view_of()).field("trusted")?
+        while items.next_elem()? is .Some(item) {
+            found.push(Approval { path: item.field("path")?.as_str()?, hash: item.field("hash")?.as_str()? })
+        }
+    } catch {
+        std.sys.IoError { .. } => return [],
+        std.json.Bad { .. } => return [],
+    }
+    found
+}
+
+priv fn approve(store: str, path: str, hash: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let lines: Vec<str> = []
+    for old in approvals(store) {
+        if old.path != path { lines.push("{\"path\":${quote(old.path)},\"hash\":${quote(old.hash)}}") }
+    }
+    lines.push("{\"path\":${quote(path)},\"hash\":${quote(hash)}}")
+    let dir: str = std.path.parent(store) ?? ""
+    if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
+    std.sys.write_text(store, "{\"trusted\":[\n${std.text.join(lines, ",\n")}\n]}\n")?
+}
+
+/// `raw` with control characters replaced, so a file cannot redraw the terminal it is shown on.
+pub fn printable(raw: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..raw.len {
+        let c = raw[i]
+        out.push_byte(if (c < 32 && c != '\n') || c == 127 { '?' } else { c })
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Adds the grants of the project's `file` if the user has approved this content, asking if they
+/// can be asked. The bytes read once are the ones hashed, shown and applied.
+pub fn load_project_grants(
+    mut policy: Policy,
+    file: str,
+    base: str,
+    store: str,
+) -> bool needs { Approver, std.sys.Fs, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
+    if !std.sys.Fs.exists(file)? { return false }
+    let raw = std.sys.Fs.read(file)?
+    let hash = content_hash(raw.view_of())
+    let known = false
+    for old in approvals(store) {
+        if old.path == file && old.hash == hash { known = true }
+    }
+    if !known {
+        if !policy.can_prompt {
+            std.sys.Stdio.eprintln("blood-light: warning: ignoring $file: it has not been approved (run blood-light here once to review it)")
+            return false
+        }
+        if raw.len() > SHOWN_LIMIT {
+            std.sys.Stdio.eprintln("blood-light: warning: ignoring $file: too large to review")
+            return false
+        }
+        // All of it goes to the transcript, where it can be scrolled; the question stays short.
+        std.sys.Stdio.eprintln("blood-light: $file asks for these permissions:\n${printable(raw.view_of())}")
+        let answer = Approver.ask("blood-light: trust this project's permission file?\n  [y]es / [n]o")
+        if answer is .No {
+            std.sys.Stdio.eprintln("blood-light: not trusted; ignoring it")
+            return false
+        }
+        approve(store, file, hash)?
+    }
+    add_grants_from(mut policy, raw.view_of(), file, base)?
+    true
+}

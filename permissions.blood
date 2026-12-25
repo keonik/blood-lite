@@ -1,8 +1,8 @@
 /// What the model may run and write without the user. The judging is pure; `gate` adds the
 /// prompt and the record.
 ///
-/// The `read` tool is not gated, and `bash` cannot be confined once it runs: the gate decides
-/// whether a command starts, not what it touches.
+/// `bash` cannot be confined once it runs: the gate decides whether a command starts, not what
+/// it touches.
 namespace blood_light
 
 @derive(Copy, Eq)
@@ -25,6 +25,10 @@ pub struct Policy {
     pub allow_bash: Vec<str> = []
     /// Resolved files or directories that may be written without asking.
     pub allow_paths: Vec<str> = []
+    /// Resolved paths the user said may be read, not written.
+    pub allow_read: Vec<str> = []
+    /// Where `~` leads.
+    pub home: str = ""
 }
 
 pub enum Verdict {
@@ -59,6 +63,8 @@ pub struct Words {
     pub list: Vec<str> = []
     /// An unquoted `*`, `?`, `[` or `{`, which the shell could expand into a flag.
     pub expands: bool = false
+    /// The words that hold one of those.
+    pub globbed: Vec<str> = []
     pub unbalanced: bool = false
 }
 
@@ -68,6 +74,7 @@ pub fn split_words(command: str) -> Words {
     let word = std.bytes.Bytes.new()
     let open = false
     let quote: u8 = 0
+    let glob = false
     for i in 0..command.len() {
         let c = command.byte(i)
         if quote != 0 {
@@ -77,15 +84,21 @@ pub fn split_words(command: str) -> Words {
             open = true
         } else if c == ' ' || c == '\t' {
             if open { out.list.push(std.text.from_utf8_lossy(word.view_of())) }
+            if glob { out.globbed.push(std.text.from_utf8_lossy(word.view_of())) }
+            glob = false
             word.clear()
             open = false
         } else {
-            if c == '*' || c == '?' || c == '[' || c == '{' { out.expands = true }
+            if c == '*' || c == '?' || c == '[' || c == '{' {
+                out.expands = true
+                glob = true
+            }
             word.push_byte(c)
             open = true
         }
     }
     if open { out.list.push(std.text.from_utf8_lossy(word.view_of())) }
+    if glob { out.globbed.push(std.text.from_utf8_lossy(word.view_of())) }
     out.unbalanced = quote != 0
     out
 }
@@ -232,14 +245,6 @@ priv fn protected(relative: str) -> bool {
     false
 }
 
-/// The part of `path` below `root`: empty when they are the same, `None` when outside.
-priv fn below(root: str, path: str) -> Option<str> {
-    if path == root { return .Some("") }
-    let prefix: str = if root.ends_with("/") { root.clone() } else { "$root/" }
-    if !path.starts_with(prefix) { return .None }
-    .Some(path[prefix.len()..path.len()].clone())
-}
-
 pub fn judge_bash(policy: Policy, command: str) -> Verdict {
     if policy.mode == Mode.Yolo { return .Allow("yolo mode") }
     for rule in policy.allow_bash {
@@ -259,7 +264,12 @@ pub fn judge_write(policy: Policy, path: str) -> Verdict {
     if policy.mode == Mode.Yolo { return .Allow("yolo mode") }
     if path.is_empty() { return .Deny("the path runs through a loop of symbolic links") }
     for grant in policy.allow_paths {
+        if grant == path { return .Allow("allowed path '$grant'") }
+    }
+    let secret = is_secret(path)
+    for grant in policy.allow_paths {
         if below(grant, path) is .Some(rest) {
+            if secret { return .Ask("$path looks like it holds a secret") }
             if !protected(rest) { return .Allow("allowed path '$grant'") }
         }
     }
@@ -268,6 +278,7 @@ pub fn judge_write(policy: Policy, path: str) -> Verdict {
         return .Deny("$path is outside the working directory ${policy.cwd}")
     }
     if policy.mode == Mode.Ask { return .Ask("ask mode asks before every write") }
+    if secret { return .Ask("$path looks like it holds a secret") }
     if protected(rest) { return .Ask("$path is inside .git or .blood-light") }
     .Allow("inside the working directory")
 }
@@ -343,12 +354,30 @@ pub fn gate(
     arguments: str,
 ) -> Gated needs { Approver, Interrupt, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let bash = name == "bash"
-    if !bash && name != "write" && name != "edit" { return Gated { allowed: true } }
+    let reading = name == "read"
+    if !bash && !reading && name != "write" && name != "edit" { return Gated { allowed: true } }
     let subject = argument(arguments, if bash { "command" } else { "path" })
     // Missing arguments: let the tool explain; it can do nothing without them.
     if subject.is_empty() { return Gated { allowed: true } }
     let path: str = if bash { "" } else { canonical(policy.cwd, subject) }
-    let verdict = if bash { judge_bash(policy, subject) } else { judge_write(policy, path) }
+    let verdict = if bash {
+        judge_bash(policy, subject)
+    } else if reading {
+        judge_read(policy, subject, path)
+    } else {
+        judge_write(policy, path)
+    }
+    // What "always" would grant: a command rule, or a path to write or only to read.
+    let remember: str = if bash { remember_rule(subject) } else { path.clone() }
+    let reads = reading
+    // A rule that lets `cat` run does not let it read just anything. Typing the whole command does.
+    if bash && policy.mode != Mode.Yolo && !policy.allow_bash.contains(subject.trim().clone()) {
+        if bash_problem(policy, subject) is .Some(problem) {
+            verdict = Verdict.Ask(problem.why.clone())
+            reads = true
+            remember = if problem.path.is_empty() { subject.trim().clone() } else { problem.path.clone() }
+        }
+    }
 
     let allowed = false
     let reason: str = ""
@@ -362,9 +391,8 @@ pub fn gate(
             if !policy.can_prompt {
                 reason = why.clone()
             } else {
-                let remember: str = if bash { remember_rule(subject) } else { path.clone() }
                 let what: str = if bash { subject.clone() } else { "$name $path" }
-                let answer = Approver.ask("blood-light: allow $what\n  [y]es / [n]o / [a]lways allow '$remember'?")
+                let answer = Approver.ask("blood-light: allow $what\n  ($why)\n  [y]es / [n]o / [a]lways allow '$remember'?")
                 if Interrupt.pending() {
                     reason = "the user interrupted"
                 } else {
@@ -373,11 +401,19 @@ pub fn gate(
                             allowed = true
                             reason = "the user said yes"
                         },
-                        .No => reason = "the user said no",
+                        .No => reason = "the user said no, when asked because $why",
                         .Always => {
                             allowed = true
                             reason = "the user said always '$remember'"
-                            if bash { policy.allow_bash.push(remember) } else { policy.allow_paths.push(remember) }
+                            if !reads && bash {
+                                policy.allow_bash.push(remember)
+                            } else if !reads {
+                                policy.allow_paths.push(remember)
+                            } else if bash && remember == subject.trim() {
+                                policy.allow_bash.push(remember)
+                            } else {
+                                policy.allow_read.push(remember)
+                            }
                         },
                     }
                 }
@@ -397,8 +433,13 @@ pub fn gate(
 pub fn load_grants(mut policy: Policy, file: str, base: str) -> bool needs { std.sys.Fs } fails { SessionError, std.sys.IoError } {
     if !std.sys.Fs.exists(file)? { return false }
     let raw = std.sys.Fs.read(file)?
+    add_grants_from(mut policy, raw.view_of(), file, base)?
+    true
+}
+
+pub fn add_grants_from(mut policy: Policy, raw: [u8], file: str, base: str) needs { std.sys.Fs } fails { SessionError } {
     try {
-        let root = std.json.Cursor.new(raw.view_of())
+        let root = std.json.Cursor.new(raw)
         let commands = root.get_field("allow_bash")?
         if commands is .Some(list) {
             let items = list
@@ -416,7 +457,6 @@ pub fn load_grants(mut policy: Policy, file: str, base: str) -> bool needs { std
     } catch {
         std.json.Bad { .. } => fail SessionError { reason: "$file is not {\"allow_bash\": [..], \"allow_paths\": [..]}" },
     }
-    true
 }
 
 pub fn Mode.label(m: Mode) -> str {
