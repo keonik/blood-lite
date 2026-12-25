@@ -43,6 +43,8 @@ pub struct Choice {
     pub reasoning: bool = false
     pub qwen: bool = false
     /// `off` to `xhigh`; empty leaves it to the server.
+    /// Tool specs beyond the built-in four, each led by a comma.
+    pub extra_tools: str = ""
     pub thinking: str = ""
 }
 

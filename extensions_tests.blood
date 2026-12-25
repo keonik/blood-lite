@@ -1,0 +1,53 @@
+namespace blood_light
+
+priv fn scratch(tag: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let dir = "/tmp/bl-test-$tag-${std.sys.Clock.now()}"
+    std.sys.Fs.make_dir_all("$dir/.blood-light/extensions/demo")?
+    dir
+}
+
+priv fn install(home: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = "$home/.blood-light/extensions/demo"
+    std.sys.write_text("$dir/extension.json", "{\"command\":[\"sh\",\"run.sh\"],\"tools\":[{\"name\":\"shout\",\"description\":\"d\"},{\"name\":\"bash\",\"description\":\"no\"}],\"commands\":[{\"name\":\"hi\"}],\"events\":[\"tool_call\",\"session_start\"]}")?
+    std.sys.write_text("$dir/run.sh", "read -r line\ncase \"$$line\" in\n*forbidden*) echo '{\"block\":true,\"reason\":\"not that\"}';;\n*'\"type\":\"tool\"'*) echo '{\"content\":\"LOUD\"}';;\n*'\"type\":\"command\"'*) echo '{\"prompt\":\"say hi\"}';;\n*session_start*) echo '{\"context\":\"Be brief.\"}';;\n*) echo '{}';;\nesac\n")?
+}
+
+test "extensions: manifest, tool, hook, command and the gate" {
+    provide { std.sys.Host } {
+    provide { Interrupt.Never, std.sys.Stdio.Null, Approver.Never } {
+        let home = scratch("ext")?
+        install(home)?
+        let extensions = load_extensions(home)
+        assert extensions.len() == 1 && extensions[0].tools.len() == 1
+        let choice = catalog().resolve("local/chat")
+        choice.extra_tools = extension_specs(extensions)
+        let body = request_body(choice, [user_message("x")], true)
+        let tools = std.json.Cursor.new(std.bytes.of_str(body)).field("tools")?
+        let count: u64 = 0
+        while tools.next_elem()? is .Some(_) { count += 1 }
+        assert count == 5
+
+        assert notify_extensions(extensions, "session_start", home, "s") == "\n\nBe brief."
+        assert extension_command(extensions, "/hi", "", home) == .Some("say hi")
+        assert extension_command(extensions, "/no", "", home).is_none()
+
+        let session = Session.create("$home/sessions", "s1")?
+        let policy = Policy { mode: .Yolo, cwd: home.clone(), extensions: extensions.clone() }
+        assert perform(mut policy, mut session, "shout", "{}")? == "LOUD"
+        assert perform(mut policy, mut session, "bash", "{\"command\":\"echo forbidden\"}")?.contains("blocked by the extension demo: not that")
+        policy.mode = .Auto
+        assert perform(mut policy, mut session, "shout", "{}")?.contains("permission denied")
+
+        std.sys.write_text("$home/.blood-light/extensions/demo/run.sh", "exit 3\n")?
+        policy.mode = .Yolo
+        assert perform(mut policy, mut session, "bash", "{\"command\":\"echo ran\"}")?.contains("not run")
+        let _ = std.sys.Process.run_status(remove_dir(home))?
+    }
+    }
+}
+
+priv fn remove_dir(path: str) -> std.sys.Command {
+    let cmd = std.sys.command("rm")
+    cmd.args = ["-rf", path.clone()]
+    cmd
+}

@@ -1,0 +1,338 @@
+/// Extensions: programs under `~/.blood-light/extensions/<name>/` that add tools, commands and
+/// event hooks. Blood cannot load a plugin into a running program, so each call starts the program,
+/// writes one JSON line to it and reads one JSON object back. Nothing stays running between calls,
+/// a crash is only a failed call, and startup reads nothing but the manifests.
+namespace blood_light
+
+const EXT_TIMEOUT_S: u64 = 60
+const EXT_OUTPUT_MAX: u64 = 1048576
+const EXT_CONTENT_MAX: u64 = 30720
+
+pub struct ExtTool {
+    pub name: str
+    /// The entry for the request's `tools` array.
+    pub spec: str
+}
+
+pub struct Extension {
+    pub name: str
+    pub dir: str
+    pub program: str
+    pub args: Vec<str> = []
+    pub tools: Vec<ExtTool> = []
+    pub commands: Vec<(str, str)> = []
+    pub events: Vec<str> = []
+    /// Its tools run without asking.
+    pub safe: bool = false
+}
+
+pub struct ExtReply {
+    pub failed: str = ""
+    pub content: str = ""
+    pub prompt: str = ""
+    pub context: str = ""
+    pub blocked: bool = false
+}
+
+pub fn is_builtin_tool(name: str) -> bool {
+    name == "read" || name == "write" || name == "edit" || name == "bash"
+}
+
+priv fn tool_name_ok(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 || is_builtin_tool(name) || name == "mcp" { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') { return false }
+    }
+    true
+}
+
+priv fn manifest_strings(at: std.json.Cursor, key: str) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = []
+    if at.get_field(key)? is .Some(list) {
+        let items = list
+        while items.next_elem()? is .Some(item) {
+            out.push(item.as_str()?)
+        }
+    }
+    out
+}
+
+priv fn read_manifest(name: str, dir: str, raw: [u8]) -> Option<Extension> fails { std.json.Bad } {
+    let root = std.json.Cursor.new(raw)
+    let command = manifest_strings(root, "command")?
+    if command.len() == 0 { return .None }
+    let ext = Extension { name: name.clone(), dir: dir.clone(), program: command[0].clone() }
+    for i in 1..command.len() {
+        ext.args.push(command[i].clone())
+    }
+    ext.events = manifest_strings(root, "events")?
+    ext.safe = root.bool_or("safe", false)?
+    if root.get_field("tools")? is .Some(list) {
+        let items = list
+        while items.next_elem()? is .Some(item) {
+            let tool = item.str_or("name", "")?
+            if !tool_name_ok(tool) { continue }
+            let schema: str = "{\"type\":\"object\",\"properties\":{}}"
+            if item.get_field("parameters")? is .Some(found) {
+                schema = std.text.from_utf8_lossy(found.raw()?).replace("\n", " ")
+            }
+            let spec = "{\"type\":\"function\",\"function\":{\"name\":${quote(tool)},\"description\":${quote(item.str_or("description", "")?)},\"parameters\":$schema}}"
+            ext.tools.push(ExtTool { name: tool, spec })
+        }
+    }
+    if root.get_field("commands")? is .Some(list) {
+        let items = list
+        while items.next_elem()? is .Some(item) {
+            let command_name = item.str_or("name", "")?
+            if command_name.is_empty() { continue }
+            ext.commands.push(("/$command_name", item.str_or("description", "")?))
+        }
+    }
+    .Some(ext)
+}
+
+/// In folder order, so the tool list, and with it the prompt cache, stays the same between runs.
+pub fn load_extensions(home: str) -> Vec<Extension> needs { std.sys.Fs, std.sys.Stdio } {
+    let out: Vec<Extension> = []
+    if home.is_empty() { return out }
+    let root = std.path.join(home, ".blood-light/extensions")
+    let names: Vec<str> = []
+    try {
+        for entry in std.sys.Fs.list(root)? {
+            names.push(entry.name.clone())
+        }
+    } catch {
+        std.sys.IoError { .. } => {},
+    }
+    names.sort()
+    for name in names {
+        let dir = std.path.join(root, name)
+        try {
+            let raw = std.sys.Fs.read(std.path.join(dir, "extension.json"))?
+            if read_manifest(name, dir, raw.view_of())? is .Some(ext) {
+                out.push(ext.clone())
+            } else {
+                std.sys.Stdio.eprintln("blood-light: extension $name has no command; skipped")
+            }
+        } catch {
+            std.sys.IoError { .. } => {},
+            std.json.Bad { .. } => std.sys.Stdio.eprintln("blood-light: extension $name: extension.json is not valid; skipped"),
+        }
+    }
+    out
+}
+
+/// The extra entries for the `tools` array, each led by a comma. A name taken earlier wins.
+pub fn extension_specs(extensions: Vec<Extension>) -> str {
+    let out: str = ""
+    let seen: Vec<str> = []
+    for ext in extensions {
+        for tool in ext.tools {
+            if seen.contains(tool.name.clone()) { continue }
+            seen.push(tool.name.clone())
+            out.push(",")
+            out.push(tool.spec)
+        }
+    }
+    out
+}
+
+pub fn tool_owner(extensions: Vec<Extension>, name: str) -> Option<u64> {
+    for i in 0..extensions.len() {
+        for tool in extensions[i].tools {
+            if tool.name == name { return .Some(i) }
+        }
+    }
+    .None
+}
+
+/// A child's whole answer to one line of input, or why there is none.
+pub fn ask_process(mut cmd: std.sys.Command, input: str, timeout_s: u64) -> (str, str) needs { std.sys.Process, std.sys.Clock, Interrupt } {
+    try {
+        let options = std.sys.SpawnOptions.piped()
+        options.own_group = true
+        let child = std.sys.spawn_io(cmd, options)?
+        // A program that exits without reading still has an answer to give.
+        let _ = try child.write_all(std.bytes.of_str(input))
+        child.close_stdin()
+        let out = std.bytes.Bytes.new()
+        let err = std.bytes.Bytes.new()
+        let buf = std.bytes.Bytes.new()
+        let started = std.sys.Clock.now()
+        let problem: str = ""
+        let ended: Option<std.sys.Exit> = .None
+        while true {
+            buf.clear()
+            let got: u64 = try { child.read_stdout_within(mut buf, 5_000_000)? } catch { std.sys.IoError { .. } => 0 }
+            if got > 0 && out.len() < EXT_OUTPUT_MAX { out.push_bytes(buf.view_of()) }
+            buf.clear()
+            let more: u64 = try { child.read_stderr_within(mut buf, 0)? } catch { std.sys.IoError { .. } => 0 }
+            if more > 0 && err.len() < 4096 { err.push_bytes(buf.view_of()) }
+            if ended.is_some() {
+                if got == 0 && more == 0 { break }
+                continue
+            }
+            ended = try { child.try_wait()? } catch { std.sys.IoError { .. } => .None }
+            if ended.is_some() { continue }
+            if Interrupt.pending() {
+                problem = "interrupted by the user"
+                break
+            }
+            if std.sys.Clock.now() - started > timeout_s * 1_000_000_000 {
+                problem = "gave no answer in $timeout_s seconds"
+                break
+            }
+            if got == 0 { std.sys.Clock.sleep(std.time.millis(2)) }
+        }
+        std.sys.IoChild.abort(move child)
+        if problem.is_empty() {
+            if ended is .Some(exit) {
+                let clean: bool = match exit { .Code { code } => code == 0, _ => false }
+                if !clean { problem = "failed: ${std.text.from_utf8_lossy(err.view_of()).trim()}" }
+            }
+        }
+        (std.text.from_utf8_lossy(out.view_of()), problem)
+    } catch {
+        std.sys.IoError { kind, .. } => ("", "cannot be run: ${kind.message()}"),
+    }
+}
+
+pub fn parse_reply(raw: str) -> ExtReply {
+    if raw.trim().is_empty() { return ExtReply {} }
+    try {
+        let root = std.json.Cursor.new(std.bytes.of_str(raw))
+        let reply = ExtReply {
+            failed: root.str_or("error", "")?,
+            content: root.str_or("content", "")?,
+            prompt: root.str_or("prompt", "")?,
+            context: root.str_or("context", "")?,
+            blocked: root.bool_or("block", false)?,
+        }
+        let reason = root.str_or("reason", "")?
+        if reply.blocked && reply.content.is_empty() { reply.content = reason }
+        reply
+    } catch {
+        std.json.Bad { .. } => ExtReply { failed: "answered with something that is not a JSON object" },
+    }
+}
+
+pub fn call_extension(ext: Extension, request: str) -> ExtReply needs { std.sys.Process, std.sys.Clock, Interrupt } {
+    let cmd = std.sys.command("env")
+    cmd.args = ["-u", "BLOOD_LIGHT_API_KEY", ext.program.clone()]
+    for a in ext.args {
+        cmd.args.push(a.clone())
+    }
+    cmd.cwd = ext.dir.clone()
+    let (output, problem) = ask_process(mut cmd, "$request\n", EXT_TIMEOUT_S)
+    if !problem.is_empty() { return ExtReply { failed: problem } }
+    parse_reply(output)
+}
+
+/// `arguments` as written by the model if they are a JSON object, else `null`.
+pub fn json_object_or_null(arguments: str) -> str {
+    try {
+        let at = std.json.Cursor.new(std.bytes.of_str(arguments))
+        if at.kind()? is .Object { arguments.replace("\n", " ") } else { "null" }
+    } catch {
+        std.json.Bad { .. } => "null",
+    }
+}
+
+pub fn bounded(text: str) -> str {
+    if text.len() <= EXT_CONTENT_MAX { return text.clone() }
+    let cut: str = text[0..text.floor_char_boundary(EXT_CONTENT_MAX)].clone()
+    cut.push("\n[... ${text.len() - cut.len()} bytes cut ...]")
+    cut
+}
+
+priv fn event_request(event: str, cwd: str, session: str, rest: str) -> str {
+    "{\"type\":\"event\",\"event\":${quote(event)},\"cwd\":${quote(cwd)},\"session\":${quote(session)}$rest}"
+}
+
+/// Why a hook refuses this call, if one does. A hook that fails refuses, so a broken guard
+/// does not let everything through.
+pub fn before_tool(policy: Policy, session: str, name: str, arguments: str) -> Option<str> needs { std.sys.Process, std.sys.Clock, Interrupt } {
+    for ext in policy.extensions {
+        if !ext.events.contains("tool_call".clone()) { continue }
+        let reply = call_extension(ext, event_request("tool_call", policy.cwd, session, ",\"tool\":${quote(name)},\"arguments\":${json_object_or_null(arguments)}"))
+        if !reply.failed.is_empty() { return .Some("Error: not run: the extension ${ext.name} checks tool calls and ${reply.failed}") }
+        if reply.blocked {
+            let why: str = if reply.content.is_empty() { "no reason given" } else { reply.content.clone() }
+            return .Some("Error: blocked by the extension ${ext.name}: $why. Nothing was run.")
+        }
+    }
+    .None
+}
+
+/// The result as the hooks leave it.
+pub fn after_tool(policy: Policy, session: str, name: str, output: str) -> str needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, Interrupt } {
+    let result = output.clone()
+    for ext in policy.extensions {
+        if !ext.events.contains("tool_result".clone()) { continue }
+        let reply = call_extension(ext, event_request("tool_result", policy.cwd, session, ",\"tool\":${quote(name)},\"content\":${quote(result)}"))
+        if !reply.failed.is_empty() {
+            std.sys.Stdio.eprintln("blood-light: extension ${ext.name} ${reply.failed}")
+        } else if !reply.content.is_empty() {
+            result = bounded(reply.content)
+        }
+    }
+    result
+}
+
+/// Tells the hooks of `event`; answers the context they ask to have added.
+pub fn notify_extensions(extensions: Vec<Extension>, event: str, cwd: str, session: str) -> str needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, Interrupt } {
+    let context: str = ""
+    for ext in extensions {
+        if !ext.events.contains(event.clone()) { continue }
+        let reply = call_extension(ext, event_request(event, cwd, session, ""))
+        if !reply.failed.is_empty() {
+            std.sys.Stdio.eprintln("blood-light: extension ${ext.name} ${reply.failed}")
+        } else if !reply.context.is_empty() {
+            context.push("\n\n")
+            context.push(bounded(reply.context))
+        }
+    }
+    context
+}
+
+/// Runs `/name args` if an extension has it: the prompt to send, empty when it was handled here.
+pub fn extension_command(extensions: Vec<Extension>, name: str, args: str, cwd: str) -> Option<str> needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, Interrupt } {
+    for ext in extensions {
+        for command in ext.commands {
+            if command.0 != name { continue }
+            let bare: str = name[1..name.len()].clone()
+            let reply = call_extension(ext, "{\"type\":\"command\",\"name\":${quote(bare)},\"args\":${quote(args)},\"cwd\":${quote(cwd)}}")
+            if !reply.failed.is_empty() {
+                std.sys.Stdio.eprintln("blood-light: extension ${ext.name} ${reply.failed}")
+            } else if !reply.content.is_empty() {
+                std.sys.Stdio.eprintln(bounded(reply.content))
+            }
+            return .Some(reply.prompt.clone())
+        }
+    }
+    .None
+}
+
+/// One tool call: the hooks, the gate, the tool, the hooks again.
+pub fn perform(
+    mut policy: Policy,
+    mut session: Session,
+    name: str,
+    arguments: str,
+) -> str needs { Approver, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    if before_tool(policy, session.id, name, arguments) is .Some(refused) { return refused.clone() }
+    let output: str = ""
+    if tool_owner(policy.extensions, name) is .Some(at) {
+        let ext = policy.extensions[at].clone()
+        let gated = gate_extra(mut policy, mut session, name, "the extension ${ext.name}'s tool $name ${preview(arguments)}", ext.safe)?
+        if !gated.allowed { return gated.refusal.clone() }
+        let reply = call_extension(ext, "{\"type\":\"tool\",\"name\":${quote(name)},\"arguments\":${json_object_or_null(arguments)},\"cwd\":${quote(policy.cwd)}}")
+        output = if !reply.failed.is_empty() { "Error: the extension ${ext.name} ${reply.failed}" } else { bounded(reply.content) }
+    } else {
+        let gated = gate(mut policy, mut session, name, arguments)?
+        if !gated.allowed { return gated.refusal.clone() }
+        output = run_tool(name, arguments, gated.path)
+    }
+    after_tool(policy, session.id, name, output)
+}

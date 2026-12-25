@@ -32,7 +32,13 @@ pub fn request_body(choice: Choice, messages: [Message], tools: bool) -> str {
     out.push(thinking_params(choice))
     if tools {
         out.push(",\"tools\":")
-        out.push(TOOL_SPECS)
+        if choice.extra_tools.is_empty() {
+            out.push(TOOL_SPECS)
+        } else {
+            out.push(TOOL_SPECS[0..TOOL_SPECS.len() - 2])
+            out.push(choice.extra_tools)
+            out.push("\n]")
+        }
     }
     out.push(",\"messages\":[")
     for i in 0..messages.len {
@@ -53,7 +59,13 @@ pub layer Model.Http(move first: Choice, echo: bool, thoughts: bool): Model need
 
     fn choice() -> Choice { current.with { mut c => c.clone() } }
 
-    fn choose(choice: Choice) { current.with { mut c => c = choice.clone() } }
+    fn choose(choice: Choice) {
+        current.with { mut c =>
+            let tools = c.extra_tools.clone()
+            c = choice.clone()
+            if c.extra_tools.is_empty() { c.extra_tools = tools.clone() }
+        }
+    }
 
     fn echo() -> bool { echo }
 
@@ -110,7 +122,13 @@ pub layer Model.Worker(
 
     fn choice() -> Choice { current.with { mut c => c.clone() } }
 
-    fn choose(choice: Choice) { current.with { mut c => c = choice.clone() } }
+    fn choose(choice: Choice) {
+        current.with { mut c =>
+            let tools = c.extra_tools.clone()
+            c = choice.clone()
+            if c.extra_tools.is_empty() { c.extra_tools = tools.clone() }
+        }
+    }
 
     fn echo() -> bool { echo }
 

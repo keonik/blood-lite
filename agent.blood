@@ -105,6 +105,7 @@ pub fn run_turn(
         session.add(move answered)?
         if calls.len() == 0 {
             Observer.turn_end()
+            let _ = notify_extensions(policy.extensions, "turn_end", policy.cwd, session.id)
             return .Done(reply.content.clone())
         }
 
@@ -114,12 +115,7 @@ pub fn run_turn(
             let output = if Interrupt.pending() {
                 "Error: interrupted by the user before this tool ran."
             } else {
-                let gated = gate(mut policy, mut session, call.name, call.arguments)?
-                if gated.allowed {
-                    run_tool(call.name, call.arguments, gated.path)
-                } else {
-                    gated.refusal.clone()
-                }
+                perform(mut policy, mut session, call.name, call.arguments)?
             }
             Observer.tool_finished(call.id, output)
             session.add(tool_message(call.id, output))?

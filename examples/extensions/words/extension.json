@@ -1,0 +1,11 @@
+{
+  "command": ["python3", "words.py"],
+  "safe": true,
+  "tools": [{
+    "name": "word_count",
+    "description": "Count the words in a text.",
+    "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
+  }],
+  "commands": [{"name": "haiku", "description": "ask for a haiku about something"}],
+  "events": ["tool_call"]
+}

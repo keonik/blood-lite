@@ -23,7 +23,7 @@ priv fn act(line: str, mut work: Workspace, mut session: Session, mut policy: Po
         Commands.reset()
         Commands.say("{\"type\":\"agent_start\"}")
         let prompt = prepare(work, mut session, message)
-        let outcome = run_turn(mut session, mut policy, prompt, work.system, max_turns, Model.choice().window)?
+        let outcome: Outcome = if prompt.is_empty() { .Done("") } else { run_turn(mut session, mut policy, prompt, work.system, max_turns, Model.choice().window)? }
         let failed: str = if outcome is .Failed(why) { why.clone() } else { "" }
         Observer.run_end(outcome is .Interrupted, failed)
     } else if kind == "abort" {

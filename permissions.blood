@@ -29,6 +29,9 @@ pub struct Policy {
     pub allow_read: Vec<str> = []
     /// Where `~` leads.
     pub home: str = ""
+    pub extensions: Vec<Extension> = []
+    /// Extension and MCP tools the user said may always run.
+    pub allow_tools: Vec<str> = []
 }
 
 pub enum Verdict {
@@ -353,6 +356,8 @@ priv fn remember_grant(mut policy: Policy, kind: str, value: str) {
         policy.allow_paths.push(value.clone())
     } else if kind == "read" {
         policy.allow_read.push(value.clone())
+    } else if kind == "tool" {
+        policy.allow_tools.push(value.clone())
     }
 }
 
@@ -363,6 +368,28 @@ pub fn with_session_grants(base: Policy, session: Session) -> Policy {
         if grant.cwd == policy.cwd { remember_grant(mut policy, grant.kind, grant.value) }
     }
     policy
+}
+
+/// The gate for a tool this program does not know the insides of: it asks, unless the mode is
+/// yolo, the user said "always", or in auto mode its owner marked it safe.
+pub fn gate_extra(
+    mut policy: Policy,
+    mut session: Session,
+    key: str,
+    what: str,
+    safe: bool,
+) -> Gated needs { Approver, Interrupt, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if policy.mode == Mode.Yolo || policy.allow_tools.contains(key.clone()) || (policy.mode == Mode.Auto && safe) {
+        return Gated { allowed: true }
+    }
+    if !policy.can_prompt { return Gated { allowed: false, refusal: refusal(policy, "$what needs the user's approval") } }
+    let answer = Approver.ask("blood-light: allow $what? [y]es, [n]o, [a]lways")
+    if Interrupt.pending() || answer is .No { return Gated { allowed: false, refusal: refusal(policy, "the user refused $what") } }
+    if answer is .Always {
+        remember_grant(mut policy, "tool", key)
+        session.allow("tool", key, policy.cwd)?
+    }
+    Gated { allowed: true }
 }
 
 /// Decides one tool call, asking if need be, and records the decision in the session.

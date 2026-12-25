@@ -223,6 +223,7 @@ priv fn read_catalog(home: str) -> Catalog needs { std.sys.Env, std.sys.Fs } fai
 
 /// What stays the same however many sessions come and go.
 struct Workspace {
+    extensions: Vec<Extension>
     dir: str
     home: str
     cwd: str
@@ -252,7 +253,7 @@ priv fn project_root(cwd: str) -> str needs { std.sys.Fs } {
     dirs[dirs.len() - 1].clone()
 }
 
-priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approver, Model, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
+priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approver, Model, Interrupt, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
     let cwd = std.sys.Fs.resolve(".")?
     let dir = std.path.join(home, ".blood-light/sessions")
     let session = if args.resume is .Some(id) {
@@ -267,6 +268,8 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     let level: str = if !asked.is_empty() { asked } else if !session.thinking.is_empty() { session.thinking.clone() } else { settings_level }
     let choice = if args.model.is_none() && !session.model.is_empty() { catalog.resolve(session.model) } else { Model.choice() }
     choice.thinking = level
+    let extensions = load_extensions(home)
+    choice.extra_tools = extension_specs(extensions)
     Model.choose(choice)
     let system = system_prompt(cwd)
     std.sys.Stdio.eprintln("blood-light: session ${session.id}")
@@ -291,6 +294,10 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     apply_skills_flag(mut prefs, args.skills)
     let skills = load_skills(home, dirs, prefs.sources)
     let templates = load_templates(home, root)
+    if extensions.len() > 0 {
+        std.sys.Stdio.eprintln("blood-light: ${extensions.len()} extensions")
+        system.push(notify_extensions(extensions, "session_start", cwd, session.id))
+    }
     let preamble = system.clone()
     let offered = offered_skills(skills, prefs)
     // With skills off nothing about them is readable beyond the usual rules.
@@ -300,11 +307,12 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
         }
     }
     system.push(skill_section(offered, prefs.prompt))
+    base.extensions = extensions.clone()
     if skills.len() > 0 || templates.len() > 0 {
         std.sys.Stdio.eprintln("blood-light: ${offered.len()} of ${skills.len()} skills (${prefs.prompt.label()}), ${templates.len()} prompt templates")
     }
     let policy = with_session_grants(base, session)
-    Setup { work: Workspace { dir, home: home.clone(), cwd, system, preamble, prefs, catalog: catalog.clone(), base, templates, skills }, session, policy }
+    Setup { work: Workspace { dir, home: home.clone(), cwd, system, preamble, prefs, catalog: catalog.clone(), base, templates, skills, extensions }, session, policy }
 }
 
 /// Reads an image for the next prompt, or says why not.
@@ -328,8 +336,11 @@ priv fn attach(mut session: Session, path: str) needs { Model, std.sys.Fs, std.s
 }
 
 /// A prompt as the model will get it: `/name` expanded, and images named in full attached.
-priv fn prepare(work: Workspace, mut session: Session, typed: str) -> str needs { Model, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
+priv fn prepare(work: Workspace, mut session: Session, typed: str) -> str needs { Model, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
     let prompt = typed.clone()
+    if parse_command(typed) is .Some(c) {
+        if extension_command(work.extensions, c.name, c.arg, work.cwd) is .Some(made) { return made.clone() }
+    }
     if expand_command(typed, work.templates, work.skills) is .Some(expanded) {
         prompt = expanded.clone()
         std.sys.Stdio.eprintln("blood-light: ${split_args(typed)[0]} stands for:\n${preview(expanded)}")
@@ -344,10 +355,10 @@ priv fn prepare(work: Workspace, mut session: Session, typed: str) -> str needs 
 priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } {
     try {
         // Setup may ask whether to trust the project's permission file.
-        let Setup { work, session, policy } = provide { Approver.Tty } { set_up(args, home, catalog)? }
+        let Setup { work, session, policy } = provide { Approver.Tty, Interrupt.Signal } { set_up(args, home, catalog)? }
         if args.prompt is .Some(task) {
-            let prompt = prepare(work, mut session, task)
-            one_shot(mut session, mut policy, prompt, work.system, args.max_turns)?
+            let prompt = provide { Interrupt.Signal } { prepare(work, mut session, task) }
+            if prompt.is_empty() { 0u8 } else { one_shot(mut session, mut policy, prompt, work.system, args.max_turns)? }
         } else {
             repl(work, mut session, mut policy, args.max_turns)?
         }
@@ -409,6 +420,11 @@ priv fn session_on_screen(args: Args, home: str, catalog: Catalog, mut id: str) 
         for skill in work.skills {
             extra.push(("/skill:${skill.name}", skill.description.clone()))
         }
+        for ext in work.extensions {
+            for command in ext.commands {
+                extra.push((command.0.clone(), command.1.clone()))
+            }
+        }
         Screen.set_commands(extra)
         let wanted = load_settings(work.home, project_root(work.cwd)).theme
         if load_theme(work.home, wanted) is .Some(theme) { Screen.set_theme(theme) }
@@ -450,6 +466,7 @@ priv fn converse(mut work: Workspace, mut session: Session, mut policy: Policy, 
             }
         }
         let prompt = prepare(work, mut session, typed)
+        if prompt.is_empty() { continue }
         if command is .Some(c) {
             if prompt == typed {
                 Screen.note("there is no command ${c.name}; /help lists them")
@@ -883,7 +900,8 @@ priv fn repl(work: Workspace, mut session: Session, mut policy: Policy, max_turn
                 continue
             }
         }
-        let asked = prepare(work, mut session, prompt)
+        let asked = provide { Interrupt.Signal } { prepare(work, mut session, prompt) }
+        if asked.is_empty() { continue }
         report(turn(mut session, mut policy, asked, work.system, max_turns)?, max_turns)
     }
     report_usage(session)
@@ -928,12 +946,12 @@ priv fn run_json(args: Args, home: str, move catalog: Catalog, move choice: Choi
 priv fn json_run(args: Args, home: str, catalog: Catalog, cwd: str) -> u8 needs { Model, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
     try {
         // Nothing can be asked in this mode, so the terminal approver is never reached.
-        let Setup { work, session, policy } = provide { Approver.Tty } { set_up(args, home, catalog)? }
+        let Setup { work, session, policy } = provide { Approver.Tty, Interrupt.Signal } { set_up(args, home, catalog)? }
         Observer.line(session_header(session, cwd))
         Observer.line("{\"type\":\"agent_start\"}")
         provide { Interrupt.Signal, Approver.Tty } {
             let prompt = prepare(work, mut session, args.prompt ?? "")
-            let outcome = run_turn(mut session, mut policy, prompt, work.system, args.max_turns, Model.choice().window)?
+            let outcome: Outcome = if prompt.is_empty() { .Done("") } else { run_turn(mut session, mut policy, prompt, work.system, args.max_turns, Model.choice().window)? }
             let failed: str = if outcome is .Failed(why) { why.clone() } else { "" }
             Observer.run_end(outcome is .Interrupted, failed)
             if outcome is .Done(_) { 0u8 } else { 1u8 }
