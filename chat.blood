@@ -64,6 +64,8 @@ pub struct Chat {
     pub reveal: bool = false
     /// Images waiting for the next prompt.
     pub attached: u64 = 0
+    /// What `@` completes; listed when first needed.
+    pub files: Option<Vec<str>> = .None
 }
 
 pub fn new_chat() -> Chat {
@@ -71,7 +73,7 @@ pub fn new_chat() -> Chat {
 }
 
 /// The slash commands, as `name` and what it does.
-pub const COMMANDS: [(str, str); 15] = [
+pub const COMMANDS: [(str, str); 16] = [
     ("/help", "keys and commands"),
     ("/model", "pick a model, or /model provider/id"),
     ("/permissions", "show or set the mode: /permissions ask|auto|yolo"),
@@ -85,6 +87,7 @@ pub const COMMANDS: [(str, str); 15] = [
     ("/image", "attach an image: /image PATH"),
     ("/thinking", "how much to reason: /thinking off|low|medium|high"),
     ("/skills", "list skills, or /skills off|names|full|on NAME|off NAME"),
+    ("/paste", "attach the image on the clipboard (Ctrl+V)"),
     ("/expand", "show or fold all tool output (Ctrl+O)"),
     ("/quit", "leave"),
 ]
@@ -96,7 +99,7 @@ pub fn is_command(name: str) -> bool {
     false
 }
 
-pub const KEY_HELP: str = "Enter sends. Shift+Enter or Alt+Enter adds a line. Up/Down recall earlier prompts. PgUp/PgDn scroll. Shift+Tab cycles the thinking level. Ctrl+O unfolds all tool output; Alt+Up/Alt+Down choose one call and Ctrl+T unfolds it. Esc or Ctrl+C interrupts. Ctrl+C twice, Ctrl+D or /quit leaves."
+pub const KEY_HELP: str = "Enter sends. Shift+Enter or Alt+Enter adds a line. Up/Down recall earlier prompts. @ then Tab completes a file. Ctrl+V attaches the image on the clipboard. PgUp/PgDn scroll. Shift+Tab cycles the thinking level. Ctrl+O unfolds all tool output; Alt+Up/Alt+Down choose one call and Ctrl+T unfolds it. Esc or Ctrl+C interrupts. Ctrl+C twice, Ctrl+D or /quit leaves."
 
 pub struct Command {
     pub name: str
@@ -193,6 +196,8 @@ priv fn submit(mut c: Chat) {
     let text = c.input.text().trim().clone()
     if text.is_empty() { return }
     c.input.clear()
+    // Files made during a turn should be there for the next `@`.
+    c.files = .None
     if text == "exit" || text == "quit" || text == "/quit" {
         c.quit = true
         return
@@ -293,6 +298,30 @@ priv fn toggle_one(mut c: Chat) {
     }
 }
 
+/// True when an `@` is being typed and the files have not been listed yet.
+pub fn Chat.wants_files(c: Chat) -> bool {
+    c.files.is_none() && at_query(c.input.text()).is_some()
+}
+
+priv fn file_matches(c: Chat) -> Vec<str> {
+    let .Some(query) = at_query(c.input.text()) else { return [] }
+    let found: Vec<str> = []
+    if c.files is .Some(files) { found = match_files(files, query, 8) }
+    found
+}
+
+/// Tab after `@`: puts the best match in its place.
+priv fn complete_file(mut c: Chat) -> bool {
+    let .Some(query) = at_query(c.input.text()) else { return false }
+    let found = file_matches(c)
+    if found.len() == 0 { return false }
+    let text = c.input.text().clone()
+    let kept: str = text[0..text.len() - query.len()].clone()
+    let path = found[0].clone()
+    c.input.set_text("$kept$path${if path.ends_with("/") { "" } else { " " }}")
+    true
+}
+
 priv fn page(rows: u64) -> u64 {
     if rows > 8 { rows - 6 } else { 2 }
 }
@@ -338,6 +367,10 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
         c.expanded = !c.expanded
         return
     }
+    if ctrl && code == 'v' {
+        if !c.busy { c.submitted = .Some("/paste") }
+        return
+    }
     if ctrl && code == 't' {
         toggle_one(mut c)
         return
@@ -372,6 +405,7 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
         return
     }
     if code == terminal.KEY_TAB {
+        if complete_file(mut c) { return }
         let found = matching_commands(c.input.text(), c.extra)
         if found.len() > 0 { c.input.set_text("${found[0].0} ") }
         return
@@ -582,6 +616,10 @@ priv fn offered(c: Chat, width: u64, room: u64) -> Vec<Line> {
             let row: str = "${if chosen { "> " } else { "  " }}${c.picker[i]}"
             if row.len() > width { row = row[0..row.floor_char_boundary(width)].clone() }
             below.push(Line { kind: if chosen { .Prompt } else { .Note }, text: row })
+        }
+    } else if at_query(c.input.text()).is_some() {
+        for path in file_matches(c) {
+            below.push(Line { kind: .Note, text: "  $path" })
         }
     } else {
         let found = matching_commands(c.input.text(), c.extra)

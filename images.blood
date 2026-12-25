@@ -1,7 +1,10 @@
 /// Images sent with a prompt, as `data:` URLs in the message so a resumed session still has them.
 namespace blood_light
 
-pub const IMAGE_LIMIT: u64 = 5_000_000
+/// The most sent: 3.4 MB of file is 4.5 MB of base64, the limit pi uses.
+pub const IMAGE_LIMIT: u64 = 3_400_000
+/// The longest side sent, also pi's.
+pub const IMAGE_SIDE: u64 = 2000
 
 pub struct ImageError {
     pub reason: str
@@ -42,20 +45,115 @@ pub fn image_paths(text: str, home: str) -> Vec<str> {
         let end = raw.len()
         while end > 0 && ends_sentence(raw.byte(end - 1)) { end -= 1 }
         let word: str = raw[0..end].clone()
+        // `@shot.png` is a file asked for by name, relative or not.
+        let asked = word.starts_with("@")
+        if asked { word = word[1..word.len()].clone() }
         if !image_name(word) { continue }
-        if word.starts_with("/") || word.starts_with("./") || word.starts_with("~/") {
+        if asked || word.starts_with("/") || word.starts_with("./") || word.starts_with("~/") {
             found.push(expand_home(word, home))
         }
     }
     found
 }
 
-pub fn load_image(path: str) -> str needs { std.sys.Fs } fails { ImageError } {
-    let raw: Vec<u8> = try { std.sys.Fs.read(path)? } catch {
+priv fn big_endian(data: [u8], at: u64, bytes: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..bytes {
+        n = n * 256 + data[at + i].to_u64()
+    }
+    n
+}
+
+/// The longer side in pixels, or 0 when the header does not say (WebP).
+pub fn image_side(data: [u8]) -> u64 {
+    let mime = image_mime(data)
+    if mime == "image/png" && data.len >= 24 {
+        return std.num.max(big_endian(data, 16, 4), big_endian(data, 20, 4))
+    }
+    if mime == "image/gif" && data.len >= 10 {
+        return std.num.max(data[6].to_u64() + data[7].to_u64() * 256, data[8].to_u64() + data[9].to_u64() * 256)
+    }
+    if mime != "image/jpeg" { return 0 }
+    // Walk the segments to the one that starts the frame.
+    let at: u64 = 2
+    while at + 9 < data.len {
+        if data[at] != 255 { return 0 }
+        let marker = data[at + 1]
+        if marker == 255 {
+            at += 1
+            continue
+        }
+        if marker >= 192 && marker <= 207 && marker != 196 && marker != 200 && marker != 204 {
+            return std.num.max(big_endian(data, at + 5, 2), big_endian(data, at + 7, 2))
+        }
+        at += 2 + big_endian(data, at + 2, 2)
+    }
+    0
+}
+
+priv fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { ImageError } {
+    try { std.sys.Fs.read(path)? } catch {
         std.sys.IoError { kind, .. } => fail ImageError { reason: "cannot read $path: ${kind.message()}" },
     }
-    if raw.len() > IMAGE_LIMIT { fail ImageError { reason: "$path is ${raw.len()} bytes; images over $IMAGE_LIMIT are not resized here, so shrink it first" } }
-    let mime = image_mime(raw.view_of())
-    if mime.is_empty() { fail ImageError { reason: "$path is not a PNG, JPEG, GIF or WebP image" } }
-    "data:$mime;base64,${std.enc.base64_str(raw.view_of(), std.enc.Base64.Standard)}"
+}
+
+priv fn temp_name(extension: str) -> str needs { std.sys.Env, std.sys.Clock } {
+    let dir: str = std.sys.Env.var("TMPDIR") ?? "/tmp"
+    std.path.join(dir, "blood-light-${std.sys.Clock.now()}.$extension")
+}
+
+priv fn discard(path: str) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.remove(path)
+}
+
+priv fn ran(program: str, args: Vec<str>) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    try {
+        let done = std.sys.run_bytes(cmd, 100_000)?
+        done.status is .Code { code: 0 }
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+/// Shrinks with macOS's `sips`, as JPEG if the PNG is still too large.
+priv fn shrink(path: str, resizer: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { ImageError } {
+    let tries: [str; 2] = ["png", "jpeg"]
+    for format in tries {
+        let out = temp_name(format)
+        let args: Vec<str> = ["-Z", "$IMAGE_SIDE", "-s", "format", format.clone(), path.clone(), "--out", out.clone()]
+        if !ran(resizer, args) { break }
+        let small: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(out)?) } catch { std.sys.IoError { .. } => .None }
+        discard(out)
+        if small is .Some(bytes) {
+            if bytes.len() <= IMAGE_LIMIT { return bytes.clone() }
+        }
+    }
+    fail ImageError { reason: "$path is too large to send and could not be shrunk with $resizer" }
+}
+
+/// `path` as a `data:` URL, resized first when it is over the limits.
+pub fn load_image(path: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { ImageError } {
+    let raw = read_bytes(path)?
+    if image_mime(raw.view_of()).is_empty() { fail ImageError { reason: "$path is not a PNG, JPEG, GIF or WebP image" } }
+    if raw.len() > IMAGE_LIMIT || image_side(raw.view_of()) > IMAGE_SIDE { raw = shrink(path, "sips")? }
+    "data:${image_mime(raw.view_of())};base64,${std.enc.base64_str(raw.view_of(), std.enc.Base64.Standard)}"
+}
+
+/// Writes the clipboard's image to a new file with macOS's `osascript`, and returns its path.
+pub fn clipboard_image(program: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { ImageError } {
+    let path = temp_name("png")
+    let args: Vec<str> = [
+        "-e", "set picture to the clipboard as «class PNGf»",
+        "-e", "set out to open for access POSIX file \"$path\" with write permission",
+        "-e", "write picture to out",
+        "-e", "close access out",
+    ]
+    let there: bool = ran(program, args) && (std.sys.Fs.exists(path) ?? false)
+    if !there {
+        discard(path)
+        fail ImageError { reason: "there is no image on the clipboard, or this is not macOS" }
+    }
+    path
 }

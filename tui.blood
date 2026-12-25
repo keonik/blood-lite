@@ -49,7 +49,7 @@ pub service Screen {
     fn attached(count: u64);
 }
 
-pub layer Screen.Terminal(move inbox: std.sync.Channel<UiEvent>): Screen needs { std.sys.Env, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
+pub layer Screen.Terminal(move inbox: std.sync.Channel<UiEvent>): Screen needs { std.sys.Fs, std.sys.Env, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
     let ui: std.sync.Mutex<Ui> = new_lock(move inbox)
     defer close_ui(move ui)
 
@@ -248,13 +248,17 @@ priv fn receive_events(mut u: Ui) {
 }
 
 /// One turn of the screen: take in output, draw, wait, handle keys. `millis` 0 waits for input.
-priv fn step(mut u: Ui, millis: u64) needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
+priv fn step(mut u: Ui, millis: u64) needs { std.sys.Fs, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
     receive_events(mut u)
     if !u.host.is_tty() {
         u.chat.quit = true
         return
     }
     if u.rt.modes.want != 0 { let _ = u.host.apply(mut u.rt.modes) }
+    if u.chat.wants_files() {
+        u.chat.files = .Some(list_files("."))
+        u.dirty = true
+    }
     if u.chat.busy {
         let tick = u.host.now() / 120_000_000
         if tick != u.chat.tick {

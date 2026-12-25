@@ -171,7 +171,7 @@ test "slash commands: menu, completion and parsing" {
     assert command.name == "/model" && command.arg == "qwen"
     assert parse_command("/etc/hosts is wrong").is_none()
     assert parse_command("hello /model").is_none()
-    assert matching_commands("/", []).len() == 15
+    assert matching_commands("/", []).len() == 16
 }
 
 test "a saved session is redrawn" {

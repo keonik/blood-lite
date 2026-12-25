@@ -1,0 +1,68 @@
+/// The files `@` completes, found only when the first `@` is typed.
+namespace blood_light
+
+const FILE_LIMIT: u64 = 5000
+
+priv fn unlisted(name: str) -> bool {
+    name.starts_with(".") || name == "node_modules" || name == "target" || name == "vendor" || name == "dist" || name == "__pycache__"
+}
+
+/// Paths under `root`, relative to it, nearest first. Directories end in `/`.
+pub fn list_files(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let found: Vec<str> = []
+    let queue: Vec<str> = [""]
+    let at: u64 = 0
+    while at < queue.len() && found.len() < FILE_LIMIT {
+        let under = queue[at].clone()
+        at += 1
+        try {
+            let entries = std.sys.Fs.list(if under.is_empty() { root.clone() } else { std.path.join(root, under) })?
+            for entry in entries {
+                if unlisted(entry.name) || found.len() >= FILE_LIMIT { continue }
+                let path: str = "$under${entry.name}"
+                if entry.kind == std.sys.FileKind.Dir {
+                    found.push("$path/")
+                    queue.push("$path/")
+                } else {
+                    found.push(path)
+                }
+            }
+        } catch {
+            std.sys.IoError { .. } => {},
+        }
+    }
+    found
+}
+
+/// The word being typed, when it starts with `@`: what follows the `@`.
+pub fn at_query(input: str) -> Option<str> {
+    let start = input.len()
+    while start > 0 && input.byte(start - 1) != ' ' && input.byte(start - 1) != '\n' { start -= 1 }
+    if start >= input.len() || input.byte(start) != '@' { return .None }
+    let query: str = input[start + 1..input.len()].clone()
+    .Some(query)
+}
+
+/// Up to `most` paths holding `query`, those whose own name starts with it first.
+pub fn match_files(files: [str], query: str, most: u64) -> Vec<str> {
+    let wanted = lower_case(query)
+    let first: Vec<str> = []
+    let rest: Vec<str> = []
+    for i in 0..files.len {
+        if first.len() >= most { break }
+        let path = files[i].clone()
+        let low = lower_case(path)
+        if !low.contains(wanted) { continue }
+        let name: str = std.path.file_name(low) ?? low.clone()
+        if name.starts_with(wanted) || low.starts_with(wanted) {
+            first.push(path)
+        } else if rest.len() < most {
+            rest.push(path)
+        }
+    }
+    for path in rest {
+        if first.len() >= most { break }
+        first.push(path.clone())
+    }
+    first
+}

@@ -383,3 +383,62 @@ test "thinking: levels reach only the models that take them" {
     assert whole == "llama3:8b" && none.is_empty()
     assert claude_args(Choice { command: "claude", model: "haiku", thinking: "minimal" }, .Ask, "", "").contains("--effort")
 }
+
+test "@ completes files, found only once asked for" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/p/src")?
+        std.sys.Fs.make_dir_all("/p/node_modules/x")?
+        std.sys.write_text("/p/src/main.rs", "")?
+        std.sys.write_text("/p/README.md", "")?
+        std.sys.write_text("/p/.env", "")?
+        let files = list_files("/p")
+        assert files.len() == 3
+        assert match_files(files, "mai", 8)[0] == "src/main.rs"
+        assert (at_query("see @sr") ?? "-") == "sr"
+        assert at_query("a@b.com").is_none() && at_query("@x done").is_none()
+    }
+}
+
+test "@ and Tab in the box" {
+    let c = new_chat()
+    for i in 0..5 { key(mut c, "see @".byte(i).to_u32(), 0) }
+    assert c.wants_files()
+    c.files = .Some(["src/", "src/main.rs"])
+    key(mut c, 'm', 0)
+    assert shown(mut c).contains("  src/main.rs")
+    key(mut c, terminal.KEY_TAB, 0)
+    assert c.input.text() == "see @src/main.rs "
+    key(mut c, 'v', terminal.MOD_CTRL)
+    assert c.submitted is .Some("/paste")
+}
+
+const FAKE_OSASCRIPT: str = r#"#!/bin/sh
+here=${0%/*}
+[ -f "$here/empty" ] && exit 1
+for a in "$@"; do case "$a" in *'POSIX file'*) p=${a#*\"}; p=${p%%\"*}; printf 'x' > "$p";; esac; done
+"#
+
+test "images: size from the header, and the clipboard through a fake osascript" {
+    let png: [u8; 24] = [137, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 11, 184, 0, 0, 7, 208]
+    assert image_side(png) == 3000
+    let jpeg: [u8; 21] = [255, 216, 255, 224, 0, 4, 0, 0, 255, 192, 0, 17, 8, 1, 0, 2, 0, 3, 0, 0, 0]
+    assert image_side(jpeg) == 512
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.keep(move std.r#test.TempDir.with_prefix("bl-clip")?)
+        let fake = std.path.join(dir, "osascript")
+        std.sys.write_text(fake, FAKE_OSASCRIPT)?
+        let chmod = std.sys.command("chmod")
+        chmod.args = ["+x", fake.clone()]
+        let _ = std.sys.run_bytes(chmod, 100)?
+        let got: str = try { clipboard_image(fake)? } catch { ImageError { reason } => reason.clone() }
+        assert got.ends_with(".png")
+        std.sys.Fs.remove(got)?
+        std.sys.write_text(std.path.join(dir, "empty"), "")?
+        let none: bool = try {
+            let _ = clipboard_image(fake)?
+            false
+        } catch { ImageError { .. } => true }
+        assert none
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
