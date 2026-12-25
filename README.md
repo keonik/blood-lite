@@ -28,6 +28,7 @@ blood-lite                          # full-screen interface
 blood-lite --plain                  # line-by-line REPL; Ctrl+C cancels the turn, at the prompt it quits
 blood-lite -p "fix the failing test" # one task; final answer on stdout, exit 0 or 1
 blood-lite --resume <id>            # continue a session (also with -p)
+blood-lite serve                     # stay resident; see "Resident mode"
 blood-lite --model NAME --max-turns 50   # NAME is an id or provider/id
 blood-lite --permissions ask|auto|yolo
 blood-lite -p "..." --allow-bash 'blood test' --allow-path ../shared
@@ -163,6 +164,43 @@ entry says `"reasoning": true`, or it is a `Qwen4*` model on the built-in gatewa
 `extension_ui_request` with the options `yes`, `no` and `always`. `steer` and `follow_up` are
 queued for the next turn rather than injected into the running one. Not implemented: `fork`,
 `clone`, `bash`, `cycle_model`, `set_auto_compaction` and session statistics.
+
+## Resident mode and schedules
+
+`blood-lite serve` stays in the directory it was started in and listens on
+`~/.blood-lite/serve.sock` (`--socket PATH`), open to your user only. It speaks JSON-RPC 2.0, one
+request per connection, with `blood-lite call` as the client:
+
+```sh
+blood-lite serve &
+blood-lite call prompt 'what changed today?'   # also --resume ID
+blood-lite call status                          # or reload, stop
+```
+
+`~/.blood-lite/schedules.json` runs prompts on a timer:
+
+```json
+{"schedules": [{"name": "inbox", "every": "15m",
+                "precheck": "test -s inbox.txt && cat inbox.txt",
+                "prompt": "Deal with what is in inbox.txt."}]}
+```
+
+The `precheck` is a shell command. The model is called only if it exits 0, in a new session, with
+what the check printed added to the prompt. So a schedule that finds nothing costs no tokens.
+
+- Nothing can be asked, so what would prompt is refused: the default is `--permissions auto`, and
+  `serve` takes `--permissions`, `--allow-bash`, `--allow-path` and `--model`.
+- One run at a time: a long one delays other calls and schedules.
+- Only your own `schedules.json` is read, never a repository's.
+
+Idle for ten minutes (`bench/resident.py ./blood-lite 600`):
+
+| idle 600 s | RSS | CPU time |
+|---|---|---|
+| no schedules | 4.0 MB | 0.00 s |
+| one schedule every 60 s, check finds nothing | 4.2 MB | 0.01 s |
+
+`call` is answered in 4.4 ms (median of 10, replayed model).
 
 ## Worktrees
 

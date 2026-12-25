@@ -132,3 +132,16 @@ test "the old home directory is moved once, and never over a new one" {
         }
     }
 }
+
+test "serve: intervals, schedules, requests and the command line" {
+    assert parse_every("30s") == 30 && parse_every("15m") == 900 && parse_every("2h") == 7200 && parse_every("1d") == 86400
+    assert parse_every("45") == 45 && parse_every("") == 0 && parse_every("m") == 0 && parse_every("soon") == 0
+    let found = parse_schedules(std.bytes.of_str("{\"schedules\":[{\"name\":\"a\",\"every\":\"5m\",\"precheck\":\"true\",\"prompt\":\"go\"},{\"name\":\"b\",\"every\":\"0\",\"prompt\":\"no\"}]}"))?
+    assert found.len() == 1 && found[0].every_s == 300
+    let request = parse_rpc("{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"method\":\"prompt\",\"params\":{\"prompt\":\"hi\"}}")
+    assert request.id == "\"x\"" && request.method == "prompt" && request.prompt == "hi"
+    assert parse_rpc("garbage").method == "" && parse_rpc("garbage").id == "null"
+    assert parse_args(["serve", "--socket", "/tmp/s"])?.serve
+    let call = parse_args(["call", "prompt", "do it"])?
+    assert call.call == "prompt" && call.prompt == .Some("do it")
+}

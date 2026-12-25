@@ -8,6 +8,10 @@ const USAGE: str = """
                        [--plain] [--no-context-files] [--permissions ask|auto|yolo]
                        [--allow-bash PREFIX]... [--allow-path DIR]...
 
+      serve           stay resident on a unix socket, running schedules (--socket PATH)
+      call METHOD [PROMPT]
+                      ask a running server: prompt, status, reload or stop
+
       -p PROMPT       run one task, print the final answer, exit 0 (done) or 1
       --mode json     with -p: print the run as pi's JSON event stream (or --json)
       --mode rpc      serve pi's JSON protocol on stdin and stdout
@@ -55,6 +59,10 @@ pub struct Args {
     /// `text`, `json` or `rpc`.
     pub mode: str = "text"
     pub worktree: str = ""
+    pub serve: bool = false
+    /// The method of `call`, which talks to a running server.
+    pub call: str = ""
+    pub socket: str = ""
 }
 
 pub struct UsageError {
@@ -66,6 +74,21 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
     let i: u64 = 0
     while i < argv.len() {
         let flag = argv[i].clone()
+        if i == 0 && flag == "serve" {
+            args.serve = true
+            i += 1
+            continue
+        }
+        if i == 0 && flag == "call" {
+            if argv.len() < 2 { fail UsageError { reason: "call needs a method: prompt, status, reload or stop" } }
+            args.call = argv[1].clone()
+            i = 2
+            if argv.len() > 2 && !argv[2].starts_with("-") {
+                args.prompt = .Some(argv[2].clone())
+                i = 3
+            }
+            continue
+        }
         if flag == "-h" || flag == "--help" {
             args.help = true
             i += 1
@@ -86,7 +109,7 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             i += 1
             continue
         }
-        let known: [str; 11] = ["--worktree", "--mode", "--thinking", "-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills"]
+        let known: [str; 12] = ["--socket", "--worktree", "--mode", "--thinking", "-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills"]
         let found = false
         for k in known {
             if flag == k { found = true }
@@ -102,6 +125,8 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             args.prompt = .Some(value)
         } else if flag == "--resume" {
             args.resume = .Some(value)
+        } else if flag == "--socket" {
+            args.socket = value
         } else if flag == "--worktree" {
             args.worktree = value
         } else if flag == "--mode" {
@@ -154,6 +179,9 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
         }
         let home = env_or("HOME", ".")
         migrate_home(home)
+        if !args.call.is_empty() {
+            return provide { std.os.Libc, std.sys.Unix.Live } { call_server(args, home) }
+        }
         // Before anything looks at the working directory.
         if !args.worktree.is_empty() {
             try {
@@ -174,7 +202,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
             },
         }
         if args.permissions.is_empty() {
-            args.permissions = env_or("BLOOD_LITE_PERMISSIONS", if args.prompt.is_none() && args.mode != "rpc" { "ask" } else { "auto" })
+            args.permissions = env_or("BLOOD_LITE_PERMISSIONS", if args.prompt.is_none() && args.mode != "rpc" && !args.serve { "ask" } else { "auto" })
             if parse_mode(args.permissions).is_none() {
                 std.sys.Stdio.eprintln("blood-lite: BLOOD_LITE_PERMISSIONS is ask, auto or yolo")
                 return 2
@@ -194,8 +222,10 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
             let (model, level) = split_level(name)
             let choice = catalog.resolve(model)
             choice.thinking = if args.thinking.is_empty() { level } else { args.thinking.clone() }
-            let screen = args.mode == "text" && args.prompt.is_none() && !args.plain && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
-            if screen {
+            let screen = !args.serve && args.mode == "text" && args.prompt.is_none() && !args.plain && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
+            if args.serve {
+                serve(args, home, catalog, choice)
+            } else if screen {
                 run_screen(args, home, move catalog, move choice)
             } else if args.mode == "rpc" {
                 run_rpc(args, home, move catalog, move choice)
