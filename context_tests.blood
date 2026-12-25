@@ -135,7 +135,7 @@ test "the loop trims before asking and records usage" {
         Reply { content: "summary", finish: "stop" },
         Reply { content: "ok", finish: "stop", prompt_tokens: 700, completion_tokens: 5 },
     ]
-    provide { Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
+    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
         let session = Session.create("s", "loop")?
         history(mut session, 6, 4000)?
         let outcome = run_turn(mut session, mut yolo(), "go on", "sys", 3, 2000)?

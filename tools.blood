@@ -41,6 +41,49 @@ pub fn run_tool(name: str, arguments: str, judged: str) -> str needs { std.sys.F
     }
 }
 
+/// `read` on its own: it needs only the file system, so several can run at once.
+pub fn run_read(arguments: str, judged: str) -> str needs { std.sys.Fs } {
+    try {
+        let args = std.json.Cursor.new(std.bytes.of_str(arguments))
+        read_tool(target(args, judged)?, number(args, "offset", 1), number(args, "limit", READ_MAX_LINES))?
+    } catch {
+        BadArgs { reason } => "Error: $reason",
+        std.sys.IoError { path, kind } => "Error: $path: ${kind.message()}",
+    }
+}
+
+priv fn one_job(arguments: str, judged: str) -> str needs { std.sys.Fs } {
+    if arguments.is_empty() { "" } else { run_read(arguments, judged) }
+}
+
+/// The reads of `jobs`, `(arguments, judged path)`, four at a time, answered in order. Empty
+/// arguments are a call already refused, and yield nothing. (A recursive `fork` does not link.)
+pub fn read_all(jobs: Vec<(str, str)>) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while at < jobs.len() {
+        let four: Vec<(str, str)> = []
+        for i in at..at + 4 {
+            four.push(if i < jobs.len() { (jobs[i].0.clone(), jobs[i].1.clone()) } else { ("", "") })
+        }
+        let done: Vec<str> = scope {
+            let second = fork { one_job(four[1].0, four[1].1) }
+            let third = fork { one_job(four[2].0, four[2].1) }
+            let fourth = fork { one_job(four[3].0, four[3].1) }
+            let texts: Vec<str> = [one_job(four[0].0, four[0].1)]
+            texts.push(std.tasks.Task.join_ok(move second))
+            texts.push(std.tasks.Task.join_ok(move third))
+            texts.push(std.tasks.Task.join_ok(move fourth))
+            texts
+        }
+        for i in 0..4 {
+            if at + i < jobs.len() { out.push(done[i].clone()) }
+        }
+        at += 4
+    }
+    out
+}
+
 /// A required string argument.
 priv fn want(args: std.json.Cursor, key: str) -> str fails { BadArgs } {
     try {

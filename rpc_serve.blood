@@ -7,7 +7,7 @@ priv fn model_object(c: Choice) -> str {
 
 
 /// One command. A prompt runs to its end before the next command is read, except `abort`.
-priv fn act(line: str, mut work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { Commands, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn act(line: str, mut work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { std.tasks.Tasks, Commands, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let id = command_field(line, "id")
     let kind = command_field(line, "type")
     if kind == "prompt" || kind == "steer" || kind == "follow_up" {
@@ -137,7 +137,7 @@ pub fn rpc_images(line: str) -> Vec<str> {
     found
 }
 
-priv fn serve_rpc(args: Args, home: str, catalog: Catalog) -> u8 needs { Commands, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+priv fn serve_rpc(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tasks, Commands, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
     try {
         let Setup { work, session, policy } = set_up(args, home, catalog)?
         while !Commands.closed() {

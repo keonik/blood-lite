@@ -6,7 +6,7 @@ test "json mode: a turn as pi's events" {
         Reply { finish: "tool_calls", tool_calls: [ToolCall { id: "a", name: "read", arguments: "{\"path\":\"f\"}" }] },
         Reply { content: "done", finish: "stop" },
     ]
-    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, Interrupt.Never, Approver.Never, Model.Script(move script) } {
+    provide { std.tasks.PoolTasks, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, Interrupt.Never, Approver.Never, Model.Script(move script) } {
         provide { std.sys.Stdio.Keep } {
             provide { Observer.Json } {
                 std.sys.write_text("f", "content")?

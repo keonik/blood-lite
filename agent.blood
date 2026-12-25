@@ -61,7 +61,7 @@ pub fn run_turn(
     system: str,
     max_turns: u64,
     window: u64,
-) -> Outcome needs { Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+) -> Outcome needs { Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let choice = Model.choice()
     if choice.kind == .ClaudeCli {
         // Claude Code has its own instructions for its own tools; it gets only what we add to ours.
@@ -109,6 +109,19 @@ pub fn run_turn(
             return .Done(reply.content.clone())
         }
 
+        if parallel_reads(policy, calls) && !Interrupt.pending() {
+            for call in calls {
+                Observer.tool_started(call.id, call.name, call.arguments)
+            }
+            let outputs = perform_reads(mut policy, mut session, calls)?
+            for i in 0..calls.len() {
+                Observer.tool_finished(calls[i].id, outputs[i])
+                session.add(tool_message(calls[i].id, outputs[i]))?
+            }
+            Observer.turn_end()
+            if Interrupt.pending() { return .Interrupted }
+            continue
+        }
         for call in calls {
             Observer.tool_started(call.id, call.name, call.arguments)
             // Every call gets an answer, even after Ctrl+C, so the history stays valid.

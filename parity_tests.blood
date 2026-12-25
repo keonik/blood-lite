@@ -192,7 +192,7 @@ test "always answers come back with the session, where they were given" {
         Reply { finish: "tool_calls", tool_calls: [ToolCall { id: "a", name: "bash", arguments: "{\"command\":\"make build\"}" }] },
         Reply { content: "ok", finish: "stop" },
     ]
-    provide { Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Always]), Model.Script(move script) } {
+    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Always]), Model.Script(move script) } {
         let session = Session.create("s", "g")?
         let base = Policy { mode: Mode.Ask, cwd: "/work", can_prompt: true }
         let policy = base.clone()

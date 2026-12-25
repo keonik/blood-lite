@@ -419,6 +419,10 @@ Choices worth knowing:
   when the command ends, so `server &` does not outlive the call.
 - A request that fails before any reply (connection refused, 429, 502-504) is retried after 2, 5
   and 15 s.
+- A reply made only of `read` calls runs them four at a time, after each has passed the gate in
+  turn. `bash`, writes and anything a hook watches stay serial. On local files this buys little:
+  ten reads took 1.80 ms against 2.01 ms serially at 2 KB each, and 3.13 against 3.46 ms at 50 KB
+  (`bench/reads.py`, median of 30). It matters only where a read is slow.
 - Every tool call gets a result, even after Ctrl+C, and `--resume` fills in any that a killed
   process left unanswered, because the API rejects a history with open calls.
 - A reply cut off by the token limit never runs its half-written tool calls.

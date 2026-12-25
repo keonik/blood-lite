@@ -314,6 +314,38 @@ pub fn extension_command(extensions: Vec<Extension>, name: str, args: str, cwd: 
     .None
 }
 
+/// Whether these calls may run at once: all `read`, and no hook that has to see them in turn.
+pub fn parallel_reads(policy: Policy, calls: Vec<ToolCall>) -> bool {
+    if calls.len() < 2 { return false }
+    for call in calls {
+        if call.name != "read" { return false }
+    }
+    for ext in policy.extensions {
+        if ext.events.contains("tool_call".clone()) || ext.events.contains("tool_result".clone()) { return false }
+    }
+    true
+}
+
+/// Gates each read in turn, so prompts come one at a time, then reads the allowed ones together.
+pub fn perform_reads(
+    mut policy: Policy,
+    mut session: Session,
+    calls: Vec<ToolCall>,
+) -> Vec<str> needs { Approver, Interrupt, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let jobs: Vec<(str, str)> = []
+    let refused: Vec<str> = []
+    for call in calls {
+        let gated = gate(mut policy, mut session, call.name, call.arguments)?
+        refused.push(gated.refusal.clone())
+        jobs.push(if gated.allowed { (call.arguments.clone(), gated.path.clone()) } else { ("", "") })
+    }
+    let out = read_all(jobs)
+    for i in 0..out.len() {
+        if !refused[i].is_empty() { out[i] = refused[i].clone() }
+    }
+    out
+}
+
 /// One tool call: the hooks, the gate, the tool, the hooks again.
 pub fn perform(
     mut policy: Policy,

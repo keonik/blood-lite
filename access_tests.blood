@@ -114,7 +114,7 @@ test "one-shot: a read outside is denied with the reason, a rule for cat does no
         calls("bash", "{\"command\":\"cat .env\"}"),
         says("done"),
     ]
-    provide { Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Yes, .Yes]), Model.Script(move script) } {
+    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Yes, .Yes]), Model.Script(move script) } {
         std.sys.Fs.make_dir_all("/work")?
         let session = Session.create("s", "read")?
         let policy = Policy { mode: Mode.Auto, cwd: "/work" }
@@ -127,7 +127,7 @@ test "one-shot: a read outside is denied with the reason, a rule for cat does no
 
 test "always on a read grants reading only" {
     let script: Vec<Reply> = [calls("read", "{\"path\":\"/x/a\"}"), calls("write", "{\"path\":\"/x/a\",\"content\":\"2\"}"), says("done")]
-    provide { Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Always]), Model.Script(move script) } {
+    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Always]), Model.Script(move script) } {
         std.sys.Fs.make_dir_all("/x")?
         std.sys.write_text("/x/a", "1")?
         let session = Session.create("s", "always")?

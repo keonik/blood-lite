@@ -75,3 +75,27 @@ test "mcp: one lazy tool over a stdio server, gated" {
         }
     }
 }
+
+test "consecutive reads run together and answer in order, refusals in place" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        provide { Interrupt.Never, std.sys.Stdio.Null, Approver.Never } {
+            let home = scratch("reads")?
+            std.sys.write_text("$home/a", "first\n")?
+            std.sys.write_text("$home/b", "second\n")?
+            std.sys.write_text("$home/.env", "K=1\n")?
+            let session = Session.create("$home/sessions", "s1")?
+            let policy = Policy { mode: .Auto, cwd: std.sys.Fs.resolve(home)? }
+            let calls: Vec<ToolCall> = []
+            for path in ["b", ".env", "a", "missing", "a"] {
+                calls.push(ToolCall { id: "c", name: "read", arguments: "{\"path\":\"$path\"}" })
+            }
+            assert parallel_reads(policy, calls)
+            let out = perform_reads(mut policy, mut session, calls)?
+            assert out.len() == 5 && out[0] == "second\n" && out[2] == "first\n" && out[4] == "first\n"
+            assert out[1].contains("permission denied") && out[3].starts_with("Error: ")
+            calls.push(ToolCall { id: "d", name: "bash", arguments: "{}" })
+            assert !parallel_reads(policy, calls)
+            let _ = std.sys.Process.run_status(remove_dir(home))?
+        }
+    }
+}

@@ -154,7 +154,7 @@ test "symlinks are followed, dangling ones too" {
 
 test "one-shot: a denied write tells the model why and nothing is written" {
     let script: Vec<Reply> = [calls("write", "{\"path\":\"/etc/x\",\"content\":\"1\"}"), says("it was denied")]
-    provide { Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([]), Model.Script(move script) } {
+    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([]), Model.Script(move script) } {
         let session = Session.create("s", "deny")?
         let rules = Policy { mode: Mode.Auto, cwd: "/work" }
         assert done_text(run_turn(mut session, mut rules, "go", "sys", 5, 131072)?) == "done: it was denied"
@@ -170,7 +170,7 @@ test "one-shot: a denied write tells the model why and nothing is written" {
 
 test "one-shot: a command that would ask is denied" {
     let script: Vec<Reply> = [calls("bash", "{\"command\":\"rm -rf x\"}"), says("ok")]
-    provide { Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Yes]), Model.Script(move script) } {
+    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Yes]), Model.Script(move script) } {
         let session = Session.create("s", "cmd")?
         let rules = Policy { mode: Mode.Auto, cwd: "/work" }
         let _ = run_turn(mut session, mut rules, "go", "sys", 5, 131072)?
@@ -186,7 +186,7 @@ test "prompting: yes, no and always" {
         calls("write", "{\"path\":\"c\",\"content\":\"4\"}"),
         says("done"),
     ]
-    provide { Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Yes, .No, .Always]), Model.Script(move script) } {
+    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Yes, .No, .Always]), Model.Script(move script) } {
         std.sys.Fs.make_dir_all("/work")?
         let session = Session.create("s", "ask")?
         let rules = Policy { mode: Mode.Ask, cwd: "/work", can_prompt: true }

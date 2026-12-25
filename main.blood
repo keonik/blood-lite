@@ -359,7 +359,7 @@ priv fn prepare(work: Workspace, mut session: Session, typed: str) -> str needs 
     prompt
 }
 
-priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } {
+priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tasks, Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } {
     try {
         // Setup may ask whether to trust the project's permission file.
         let Setup { work, session, policy } = provide { Approver.Tty, Interrupt.Signal } { set_up(args, home, catalog)? }
@@ -413,7 +413,7 @@ priv fn run_screen(args: Args, home: str, move catalog: Catalog, move choice: Ch
     status
 }
 
-priv fn session_on_screen(args: Args, home: str, catalog: Catalog, mut id: str) -> u8 needs { Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
+priv fn session_on_screen(args: Args, home: str, catalog: Catalog, mut id: str) -> u8 needs { std.tasks.Tasks, Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
     try {
         // Setup may ask a question, which the status line should already describe.
         let first = Model.choice()
@@ -461,7 +461,7 @@ priv fn describe(work: Workspace, session: Session, policy: Policy) needs { Scre
     Screen.attached(session.attach.len())
 }
 
-priv fn converse(mut work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+priv fn converse(mut work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { std.tasks.Tasks, Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
     while true {
         describe(work, session, policy)
         let .Some(typed) = Screen.prompt() else { break }
@@ -853,7 +853,7 @@ priv fn build_policy(args: Args, cwd: str, home: str) -> Policy needs { Approver
     policy
 }
 
-priv fn turn(mut session: Session, mut policy: Policy, prompt: str, system: str, max_turns: u64) -> Outcome needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+priv fn turn(mut session: Session, mut policy: Policy, prompt: str, system: str, max_turns: u64) -> Outcome needs { std.tasks.Tasks, Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
     // Ctrl+C is watched only while a turn runs; at the prompt it quits as usual.
     provide { Interrupt.Signal, Approver.Tty, Observer.Lines } {
         run_turn(mut session, mut policy, prompt, system, max_turns, Model.choice().window)?
@@ -875,7 +875,7 @@ priv fn report_usage(session: Session) needs { std.sys.Stdio } {
     }
 }
 
-priv fn one_shot(mut session: Session, mut policy: Policy, task: str, system: str, max_turns: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+priv fn one_shot(mut session: Session, mut policy: Policy, task: str, system: str, max_turns: u64) -> u8 needs { std.tasks.Tasks, Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
     let outcome = turn(mut session, mut policy, task, system, max_turns)?
     report(outcome, max_turns)
     report_usage(session)
@@ -889,7 +889,7 @@ priv fn one_shot(mut session: Session, mut policy: Policy, task: str, system: st
     }
 }
 
-priv fn repl(work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } fails { std.sys.IoError } {
+priv fn repl(work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) -> u8 needs { std.tasks.Tasks, Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } fails { std.sys.IoError } {
     let pending = std.bytes.Bytes.new()
     while true {
         std.sys.Stdio.write_out(std.bytes.of_str("> "))?
@@ -950,7 +950,7 @@ priv fn run_json(args: Args, home: str, move catalog: Catalog, move choice: Choi
     }
 }
 
-priv fn json_run(args: Args, home: str, catalog: Catalog, cwd: str) -> u8 needs { Model, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
+priv fn json_run(args: Args, home: str, catalog: Catalog, cwd: str) -> u8 needs { std.tasks.Tasks, Model, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
     try {
         // Nothing can be asked in this mode, so the terminal approver is never reached.
         let Setup { work, session, policy } = provide { Approver.Tty, Interrupt.Signal } { set_up(args, home, catalog)? }
