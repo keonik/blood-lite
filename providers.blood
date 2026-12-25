@@ -133,7 +133,6 @@ pub fn gateway_provider(base_url: str, api_key: str) -> Provider {
         name: "gateway",
         base_url: base_url.clone(),
         api_key: api_key.clone(),
-        models: [ModelSpec { id: "local/chat", images: true }],
     }
 }
 
@@ -170,15 +169,24 @@ pub fn parse_model_list(raw: [u8]) -> Vec<ModelSpec> {
     found
 }
 
-/// What is known about the local gateway's own models and the server's list does not say.
-pub fn Provider.hint(mut p: Provider) {
-    for i in 0..p.models.len() {
-        if p.models[i].id.starts_with("Qwen4") {
-            p.models[i].reasoning = true
-            p.models[i].qwen = true
-            p.models[i].images = true
+/// Whether there is a server to talk to, or `name` is one of Claude Code's own models.
+pub fn Catalog.usable(c: Catalog, name: str) -> bool {
+    for provider in c.providers {
+        if provider.kind == .OpenAi { return true }
+        if name.starts_with("${provider.name}/") { return true }
+        for spec in provider.models {
+            if spec.id == name { return true }
         }
     }
+    false
+}
+
+/// The first model listed that is not an embedding one; empty when there is none.
+pub fn Provider.first_model(p: Provider) -> str {
+    for spec in p.models {
+        if !spec.id.contains("embed") { return spec.id.clone() }
+    }
+    ""
 }
 
 pub const LEVELS: [str; 6] = ["off", "minimal", "low", "medium", "high", "xhigh"]

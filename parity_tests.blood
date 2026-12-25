@@ -13,7 +13,7 @@ priv fn shown(mut c: Chat) -> str {
 }
 
 priv fn catalog() -> Catalog needs { std.sys.Env } {
-    let raw = "{\"default\":\"local/chat\",\"providers\":{\"here\":{\"baseUrl\":\"http://x/v1/\",\"apiKey\":\"$$BL_TEST_KEY\",\"models\":[{\"id\":\"local/chat\",\"contextWindow\":32000,\"input\":[\"text\",\"image\"]},{\"id\":\"small\"}]},\"there\":{\"baseUrl\":\"http://y/v1\",\"models\":[{\"id\":\"small\",\"contextWindow\":9000}]},\"cc\":{\"type\":\"claude-cli\",\"models\":[{\"id\":\"haiku\",\"contextWindow\":200000}]}}}"
+    let raw = "{\"default\":\"local/model\",\"providers\":{\"here\":{\"baseUrl\":\"http://x/v1/\",\"apiKey\":\"$$BL_TEST_KEY\",\"models\":[{\"id\":\"local/model\",\"contextWindow\":32000,\"input\":[\"text\",\"image\"]},{\"id\":\"small\"}]},\"there\":{\"baseUrl\":\"http://y/v1\",\"models\":[{\"id\":\"small\",\"contextWindow\":9000}]},\"cc\":{\"type\":\"claude-cli\",\"models\":[{\"id\":\"haiku\",\"contextWindow\":200000}]}}}"
     try { parse_catalog(std.bytes.of_str(raw))? } catch {
         ConfigError { reason } => Catalog { default_model: reason.clone() },
     }
@@ -22,11 +22,11 @@ priv fn catalog() -> Catalog needs { std.sys.Env } {
 test "providers: config, resolving names and windows" {
     provide { std.sys.Host } {
         let c = catalog()
-        assert c.default_model == "local/chat"
+        assert c.default_model == "local/model"
         assert c.providers.len() == 3
         assert c.providers[0].base_url == "http://x/v1"
         // Ids may hold a slash, so a listed id wins over reading it as provider/id.
-        let first = c.resolve("local/chat")
+        let first = c.resolve("local/model")
         assert first.provider == "here"
         assert first.window == 32000
         assert first.images
@@ -377,8 +377,8 @@ test "thinking: levels reach only the models that take them" {
     assert request_body(off, [], false).contains("enable_thinking\":false")
     assert thinking_params(Choice { model: "m", thinking: "off", reasoning: true }).is_empty()
     assert next_level("xhigh") == "off" && next_level("") == "off" && next_level("low") == "medium"
-    let (model, level) = split_level("local/chat:low")
-    assert model == "local/chat" && level == "low"
+    let (model, level) = split_level("local/model:low")
+    assert model == "local/model" && level == "low"
     let (whole, none) = split_level("llama3:8b")
     assert whole == "llama3:8b" && none.is_empty()
     assert claude_args(Choice { command: "claude", model: "haiku", thinking: "minimal" }, Policy { mode: .Ask, cwd: "/w" }, "", "").contains("--effort")
@@ -450,4 +450,16 @@ test "claude gets the permission mode, the grants and the secret deny list" {
     assert args.contains("Edit(//o/out/**)") && args.contains("Read(//s/skill/**)")
     assert args.contains("--disallowedTools") && args.contains("Read(//**/.env*)") && args.contains("Edit(//**/.ssh/**)")
     assert !claude_args(Choice { command: "claude" }, Policy { mode: .Yolo, cwd: "/w" }, "", "").contains("--allowedTools")
+}
+
+test "providers: nothing is assumed about where the model is" {
+    let none = Catalog {}
+    none.providers.push(claude_provider())
+    assert !none.usable("") && !none.usable("llama3")
+    assert none.usable("haiku") && none.usable("claude-code/sonnet")
+    let some = Catalog {}
+    some.providers.push(gateway_provider("http://x/v1", ""))
+    assert some.usable("") && some.providers[0].first_model() == ""
+    some.providers[0].merge(parse_model_list(std.bytes.of_str("{\"data\":[{\"id\":\"nomic-embed-text\"},{\"id\":\"llama3\"}]}")))
+    assert some.providers[0].first_model() == "llama3"
 }

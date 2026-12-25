@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Real tasks with a real model, scored by scripts. Kept apart from the replay numbers.
 
-    BLOOD_LITE_API_KEY=... python3 -I bench/live.py ./blood-lite [--repeats 3] [--claude] [--out FILE]
+    BLOOD_LITE_BASE_URL=... BLOOD_LITE_MODEL=... python3 -I bench/live.py ./blood-lite [--repeats 3] [--claude] [--out FILE]
 
-blood-lite, pi and opencode use one model (local/chat) through the gateway, behind bench/proxy.py
-so their requests are counted alike. --claude adds Claude Code on haiku under your own login, a
+blood-lite, pi and opencode use the same model, BLOOD_LITE_MODEL on the server at BLOOD_LITE_BASE_URL
+(with BLOOD_LITE_API_KEY if it wants one), behind bench/proxy.py so their requests are counted alike. --claude adds Claude Code on haiku under your own login, a
 different model, to be read apart. Everything may run anything inside a throwaway directory.
 """
 import argparse
@@ -28,7 +28,7 @@ parser.add_argument("--claude", action="store_true")
 parser.add_argument("--only", default="")
 parser.add_argument("--out", default="")
 args = parser.parse_args()
-MODEL = "local/chat"
+MODEL = os.environ["BLOOD_LITE_MODEL"]
 work = os.path.realpath(tempfile.mkdtemp(prefix="bl-live-", dir="/tmp"))
 
 

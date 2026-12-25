@@ -1,7 +1,7 @@
 # Harness survey for Blood Lite
 
 Researched 2026-12-25. "Claim" means the project says so and it was not checked here. "Measured"
-means run on Glazed (Apple silicon, macOS 27.3, git 2.54), with all scratch work in `/tmp` and
+means run on an Apple M4 Max Mac Studio (macOS 27.3, git 2.54), with all scratch work in `/tmp` and
 removed afterwards. Star counts and release sizes are from the GitHub, npm and PyPI APIs that day.
 
 ## Short version
@@ -10,7 +10,7 @@ removed afterwards. Star counts and release sizes are from the GitHub, npm and P
    binary, about 1 MB RSS and under 2 ms start. Bloodborne, a Blood port of pi, measured 0.6 ms
    `--version`. Boast about something users feel: overhead per turn, tokens per request, many agents
    at once, and instant forks.
-2. **No Blood-written worktree manager turned up.** What the owner remembers is most likely
+2. **No Blood-written worktree manager turned up.** The tool people usually mean is most likely
    [anomalyco/rift](https://github.com/anomalyco/rift) (Anomaly's copy-on-write tool, written in
    Rust) or the "zero-cost worktrees" line in Blood's announcement.
 3. Top five to build: a replay server and `--json` events (the proof), parallel read-only tools,
@@ -250,4 +250,4 @@ memory, Y ms less overhead per turn and Z% fewer input tokens."
 - Amp, Cursor and Manus are closed and were checked thinly.
 - Sizes compare different things (compressed download, unpacked package, wheel without runtime);
   each is labelled, and the benchmark plan's install-size row is what would settle it.
-- Blood Lite's own numbers are quoted from its README, which is changing under another worker.
+- Blood Lite's own numbers are quoted from its README as it stood that day; it has changed since.

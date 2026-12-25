@@ -18,7 +18,8 @@ const USAGE: str = """
       --resume ID     continue a saved session
       --worktree NAME work in a copy-on-write git worktree of this repository, made if missing
       --model NAME    a model id or provider/id (else BLOOD_LITE_MODEL, else the
-                      default in ~/.blood-lite/models.json, else local/chat)
+                      default in ~/.blood-lite/models.json, else the
+                      first the server lists)
       --max-turns N   model requests allowed per prompt (default 30)
       --plain         line-by-line REPL instead of the full-screen interface
       --no-context-files
@@ -36,10 +37,23 @@ const USAGE: str = """
     themes: /theme blood (red, the default), plain, light, mono, or a JSON file in
             ~/.blood-lite/themes/; "theme" in settings.json sets it for good
 
-    env: BLOOD_LITE_BASE_URL (default http://127.0.0.1:4010/v1),
+    env: BLOOD_LITE_BASE_URL (an OpenAI-compatible URL; needed unless models.json has one),
          BLOOD_LITE_MODEL, BLOOD_LITE_API_KEY,
          BLOOD_LITE_CONTEXT_WINDOW (tokens; else what /v1/models says, else 131072),
          BLOOD_LITE_PERMISSIONS (ask|auto|yolo)
+    """
+
+/// Printed when nothing says where a model is. No address is assumed.
+const SETUP: str = """
+    blood-lite: no model server is set. Point it at any OpenAI-compatible endpoint:
+
+      export BLOOD_LITE_BASE_URL=http://localhost:11434/v1    # Ollama
+      export BLOOD_LITE_BASE_URL=http://localhost:1234/v1     # LM Studio
+      export BLOOD_LITE_BASE_URL=https://api.example.com/v1   # any other, with BLOOD_LITE_API_KEY
+
+    The model is the first the server lists, or --model / BLOOD_LITE_MODEL.
+    For more than one server, or to keep it set, write ~/.blood-lite/models.json (see the README).
+    With Claude Code installed, --model sonnet (or opus, haiku) needs no server.
     """
 
 pub struct Args {
@@ -210,14 +224,22 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
         }
         let name = env_or("BLOOD_LITE_MODEL", catalog.default_model)
         if args.model is .Some(m) { name = m.clone() }
-        if name.is_empty() { name = if catalog.providers[0].models.len() > 0 { catalog.providers[0].models[0].id.clone() } else { "local/chat" } }
+        let (asked, _) = split_level(name)
+        if !catalog.usable(asked) {
+            std.sys.Stdio.eprintln(SETUP)
+            return 2
+        }
         let client = client_config()
         provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(client), std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
             for i in 0..catalog.providers.len() {
                 if catalog.providers[i].kind != .OpenAi { continue }
                 let listed = fetch_models(catalog.providers[i].base_url, catalog.providers[i].api_key)
                 catalog.providers[i].merge(listed)
-                if catalog.providers[i].name == "gateway" { catalog.providers[i].hint() }
+            }
+            if name.is_empty() { name = catalog.providers[0].first_model() }
+            if name.is_empty() {
+                std.sys.Stdio.eprintln("blood-lite: ${catalog.providers[0].base_url}/models lists no model; is the server running? Name one with --model or BLOOD_LITE_MODEL")
+                return 2
             }
             let (model, level) = split_level(name)
             let choice = catalog.resolve(model)
@@ -245,8 +267,8 @@ priv fn trim_slash(url: str) -> str {
     if url.ends_with("/") { url[0..url.len() - 1].clone() } else { url.clone() }
 }
 
-/// The providers from `~/.blood-lite/models.json`, or the local gateway alone, plus Claude Code
-/// when the `claude` program is installed.
+/// The providers from `~/.blood-lite/models.json`, or the one at `BLOOD_LITE_BASE_URL`, plus Claude
+/// Code when the `claude` program is installed.
 priv fn read_catalog(home: str) -> Catalog needs { std.sys.Env, std.sys.Fs } fails { ConfigError } {
     let file = std.path.join(home, ".blood-lite/models.json")
     let catalog = Catalog {}
@@ -259,7 +281,7 @@ priv fn read_catalog(home: str) -> Catalog needs { std.sys.Env, std.sys.Fs } fai
     let base = env_or("BLOOD_LITE_BASE_URL", "")
     let key = env_or("BLOOD_LITE_API_KEY", "")
     if catalog.providers.len() == 0 {
-        catalog.providers.push(gateway_provider(trim_slash(env_or("BLOOD_LITE_BASE_URL", "http://127.0.0.1:4010/v1")), key))
+        if !base.is_empty() { catalog.providers.push(gateway_provider(trim_slash(base), key)) }
     } else {
         // The environment's address and key are for the first provider only, never the others.
         if !base.is_empty() { catalog.providers[0].base_url = trim_slash(base) }

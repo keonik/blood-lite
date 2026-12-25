@@ -1,18 +1,22 @@
 """A logging pass-through to an OpenAI-compatible server, so every contender's requests and tokens
-are counted the same way. It adds the key, so no contender's configuration holds it."""
+are counted the same way. It adds the key, so no contender's configuration holds it.
+The real server is BLOOD_LITE_BASE_URL."""
 import http.client
 import json
 import os
 import threading
+from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class Proxy(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, upstream=("127.0.0.1", 4010)):
+    def __init__(self):
         super().__init__(("127.0.0.1", 0), Handler)
-        self.upstream, self.key, self.rows, self.lock = upstream, os.environ["BLOOD_LITE_API_KEY"], [], threading.Lock()
+        upstream = urlsplit(os.environ["BLOOD_LITE_BASE_URL"])
+        self.upstream, self.base, self.secure = upstream.netloc, upstream.path.rstrip("/"), upstream.scheme == "https"
+        self.key, self.rows, self.lock = os.environ.get("BLOOD_LITE_API_KEY", "x"), [], threading.Lock()
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
     @property
@@ -28,9 +32,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def forward(self, method, body=None):
-        upstream = http.client.HTTPConnection(*self.server.upstream, timeout=600)
+        connect = http.client.HTTPSConnection if self.server.secure else http.client.HTTPConnection
+        upstream = connect(self.server.upstream, timeout=600)
         headers = {"Authorization": f"Bearer {self.server.key}", "Content-Type": "application/json"}
-        upstream.request(method, self.path, body, headers)
+        upstream.request(method, self.server.base + self.path.removeprefix("/v1"), body, headers)
         response = upstream.getresponse()
         self.send_response(response.status)
         self.send_header("Content-Type", response.getheader("Content-Type", "application/json"))

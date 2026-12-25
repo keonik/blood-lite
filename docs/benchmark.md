@@ -1,6 +1,6 @@
 # Blood Lite against other agents
 
-*Measured, not vibed.* Glazed, Apple M4 Max, 16 cores, 128 GB, macOS 27.3.1, 2026-12-25.
+*Measured, not vibed.* An Apple M4 Max Mac Studio, 16 cores, 128 GB, macOS 27.3.1, 2026-12-25.
 
 | agent | version |
 |---|---|
@@ -83,11 +83,12 @@ its 10 and 25 as rough.
 
 ## Live track
 
-`python3 -I bench/live.py ./blood-lite --repeats 5 --claude`: five small tasks (look up a value,
+`python3 -I bench/live.py ./blood-lite --repeats 5 --claude` (with `BLOOD_LITE_BASE_URL` and
+`BLOOD_LITE_MODEL` set): five small tasks (look up a value,
 write and run a script, fix a bug, find a definition, rename a function), each checked by a script,
 five times each. Raw rows: [live.json](../bench/results/live.json).
 
-Same model, `local/chat` (Qwen4-35B), through one counting proxy:
+Same model, a locally served Qwen4-35B, through one counting proxy:
 
 | 25 tasks | passed | median task | total time | requests | prompt tokens | of which cached | output tokens |
 |---|---|---|---|---|---|---|---|
@@ -95,7 +96,7 @@ Same model, `local/chat` (Qwen4-35B), through one counting proxy:
 | pi | 25 | 2.7 s | 67 s | 91 | 167,648 | 138,411 | 5,713 |
 | opencode | 25 | 3.2 s | 143 s | 107 | 549,040 | 529,939 | 5,390 |
 
-Claude Code, **a different model** (`haiku`, your own login, its own token count), so this row is not
+Claude Code, **a different model** (`haiku`, its own login, its own token count), so this row is not
 a comparison of like with like:
 
 | 25 tasks | passed | median task | total time | prompt tokens | of which cached | output tokens |

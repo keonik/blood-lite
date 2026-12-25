@@ -1,6 +1,6 @@
 # End-to-end run
 
-One-shot mode, model `local/chat` (Qwen3.6 35B) through the local gateway, in an empty temp directory.
+One-shot mode, model `local/chat` (Qwen3.6 35B) from a local server, in an empty temp directory.
 Recorded 2026-12-24. Exit code 0.
 
 ```

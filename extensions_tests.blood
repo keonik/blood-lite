@@ -19,7 +19,7 @@ test "extensions: manifest, tool, hook, command and the gate" {
         install(home)?
         let extensions = load_extensions(home)
         assert extensions.len() == 1 && extensions[0].tools.len() == 1
-        let choice = catalog().resolve("local/chat")
+        let choice = catalog().resolve("local/model")
         choice.extra_tools = extension_specs(extensions)
         let body = request_body(choice, [user_message("x")], true)
         let tools = std.json.Cursor.new(std.bytes.of_str(body)).field("tools")?

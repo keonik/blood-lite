@@ -16,7 +16,7 @@ Blood Lite was called Blood Light. The first run moves an existing `~/.blood-lig
 
 ## The numbers
 
-Against the other agents on one Apple M4 Max, with a scripted model so only the agent is timed.
+Against the other agents on one Apple M4 Max Mac Studio, with a scripted model so only the agent is timed.
 [Method, caveats and every row](docs/benchmark.md).
 
 | | Blood Lite | best of pi, opencode, Claude Code, Codex |
@@ -31,9 +31,23 @@ Against the other agents on one Apple M4 Max, with a scripted model so only the 
 ## Build
 
 ```sh
-blood test                                      # 102 tests, no model or claude needed
+blood test                                      # 103 tests, no model or claude needed
 blood build blood_lite.main -o blood-lite     # needs Clang 16+
 ```
+
+## Set up
+
+Blood Lite assumes no server. Point it at any OpenAI-compatible endpoint whose model can call tools:
+
+```sh
+export BLOOD_LITE_BASE_URL=http://localhost:11434/v1    # Ollama
+export BLOOD_LITE_BASE_URL=http://localhost:1234/v1     # LM Studio
+export BLOOD_LITE_BASE_URL=https://api.example.com/v1   # any other, with BLOOD_LITE_API_KEY
+blood-lite --model qwen3:8b                              # or let it take the first one listed
+```
+
+With nothing set it says so and exits. With Claude Code installed, `--model sonnet` (or `opus`,
+`haiku`) needs no server.
 
 ## Use
 
@@ -55,8 +69,8 @@ for bad arguments.
 
 | Variable | Default | |
 |---|---|---|
-| `BLOOD_LITE_BASE_URL` | `http://127.0.0.1:4010/v1` | the first provider's address; plain HTTP and private addresses are allowed |
-| `BLOOD_LITE_MODEL` | `default` in `models.json`, else `local/chat` | `--model` overrides it |
+| `BLOOD_LITE_BASE_URL` | none | the first provider's address; plain HTTP and private addresses are allowed |
+| `BLOOD_LITE_MODEL` | `default` in `models.json`, else the first the server lists | `--model` overrides it |
 | `BLOOD_LITE_API_KEY` | none | bearer token for the first provider only; removed from the environment of `bash` commands |
 | `BLOOD_LITE_CONTEXT_WINDOW` | per model: `models.json`, else `/v1/models`, else 131072 | overrides every model's window |
 | `BLOOD_LITE_PERMISSIONS` | `ask` in the REPL, `auto` with `-p` | `--permissions` overrides it |
@@ -72,11 +86,11 @@ replaces the first and can add more:
 
 ```json
 {
-  "default": "local/chat",
+  "default": "qwen3:8b",
   "providers": {
     "gateway": {
-      "baseUrl": "http://127.0.0.1:4010/v1",
-      "models": [{"id": "local/chat", "contextWindow": 131072, "input": ["text", "image"]}]
+      "baseUrl": "http://localhost:11434/v1",
+      "models": [{"id": "qwen3:8b", "contextWindow": 32768, "reasoning": true}]
     },
     "other": {"baseUrl": "http://127.0.0.1:8000/v1", "apiKey": "$OTHER_KEY"}
   }
@@ -85,7 +99,7 @@ replaces the first and can add more:
 
 The first provider is the default one and uses `BLOOD_LITE_API_KEY` if it names none. Listed
 `models` are added to what the server lists, and their settings win. A model sees images only if its
-entry says `"input": ["text", "image"]` (the built-in default says so for `local/chat`). A project
+entry says `"input": ["text", "image"]`. A project
 cannot add providers. `/model` picks from the list, `/model provider/id` or `--model` names one, and
 a resumed session goes back to the model it was using. The conversation carries across a switch.
 
@@ -164,8 +178,9 @@ note instead, and history with images is sent to it without them.
 
 `/thinking`, `--thinking L`, a `model:level` name, Shift+Tab, or `"thinking"` in `settings.json`
 set `off`, `minimal`, `low`, `medium`, `high` or `xhigh` (sent as `high`). A model takes it if its
-entry says `"reasoning": true`, or it is a `Qwen4*` model on the built-in gateway. It is sent as
-`reasoning_effort`; `off` sends Qwen's `enable_thinking: false`. Claude Code gets `--effort`.
+entry in `models.json` says `"reasoning": true`. It is sent as `reasoning_effort`. Qwen's servers
+also need `"thinkingFormat": "qwen"` on the model, so that `off` sends `enable_thinking: false`.
+Claude Code gets `--effort`.
 
 ## JSON events and RPC
 
@@ -460,7 +475,7 @@ the window, until it is under 50%:
 
 A tool call is never separated from its result. Both steps are reported on stderr and written to the
 session, so `--resume` restores the trimmed history. If the summary request fails, the history is
-left as it was. The local gateway reports very large windows, so set
+left as it was. Some local servers report very large windows, so set
 `BLOOD_LITE_CONTEXT_WINDOW` if the model's real one is smaller.
 
 ## Prompt cache
@@ -473,7 +488,7 @@ A model server that caches prompts reuses the longest unchanged start of a reque
 - Trimming rewrites history, so it runs rarely and cuts deep: at three quarters of the window,
   down to half.
 - The token line shows what the server says it cached: `tokens 2287 prompt (1813 cached)` for a
-  two-request task on `local/chat`.
+  two-request task on a local model.
 - What is always sent has a budget test: system prompt ≤ 700 bytes, the four tools ≤ 1,600.
 
 ## Architecture
@@ -518,10 +533,10 @@ Choices worth knowing:
 
 ## Verified
 
-`blood test`: 102 passed. The model is scripted and `claude` is a shell script in the tests. Live,
+`blood test`: 103 passed. The model is scripted and `claude` is a shell script in the tests. Live,
 this pass:
 
-- `local/chat`: the example extension's tool and command; MCP over stdio and HTTP with the example
+- A local model: the example extension's tool and command; MCP over stdio and HTTP with the example
   server.
 - A reasoning model (`Qwen4-35B`) with `--thinking off` and `high`.
 - A 4000x3000 PNG, sent as 2000x1500 and described correctly.
@@ -536,7 +551,7 @@ configured HTTP provider. Earlier passes drove the screen by hand
 
 ## Numbers
 
-Glazed (Apple silicon, macOS), 2026-12-25. `bench/measure.py` produces the runtime rows.
+An Apple M4 Max Mac Studio (macOS), 2026-12-25. `bench/measure.py` produces the runtime rows.
 
 **Each feature**, built from its commit and measured in one series. Other jobs kept the 5-minute
 load near 6, so read build times as rough. Idle and peak RSS are for `--plain` with 69 skills and a
@@ -626,3 +641,7 @@ Rough edges and workarounds:
 3. **A sandbox** for `bash`.
 4. **Line editing** in `--plain`: pasted newlines send separate prompts there.
 5. `grep`/`glob` tools if the model keeps shelling out for them.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The design follows [pi](https://pi.dev); no pi code is included.

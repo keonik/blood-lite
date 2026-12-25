@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Startup, memory and tokens per request for a blood-lite binary.
 
-    BLOOD_LITE_API_KEY=... python3 -I bench/measure.py ./blood-lite [--quick]
+    BLOOD_LITE_BASE_URL=... python3 -I bench/measure.py ./blood-lite [--quick]
 
-"0 skills" is an empty HOME; "with skills" is yours. Needs the model server.
+"0 skills" is an empty HOME; "with skills" is yours. Needs a model server at BLOOD_LITE_BASE_URL
+(and BLOOD_LITE_API_KEY if it wants one).
 """
 import fcntl, os, pty, re, select, shutil, signal, statistics, struct, subprocess, sys, tempfile, termios, time
 

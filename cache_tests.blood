@@ -11,7 +11,7 @@ priv fn body(messages: Vec<Message>, choice: Choice) -> str {
 
 test "each request is a byte-exact extension of the one before, across a resume" {
     provide { std.sys.MemFs } {
-        let choice = Choice { provider: "gateway", model: "local/chat", window: 131072 }
+        let choice = Choice { provider: "gateway", model: "local/model", window: 131072 }
         let session = Session.create("s", "cache")?
         let sent: Vec<str> = []
         session.add(user_message("first"))?

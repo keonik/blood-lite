@@ -22,7 +22,7 @@ priv fn screen(mut c: Chat) -> str {
 
 test "transcript: prompts, replies, reasoning, notes and the status line" {
     let c = new_chat()
-    c.model = "local/chat"
+    c.model = "local/model"
     c.mode = "ask"
     c.session = "s-1"
     c.window = 100000
@@ -34,7 +34,7 @@ test "transcript: prompts, replies, reasoning, notes and the status line" {
     c.stream(.Reply, "Kenobi.")
     c.push(.Note, "blood-lite: compacted 3 messages")
     let shown = screen(mut c)
-    for want in ["> hello there", "let me think", "General Kenobi.", "compacted 3 messages", "local/chat | ask | ctx 25% of 100k | s-1", "ask Blood Lite"] {
+    for want in ["> hello there", "let me think", "General Kenobi.", "compacted 3 messages", "local/model | ask | ctx 25% of 100k | s-1", "ask Blood Lite"] {
         assert shown.contains(want)
     }
     assert c.submitted is .Some(_)
