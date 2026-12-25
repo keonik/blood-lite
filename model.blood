@@ -1,0 +1,132 @@
+/// The model service and its HTTP layer.
+namespace blood_agent
+
+pub service Model {
+    fn complete(messages: [Message]) -> Reply;
+}
+
+pub struct ModelConfig {
+    pub base_url: str
+    pub model: str
+    pub api_key: str = ""
+    pub max_tokens: u64 = 8192
+    /// Print reply text as it arrives (the REPL); one-shot mode prints only the final answer.
+    pub echo: bool = false
+}
+
+pub fn request_body(config: ModelConfig, messages: [Message]) -> str {
+    let out: str = "{\"model\":${quote(config.model)},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_tokens\":${config.max_tokens},\"tools\":"
+    out.push(TOOL_SPECS)
+    out.push(",\"messages\":[")
+    for i in 0..messages.len {
+        if i > 0 { out.push(",") }
+        out.push(encode_message(messages[i]))
+    }
+    out.push("]}")
+    out
+}
+
+pub layer Model.Http(move config: ModelConfig): Model needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
+    fn complete(messages: [Message]) -> Reply {
+        let body = request_body(config, messages)
+        let url = "${config.base_url}/chat/completions"
+        let reply = send_cancellable(url, config.api_key, body, config.echo, 0)
+        // A gateway restart or key rotation passes in seconds.
+        let waits: [u64; 3] = [2, 5, 15]
+        for wait in waits {
+            if !reply.retryable { break }
+            std.sys.Stdio.eprintln("blood-agent: ${reply.error}; retrying in ${wait}s")
+            reply = send_cancellable(url, config.api_key, body, config.echo, wait)
+        }
+        if config.echo && !reply.content.is_empty() {
+            std.sys.Stdio.eprintln("")
+        }
+        reply
+    }
+}
+
+/// Runs the request beside a Ctrl+C watcher; whichever finishes first cancels the other.
+priv fn send_cancellable(url: str, key: str, body: str, echo: bool, delay_s: u64) -> Reply needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
+    race {
+        send(url, key, body, echo, delay_s),
+        watch_interrupt(),
+    }
+}
+
+priv fn watch_interrupt() -> Reply needs { std.sys.Signals, std.tasks.Tasks } {
+    try {
+        let watcher = std.sys.Signals.open([std.sys.Signal.Int])?
+        scope {
+            let token = std.tasks.scope_token()
+            while !token.is_cancelled() {
+                let got: Option<std.sys.Signal> = try { std.sys.Signals.wait(watcher, .Some(50_000_000))? } catch {
+                    std.sys.IoError { .. } => .None,
+                }
+                if got is .Some(_) { break }
+            }
+        }
+        try { std.sys.Signals.close(move watcher)? } catch { std.sys.IoError { .. } => return Reply { error: "cannot close the Ctrl+C watcher" } }
+        Reply { interrupted: true }
+    } catch {
+        std.sys.IoError { path, kind } => Reply { error: "cannot watch for Ctrl+C: ${kind.message()}" },
+    }
+}
+
+priv fn send(url: str, key: str, body: str, echo: bool, delay_s: u64) -> Reply needs { http.Client, std.sys.Stdio, std.tasks.Tasks } {
+    if delay_s > 0 {
+        try { std.tasks.sleep(std.time.seconds(delay_s.to_i64()))? } catch {
+            std.tasks.Cancelled { .. } => return Reply { interrupted: true },
+        }
+    }
+    try {
+        let timeout = http.ClientTimeout { connect_ms: 10_000, headers_ms: 600_000, idle_ms: 300_000, total_ms: 0 }
+        let req = http.ClientRequest.post(url)
+            .with_json_body(body)
+            .with_timeout(timeout)
+        if !key.is_empty() {
+            req = req.with_bearer(key)?
+        }
+        let response = http.Client.open(req)?
+        let (status, headers, handle): (u16, http.ClientHeaders, http.BodyHandle) = http.OpenedResponse.into_parts(move response)
+        let reply = receive(mut handle, status, echo)
+        http.Client.close_body_quiet(move handle)
+        reply
+    } catch {
+        http.ClientError.Request { kind, .. } => Reply { error: "request failed: $kind", retryable: true },
+        http.ClientError.Response { status, .. } => Reply { error: "HTTP $status" },
+        e => Reply { error: "BLOOD_AGENT_API_KEY is not a valid header value: $e" },
+    }
+}
+
+priv fn receive(mut handle: http.BodyHandle, status: u16, echo: bool) -> Reply needs { http.Client, std.sys.Stdio } {
+    let state = StreamState.new()
+    let failure = std.bytes.Bytes.new()
+    let ok = status == 200
+    try {
+        while !state.done {
+            let chunk = http.Client.read_body(mut handle, 16384)?
+            if ok {
+                let added = state.feed(chunk.data)
+                if echo && !added.is_empty() {
+                    // Stdout is gone (a closed pipe): nobody is reading, so stop.
+                    try { std.sys.Stdio.write_out(std.bytes.of_str(added))? } catch { std.sys.IoError { .. } => break }
+                }
+            } else if failure.len() < 2000 {
+                failure.push_bytes(chunk.data)
+            }
+            if chunk.done { break }
+        }
+    } catch {
+        http.ClientError.Request { kind, .. } => {
+            state.reply.error = "reading the reply failed: $kind"
+        },
+        http.ClientError.Response { .. } => {
+            state.reply.error = "reading the reply failed"
+        },
+    }
+    if !ok {
+        let detail = std.text.from_utf8_lossy(failure.view_of())
+        return Reply { error: "HTTP $status: ${detail.trim()}", retryable: status == 429 || status == 502 || status == 503 || status == 504 }
+    }
+    state.finish()
+}

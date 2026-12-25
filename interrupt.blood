@@ -1,0 +1,52 @@
+/// Has the user pressed Ctrl+C during this turn? A service so tests can press it.
+namespace blood_agent
+
+pub service Interrupt {
+    fn pending() -> bool;
+}
+
+/// Watches SIGINT for as long as the layer is provided, so Ctrl+C ends the turn and not the
+/// process. Once seen it stays seen.
+pub layer Interrupt.Signal: Interrupt needs { std.sys.Signals } {
+    let watcher: Option<std.sys.SignalWatcher> = open_watcher()
+    let seen: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
+    defer close_watcher(move watcher)
+
+    fn pending() -> bool {
+        if !seen.load(std.sync.Ordering.SeqCst) {
+            if poll_watcher(watcher) { seen.store(true, std.sync.Ordering.SeqCst) }
+        }
+        seen.load(std.sync.Ordering.SeqCst)
+    }
+}
+
+priv fn open_watcher() -> Option<std.sys.SignalWatcher> needs { std.sys.Signals } {
+    try {
+        Option.Some(std.sys.Signals.open([std.sys.Signal.Int])?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
+priv fn poll_watcher(watcher: Option<std.sys.SignalWatcher>) -> bool needs { std.sys.Signals } {
+    if watcher is .Some(w) {
+        try {
+            let got = std.sys.Signals.try_recv(w)?
+            got.is_some()
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+    } else {
+        false
+    }
+}
+
+priv fn close_watcher(move watcher: Option<std.sys.SignalWatcher>) needs { std.sys.Signals } {
+    match move watcher {
+        .Some(w) => {
+            // Nothing to do about a watcher that won't close; the turn is over either way.
+            try { std.sys.Signals.close(move w)? } catch { std.sys.IoError { .. } => return }
+        },
+        .None => {},
+    }
+}

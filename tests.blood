@@ -1,0 +1,293 @@
+/// Mocked model replies, in-memory files and a pressable Ctrl+C. Only the bash tests touch the host.
+namespace blood_agent
+
+/// Answers with the scripted replies in order, checking nothing was asked beyond them.
+priv layer Model.Script(move replies: Vec<Reply>): Model {
+    let next: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+
+    fn complete(messages: [Message]) -> Reply {
+        let at = next.fetch_add(1, std.sync.Ordering.SeqCst)
+        let found = replies.get_cloned(at)
+        if found is .Some(reply) {
+            reply.clone()
+        } else {
+            Reply { error: "script exhausted after ${messages.len} messages" }
+        }
+    }
+}
+
+priv layer Interrupt.Never: Interrupt {
+    fn pending() -> bool { false }
+}
+
+/// Ctrl+C lands after `quiet` checks.
+priv layer Interrupt.After(quiet: u64): Interrupt {
+    let asked: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+
+    fn pending() -> bool { asked.fetch_add(1, std.sync.Ordering.SeqCst) >= quiet }
+}
+
+priv fn calls(name: str, arguments: str) -> Reply {
+    Reply { tool_calls: [ToolCall { id: "c1", name: name.clone(), arguments: arguments.clone() }], finish: "tool_calls" }
+}
+
+priv fn says(text: str) -> Reply {
+    Reply { content: text.clone(), finish: "stop" }
+}
+
+priv fn chunk(delta: str) -> str {
+    "data: {\"choices\":[{\"index\":0,\"delta\":$delta,\"finish_reason\":null}]}\n\n"
+}
+
+priv fn parse(stream: str, step: u64) -> Reply {
+    let state = StreamState.new()
+    let bytes = std.bytes.of_str(stream)
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = std.num.min(at + step, bytes.len())
+        let _ = state.feed(bytes.view_of()[at..end])
+        at = end
+    }
+    state.finish()
+}
+
+priv fn done_text(outcome: Outcome) -> str {
+    match outcome {
+        .Done(text) => "done: $text",
+        .MaxTurns => "max turns",
+        .Interrupted => "interrupted",
+        .Failed(why) => "failed: $why",
+    }
+}
+
+test "sse: text survives any split, comments and CRLF included" {
+    let stream = ": ping\r\n\r\n"
+    stream.push(chunk(r#"{"role":"assistant","content":null}"#))
+    stream.push(chunk(r#"{"content":"Hé"}"#))
+    stream.push(chunk(r#"{"content":"llo\n"}"#))
+    stream.push("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
+    stream.push("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3}}\n\n")
+    stream.push("data: [DONE]\n\n")
+    let steps: [u64; 3] = [1, 7, 4096]
+    for step in steps {
+        let reply = parse(stream, step)
+        assert reply.error == ""
+        assert reply.content == "Héllo\n"
+        assert reply.finish == "stop"
+        assert reply.prompt_tokens == 12
+        assert reply.completion_tokens == 3
+    }
+}
+
+test "sse: tool calls arrive in pieces, two at once" {
+    let stream = chunk(r#"{"tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"read","arguments":""}}]}"#)
+    stream.push(chunk(r#"{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\":"}}]}"#))
+    stream.push(chunk(r#"{"tool_calls":[{"index":1,"function":{"name":"bash","arguments":"{\"command\":\"ls\"}"}}]}"#))
+    stream.push(chunk(r#"{"tool_calls":[{"index":0,"function":{"arguments":"\"x.py\"}"}}]}"#))
+    stream.push("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+    let reply = parse(stream, 13)
+    assert reply.tool_calls.len() == 2
+    assert reply.tool_calls[0].id == "a"
+    assert reply.tool_calls[0].name == "read"
+    assert reply.tool_calls[0].arguments == "{\"path\":\"x.py\"}"
+    assert reply.tool_calls[1].id == "call_1"
+    assert reply.tool_calls[1].name == "bash"
+    assert reply.tool_calls[1].arguments == "{\"command\":\"ls\"}"
+}
+
+test "sse: errors and cut streams are not answers" {
+    assert parse("data: {\"error\":{\"message\":\"no such model\"}}\n\n", 64).error == "no such model"
+    assert parse(chunk(r#"{"content":"half"}"#), 64).error == "the stream ended early"
+    assert parse("data: {nonsense\n\n", 64).error == "malformed chunk from the model"
+}
+
+test "messages round trip through the wire form" {
+    let original = Message {
+        role: "assistant",
+        content: "say \"hi\"\n\tdone",
+        tool_calls: [ToolCall { id: "c1", name: "bash", arguments: "{\"command\":\"echo \\\"x\\\"\"}" }],
+    }
+    let back = decode_message(encode_message(original))?
+    assert back.role == "assistant"
+    assert back.content == original.content
+    assert back.tool_calls.len() == 1
+    assert back.tool_calls[0].arguments == original.tool_calls[0].arguments
+    let answer = decode_message(encode_message(tool_message("c1", "ok")))?
+    assert answer.tool_call_id == "c1"
+}
+
+test "the request carries the tools and the history" {
+    let config = ModelConfig { base_url: "http://x/v1", model: "m" }
+    let body = request_body(config, [user_message("hi")])
+    let root = std.json.Cursor.new(std.bytes.of_str(body))
+    assert root.field("model")?.as_str()? == "m"
+    assert root.field("messages")?.index(0)?.field("content")?.as_str()? == "hi"
+    assert root.field("tools")?.index(3)?.field("function")?.field("name")?.as_str()? == "bash"
+}
+
+test "write creates parents and read pages through lines" {
+    provide { std.sys.MemFs } {
+        assert write_tool("a/b/c.txt", "one\ntwo\nthree\n")? == "Wrote 14 bytes to a/b/c.txt"
+        assert read_tool("a/b/c.txt", 1, 2000)? == "one\ntwo\nthree\n"
+        assert read_tool("a/b/c.txt", 2, 1)? == "two\n\n[lines 2-2 of 3; continue with offset 3]"
+        assert read_tool("a/b/c.txt", 9, 1)?.starts_with("Error: offset 9")
+    }
+}
+
+test "edit needs exactly one match" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("f", "alpha beta alpha")?
+        assert edit_tool("f", "gamma", "x")?.contains("not found")
+        assert edit_tool("f", "alpha", "x")?.contains("more than once")
+        assert edit_tool("f", "", "x")?.contains("empty")
+        assert std.sys.Fs.read_text("f")? == "alpha beta alpha"
+        assert edit_tool("f", " beta ", "+")? == "Edited f"
+        assert std.sys.Fs.read_text("f")? == "alpha+alpha"
+        std.sys.write_text("o", "aaa")?
+        assert edit_tool("o", "aa", "b")?.contains("more than once")
+    }
+}
+
+test "tool problems are answers, not failures" {
+    provide { std.sys.Host, Interrupt.Never } {
+        assert run_tool("read", "not json").contains("'path'")
+        assert run_tool("write", "{\"path\":\"x\"}").contains("'content'")
+        assert run_tool("read", "{\"path\":\"/no/such/file\"}").starts_with("Error: /no/such/file")
+        assert run_tool("grep", "{}").contains("no tool named")
+    }
+}
+
+test "bash reports stdout, stderr and the exit code" {
+    provide { std.sys.Host, Interrupt.Never } {
+        let out = bash_tool("echo out; echo err >&2; exit 3", 10)?
+        assert out == "out\n[stderr]\nerr\n[exit code 3]"
+    }
+}
+
+test "bash closes stdin and hides the harness key" {
+    provide { std.sys.Host, Interrupt.Never } {
+        assert bash_tool("cat; echo -n \"<$${BLOOD_AGENT_API_KEY-unset}>\"", 10)? == "<unset>\n[exit code 0]"
+    }
+}
+
+test "bash cuts the middle of long output" {
+    provide { std.sys.Host, Interrupt.Never } {
+        let out = bash_tool("echo first; head -c 500000 /dev/zero | tr '\\0' x; echo; echo last", 30)?
+        assert out.starts_with("first\n")
+        assert out.contains("bytes cut")
+        assert out.ends_with("last\n[exit code 0]")
+        assert out.len() < 32_000
+    }
+}
+
+test "bash times out, keeping what was written, and kills the pipeline" {
+    provide { std.sys.Host, Interrupt.Never } {
+        let started = std.sys.Clock.now()
+        let out = bash_tool("echo early; sleep 30 | sleep 30", 1)?
+        assert out == "early\n[timed out after 1 seconds and was killed]"
+        assert std.sys.Clock.now() - started < 10_000_000_000
+    }
+}
+
+test "bash does not wait for a background process" {
+    provide { std.sys.Host, Interrupt.Never } {
+        let started = std.sys.Clock.now()
+        assert bash_tool("sleep 30 & echo ok", 20)? == "ok\n[exit code 0]"
+        assert std.sys.Clock.now() - started < 10_000_000_000
+    }
+}
+
+test "bash stops on Ctrl+C" {
+    provide { std.sys.Host, Interrupt.After(3) } {
+        let out = bash_tool("echo going; sleep 30", 60)?
+        assert out.ends_with("[interrupted by the user]")
+    }
+}
+
+test "loop: tool results go back until the model stops" {
+    let script: Vec<Reply> = [calls("write", "{\"path\":\"hi.txt\",\"content\":\"hi\"}"), says("wrote it")]
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Model.Script(move script) } {
+        let session = Session.create("s", "one")?
+        assert done_text(run_turn(mut session, "write hi", "sys", 5)?) == "done: wrote it"
+        assert std.sys.Fs.read_text("hi.txt")? == "hi"
+        assert session.messages.len() == 4
+        assert session.messages[2].role == "tool"
+        assert session.messages[2].tool_call_id == "c1"
+        let reloaded = Session.load("s", "one")?
+        assert reloaded.messages.len() == 4
+        assert reloaded.messages[3].content == "wrote it"
+    }
+}
+
+test "loop: the turn guard stops a model that never does" {
+    let script: Vec<Reply> = [calls("read", "{\"path\":\"x\"}"), calls("read", "{\"path\":\"x\"}"), says("late")]
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Model.Script(move script) } {
+        let session = Session.create("s", "two")?
+        assert done_text(run_turn(mut session, "go", "sys", 2)?) == "max turns"
+    }
+}
+
+test "loop: a failed request and a cut-off tool call end the turn" {
+    let half = calls("write", "{\"path\":\"x\",\"content\":\"tr")
+    half.finish = "length"
+    let script: Vec<Reply> = [Reply { error: "boom" }, move half]
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Model.Script(move script) } {
+        let session = Session.create("s", "three")?
+        assert done_text(run_turn(mut session, "go", "sys", 5)?) == "failed: boom"
+        assert done_text(run_turn(mut session, "again", "sys", 5)?).contains("output token limit")
+        assert !std.sys.Fs.exists("x")?
+    }
+}
+
+test "loop: Ctrl+C between calls still answers every call" {
+    let reply = calls("write", "{\"path\":\"a\",\"content\":\"1\"}")
+    reply.tool_calls.push(ToolCall { id: "c2", name: "write", arguments: "{\"path\":\"b\",\"content\":\"2\"}" })
+    let script: Vec<Reply> = [move reply]
+    // Quiet for the turn start, the reply and the first call; pressed before the second.
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.After(3), Model.Script(move script) } {
+        let session = Session.create("s", "four")?
+        assert done_text(run_turn(mut session, "go", "sys", 5)?) == "interrupted"
+        assert std.sys.Fs.exists("a")?
+        assert !std.sys.Fs.exists("b")?
+        assert session.messages.len() == 4
+        assert session.messages[3].content.contains("interrupted")
+    }
+}
+
+test "resume repairs unanswered calls and a torn last line" {
+    provide { std.sys.MemFs } {
+        let asked = encode_message(Message { role: "assistant", tool_calls: [ToolCall { id: "z", name: "bash", arguments: "{}" }] })
+        std.sys.Fs.make_dir_all("s")?
+        std.sys.write_text("s/torn.jsonl", "$asked\n{\"role\":\"to")?
+        let session = Session.load("s", "torn")?
+        session.repair()?
+        assert session.messages.len() == 2
+        assert Session.load("s", "torn")?.messages.len() == 2
+    }
+}
+
+test "a session id cannot leave the directory" {
+    provide { std.sys.MemFs } {
+        let refused: bool = try {
+            let _ = Session.load("s", "../../etc/passwd")?
+            false
+        } catch {
+            SessionError { .. } => true,
+        }
+        assert refused
+    }
+    assert session_id("2026-12-24T23:15:09.123Z") == "20261224-231509-123"
+}
+
+test "arguments" {
+    let args = parse_args(["-p", "do it", "--resume", "abc", "--max-turns", "3"])?
+    assert args.prompt.unwrap_or("") == "do it"
+    assert args.max_turns == 3
+    let bad: bool = try {
+        let _ = parse_args(["-p"])?
+        false
+    } catch {
+        UsageError { .. } => true,
+    }
+    assert bad
+}

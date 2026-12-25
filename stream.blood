@@ -1,0 +1,120 @@
+/// Folds a `chat/completions` SSE stream into one reply. Pure: bytes in, reply out.
+namespace blood_agent
+
+pub struct Reply {
+    pub content: str = ""
+    pub tool_calls: Vec<ToolCall> = []
+    pub finish: str = ""
+    pub prompt_tokens: u64 = 0
+    pub completion_tokens: u64 = 0
+    /// Why the request failed; empty when it didn't.
+    pub error: str = ""
+    /// A failed request worth sending again: nothing arrived and the fault looks passing.
+    pub retryable: bool = false
+    pub interrupted: bool = false
+}
+
+pub struct StreamState {
+    pub parser: http.SseParser
+    pub reply: Reply
+    pub done: bool = false
+}
+
+pub fn StreamState.new() -> StreamState {
+    StreamState { parser: http.SseParser.new(), reply: Reply {} }
+}
+
+/// Feeds the next body bytes, split anywhere, and returns the reply text they added.
+pub fn StreamState.feed(mut s: StreamState, bytes: [u8]) -> str {
+    let added: str = ""
+    let at: u64 = 0
+    while !s.done {
+        let event: Option<http.SseEvent> = try { s.parser.step(bytes, mut at)? } catch {
+            http.BadReply { .. } => {
+                s.reply.error = "malformed event stream"
+                s.done = true
+                .None
+            },
+        }
+        let .Some(ev) = event else { break }
+        if ev.data == "[DONE]" {
+            s.done = true
+        } else {
+            try { apply_chunk(mut s.reply, ev.data, mut added)? } catch {
+                std.json.Bad { .. } => {
+                    s.reply.error = "malformed chunk from the model"
+                    s.done = true
+                },
+            }
+        }
+    }
+    added
+}
+
+priv fn apply_chunk(mut reply: Reply, data: str, mut added: str) fails { std.json.Bad } {
+    let root = std.json.Cursor.new(std.bytes.of_str(data))
+    let failed = root.get_field("error")?
+    if failed is .Some(problem) {
+        if !(problem.kind()? is .Null) {
+            let text = text_field(problem, "message")
+            reply.error = if text.is_empty() { data.clone() } else { text }
+            return
+        }
+    }
+    let usage = root.get_field("usage")?
+    if usage is .Some(counts) {
+        if counts.kind()? is .Object {
+            reply.prompt_tokens = counts.u64_or("prompt_tokens", 0)?
+            reply.completion_tokens = counts.u64_or("completion_tokens", 0)?
+        }
+    }
+    let choices = root.get_field("choices")?
+    let .Some(list) = choices else { return }
+    let items = list
+    let first = items.next_elem()?
+    let .Some(choice) = first else { return }
+    let finish = text_field(choice, "finish_reason")
+    if !finish.is_empty() { reply.finish = finish }
+    let found = choice.get_field("delta")?
+    let .Some(delta) = found else { return }
+    let text = text_field(delta, "content")
+    reply.content.push(text)
+    added.push(text)
+    let calls = delta.get_field("tool_calls")?
+    let .Some(entries) = calls else { return }
+    if !(entries.kind()? is .Array) { return }
+    let each = entries
+    while each.next_elem()? is .Some(entry) {
+        apply_tool_delta(mut reply.tool_calls, entry)?
+    }
+}
+
+/// A call arrives in pieces keyed by `index`: the id and name first, then the arguments in bits.
+priv fn apply_tool_delta(mut calls: Vec<ToolCall>, entry: std.json.Cursor) fails { std.json.Bad } {
+    let index = entry.u64_or("index", 0)?
+    if index >= 64 { return }
+    calls.reserve(1)
+    while calls.len() <= index {
+        calls.push(ToolCall { id: "", name: "", arguments: "" })
+    }
+    let id = text_field(entry, "id")
+    if !id.is_empty() { calls[index].id = id }
+    let found = entry.get_field("function")?
+    let .Some(function) = found else { return }
+    let name = text_field(function, "name")
+    if !name.is_empty() { calls[index].name = name }
+    let piece = text_field(function, "arguments")
+    calls[index].arguments.push(piece)
+}
+
+/// The finished reply. A stream that stopped before saying why is an error, never a short answer.
+pub fn StreamState.finish(move s: StreamState) -> Reply {
+    let reply = std.mem.replace(mut s.reply, Reply {})
+    if reply.error.is_empty() && !s.done && reply.finish.is_empty() {
+        reply.error = "the stream ended early"
+    }
+    for i in 0..reply.tool_calls.len() {
+        if reply.tool_calls[i].id.is_empty() { reply.tool_calls[i].id = "call_$i" }
+    }
+    reply
+}

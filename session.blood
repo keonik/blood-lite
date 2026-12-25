@@ -1,0 +1,103 @@
+/// A conversation and its JSONL file. Every message is appended as it happens, so a killed
+/// process loses at most the one in flight.
+namespace blood_agent
+
+pub struct Session {
+    pub id: str
+    pub path: str
+    pub messages: Vec<Message> = []
+}
+
+pub struct SessionError {
+    pub reason: str
+}
+
+pub fn session_path(dir: str, id: str) -> str {
+    std.path.join(dir, "$id.jsonl")
+}
+
+/// `2026-01-02T03:04:05.123Z` becomes `20260102-030405-123`: sortable and safe in a file name.
+pub fn session_id(stamp: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..stamp.len() {
+        let c = stamp.byte(i)
+        if c >= '0' && c <= '9' {
+            out.push_byte(c)
+        } else if c == 'T' || c == '.' {
+            out.push_byte('-')
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn Session.create(dir: str, id: str) -> Session needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    Session { id: id.clone(), path: session_path(dir, id) }
+}
+
+pub fn Session.load(dir: str, id: str) -> Session needs { std.sys.Fs } fails { SessionError } {
+    // An id is a file name; never let it walk out of the sessions directory.
+    if id.is_empty() || id.contains("/") || id.contains("..") {
+        fail SessionError { reason: "'$id' is not a session id" }
+    }
+    let session = Session { id: id.clone(), path: session_path(dir, id) }
+    let text: str = try { std.sys.Fs.read_text(session.path)? } catch {
+        std.sys.IoError { kind, .. } => fail SessionError { reason: "cannot read session $id: ${kind.message()}" },
+        std.Malformed { .. } => fail SessionError { reason: "session $id is not UTF-8" },
+    }
+    let lines = text.split("\n")
+    for i in 0..lines.len() {
+        if lines[i].is_empty() { continue }
+        try {
+            session.messages.push(decode_message(lines[i])?)
+        } catch {
+            // A torn last line is what a kill mid-write leaves; anything earlier is real damage.
+            std.json.Bad { .. } => {
+                if i + 1 < lines.len() { fail SessionError { reason: "session $id is damaged at line ${i + 1}" } }
+            },
+        }
+    }
+    // Start the next append on a fresh line.
+    if !text.is_empty() && !text.ends_with("\n") {
+        try { rewrite(session)? } catch {
+            std.sys.IoError { kind, .. } => fail SessionError { reason: "cannot repair session $id: ${kind.message()}" },
+        }
+    }
+    session
+}
+
+priv fn rewrite(session: Session) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: str = ""
+    for m in session.messages {
+        out.push(encode_message(m))
+        out.push("\n")
+    }
+    std.sys.write_text(session.path, out)?
+}
+
+pub fn Session.add(mut s: Session, move m: Message) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let line = encode_message(m)
+    line.push("\n")
+    s.messages.push(move m)
+    let fd: std.os.Fd = std.sys.Fs.open(s.path, std.sys.OpenHow.Append)?
+    let written = try std.sys.Fs.write_all(fd, std.bytes.of_str(line))
+    std.sys.Fs.close_quiet(move fd)
+    if written is .Err(e) { fail e }
+}
+
+/// Answers tool calls a killed run left open: the API refuses a history with unanswered calls.
+pub fn Session.repair(mut s: Session) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let open: Vec<str> = []
+    for m in s.messages {
+        if m.role == "assistant" {
+            for call in m.tool_calls {
+                open.push(call.id.clone())
+            }
+        } else if m.role == "tool" {
+            open.retain { id => id != m.tool_call_id }
+        }
+    }
+    for id in open {
+        s.add(tool_message(id, "Error: the run ended before this tool finished."))?
+    }
+}

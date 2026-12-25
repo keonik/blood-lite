@@ -1,0 +1,190 @@
+/// Command line: arguments, environment, the REPL and one-shot mode.
+namespace blood_agent
+
+const USAGE: str = """
+    usage: blood-agent [-p PROMPT] [--resume ID] [--model NAME] [--max-turns N]
+
+      -p PROMPT       run one task, print the final answer, exit 0 (done) or 1
+      --resume ID     continue a saved session
+      --model NAME    model id (else BLOOD_AGENT_MODEL, else local/chat)
+      --max-turns N   model requests allowed per prompt (default 30)
+
+    env: BLOOD_AGENT_BASE_URL (default http://127.0.0.1:4010/v1),
+         BLOOD_AGENT_MODEL, BLOOD_AGENT_API_KEY
+    """
+
+pub struct Args {
+    pub prompt: Option<str> = .None
+    pub resume: Option<str> = .None
+    pub model: Option<str> = .None
+    pub max_turns: u64 = 30
+    pub help: bool = false
+}
+
+pub struct UsageError {
+    pub reason: str
+}
+
+pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
+    let args = Args {}
+    let i: u64 = 0
+    while i < argv.len() {
+        let flag = argv[i].clone()
+        if flag == "-h" || flag == "--help" {
+            args.help = true
+            i += 1
+            continue
+        }
+        if flag != "-p" && flag != "--resume" && flag != "--model" && flag != "--max-turns" {
+            fail UsageError { reason: "unknown argument '$flag'" }
+        }
+        if i + 1 >= argv.len() {
+            fail UsageError { reason: "$flag needs a value" }
+        }
+        let value = argv[i + 1].clone()
+        if flag == "-p" {
+            args.prompt = .Some(value)
+        } else if flag == "--resume" {
+            args.resume = .Some(value)
+        } else if flag == "--model" {
+            args.model = .Some(value)
+        } else {
+            args.max_turns = std.num.parse_u64(value) ?? 0
+            if args.max_turns == 0 { fail UsageError { reason: "--max-turns needs a positive number" } }
+        }
+        i += 2
+    }
+    args
+}
+
+priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    let found = std.sys.Env.var(name)
+    if found is .Some(v) {
+        if !v.is_empty() { return v.clone() }
+    }
+    fallback.clone()
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    let args: Args = try { parse_args(std.os.args())? } catch {
+        UsageError { reason } => {
+            std.sys.Stdio.eprintln("blood-agent: $reason\n\n$USAGE")
+            return 2
+        },
+    }
+    if args.help {
+        std.sys.Stdio.eprintln(USAGE)
+        return 0
+    }
+    let home = env_or("HOME", ".")
+    let base = env_or("BLOOD_AGENT_BASE_URL", "http://127.0.0.1:4010/v1")
+    let model = env_or("BLOOD_AGENT_MODEL", "local/chat")
+    if args.model is .Some(m) { model = m.clone() }
+    let config = ModelConfig {
+        base_url: trim_slash(base),
+        model,
+        api_key: env_or("BLOOD_AGENT_API_KEY", ""),
+        echo: args.prompt.is_none(),
+    }
+    // The gateway is on this machine over plain HTTP, which the client refuses by default.
+    let client = http.ClientReactorConfig.default().with_allow_http(true).with_allow_private_ips(true)
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(client) } {
+        provide { Model.Http(move config) } {
+            run(args, std.path.join(home, ".blood-agent/sessions"))
+        }
+    }
+}
+
+priv fn trim_slash(url: str) -> str {
+    if url.ends_with("/") { url[0..url.len() - 1].clone() } else { url.clone() }
+}
+
+priv fn run(args: Args, dir: str) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
+    try {
+        let cwd = std.sys.Fs.resolve(".")?
+        let session = if args.resume is .Some(id) {
+            Session.load(dir, id)?
+        } else {
+            Session.create(dir, session_id(std.time.format_rfc3339(std.sys.Clock.wall())))?
+        }
+        session.repair()?
+        let system = system_prompt(cwd)
+        std.sys.Stdio.eprintln("blood-agent: session ${session.id}")
+        if args.prompt is .Some(task) {
+            one_shot(mut session, task, system, args.max_turns)?
+        } else {
+            repl(mut session, system, args.max_turns)?
+        }
+    } catch {
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("blood-agent: $path: ${kind.message()}")
+            1
+        },
+        SessionError { reason } => {
+            std.sys.Stdio.eprintln("blood-agent: $reason")
+            1
+        },
+    }
+}
+
+priv fn turn(mut session: Session, prompt: str, system: str, max_turns: u64) -> Outcome needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+    // Ctrl+C is watched only while a turn runs; at the prompt it quits as usual.
+    provide { Interrupt.Signal } {
+        run_turn(mut session, prompt, system, max_turns)?
+    }
+}
+
+priv fn report(outcome: Outcome, max_turns: u64) needs { std.sys.Stdio } {
+    match outcome {
+        .Done(_) => {},
+        .MaxTurns => std.sys.Stdio.eprintln("blood-agent: stopped after $max_turns turns"),
+        .Interrupted => std.sys.Stdio.eprintln("blood-agent: interrupted"),
+        .Failed(why) => std.sys.Stdio.eprintln("blood-agent: $why"),
+    }
+}
+
+priv fn one_shot(mut session: Session, task: str, system: str, max_turns: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+    let outcome = turn(mut session, task, system, max_turns)?
+    report(outcome, max_turns)
+    if outcome is .Done(answer) {
+        let line = answer.trim().clone()
+        line.push("\n")
+        std.sys.Stdio.write_out(std.bytes.of_str(line))?
+        0
+    } else {
+        1
+    }
+}
+
+priv fn repl(mut session: Session, system: str, max_turns: u64) -> u8 needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+    let pending = std.bytes.Bytes.new()
+    while true {
+        std.sys.Stdio.write_out(std.bytes.of_str("> "))?
+        let line = read_line(mut pending)?
+        let .Some(text) = line else { break }
+        let prompt = text.trim().clone()
+        if prompt == "exit" || prompt == "quit" { break }
+        if prompt.is_empty() { continue }
+        report(turn(mut session, prompt, system, max_turns)?, max_turns)
+    }
+    std.sys.Stdio.eprintln("\nblood-agent: resume with --resume ${session.id}")
+    0
+}
+
+/// The next line of stdin, or `None` at end of input. `pending` keeps what was read past it.
+priv fn read_line(mut pending: std.bytes.Bytes) -> Option<str> needs { std.sys.Stdio } fails { std.sys.IoError } {
+    while true {
+        let data = pending.view_of()
+        let end = std.bytes.find_byte(data, 0, data.len, '\n')
+        if end < data.len {
+            let line = std.text.from_utf8_lossy(data[0..end])
+            pending.consume(end + 1)
+            return .Some(line)
+        }
+        if std.sys.Stdio.read_in(mut pending)? == 0 { break }
+    }
+    if pending.is_empty() { return .None }
+    let rest = std.text.from_utf8_lossy(pending.view_of())
+    pending.clear()
+    .Some(rest)
+}

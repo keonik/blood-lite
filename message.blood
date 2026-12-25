@@ -1,0 +1,86 @@
+/// Conversation types and their OpenAI wire form. A session file holds the same JSON, one
+/// message per line, so there is a single encoder and a single decoder.
+namespace blood_agent
+
+pub struct ToolCall {
+    pub id: str
+    pub name: str
+    /// The arguments exactly as the model wrote them: a JSON object as text, maybe broken.
+    pub arguments: str
+}
+
+pub struct Message {
+    pub role: str
+    pub content: str = ""
+    pub tool_calls: Vec<ToolCall> = []
+    pub tool_call_id: str = ""
+}
+
+pub fn user_message(text: str) -> Message {
+    Message { role: "user", content: text.clone() }
+}
+
+pub fn tool_message(call_id: str, output: str) -> Message {
+    Message { role: "tool", content: output.clone(), tool_call_id: call_id.clone() }
+}
+
+/// `text` as a JSON string, quotes included.
+pub fn quote(text: str) -> str {
+    std.json.encode(text.clone())
+}
+
+pub fn encode_message(m: Message) -> str {
+    let out: str = "{\"role\":${quote(m.role)},\"content\":${quote(m.content)}"
+    if m.tool_calls.len() > 0 {
+        out.push(",\"tool_calls\":[")
+        for i in 0..m.tool_calls.len() {
+            if i > 0 { out.push(",") }
+            let c = m.tool_calls.get_view(i)
+            if c is .Some(call) {
+                out.push("{\"id\":${quote(call.id)},\"type\":\"function\",\"function\":{\"name\":${quote(call.name)},\"arguments\":${quote(call.arguments)}}}")
+            }
+        }
+        out.push("]")
+    }
+    if m.tool_call_id.len() > 0 {
+        out.push(",\"tool_call_id\":${quote(m.tool_call_id)}")
+    }
+    out.push("}")
+    out
+}
+
+/// A string member that may be absent or `null`.
+pub fn text_field(at: std.json.Cursor, key: str) -> str {
+    string_member(at, key) ?? ""
+}
+
+priv fn string_member(at: std.json.Cursor, key: str) -> str fails { std.json.Bad } {
+    let found = at.get_field(key)?
+    let text: str = ""
+    if found is .Some(value) {
+        if value.kind()? is .Str { text = value.as_str()? }
+    }
+    text
+}
+
+pub fn decode_message(line: str) -> Message fails { std.json.Bad } {
+    let root = std.json.Cursor.new(std.bytes.of_str(line))
+    let m = Message {
+        role: root.field("role")?.as_str()?,
+        content: text_field(root, "content"),
+        tool_call_id: text_field(root, "tool_call_id"),
+    }
+    let calls = root.get_field("tool_calls")?
+    if calls is .Some(list) {
+        let items = list
+        while items.next_elem()? is .Some(item) {
+            let function = item.field("function")?
+            m.tool_calls.push(ToolCall {
+                id: text_field(item, "id"),
+                name: text_field(function, "name"),
+                arguments: text_field(function, "arguments"),
+            })
+        }
+    }
+    m
+}
