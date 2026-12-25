@@ -1,0 +1,46 @@
+namespace blood_lite
+
+priv fn sh(dir: str, script: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command("sh")
+    cmd.args = ["-c", script.clone()]
+    cmd.cwd = dir.clone()
+    std.sys.Process.run_status(cmd)?.stdout.trim().clone()
+}
+
+test "worktree names that could become flags or paths are refused" {
+    for bad in ["", "-x", ".x", "a/b", "a..b", "a b", "x.lock"] {
+        assert !worktree_name_ok(bad)
+    }
+    assert worktree_name_ok("fix-1.2_b")
+}
+
+test "a worktree holds the files as they are, ignored and uncommitted ones included" {
+    provide { std.sys.Host, TreeSys } {
+        provide { Interrupt.Never } {
+            let base = "/tmp/bl-test-tree-${std.sys.Clock.now()}"
+            std.sys.Fs.make_dir_all("$base/repo")?
+            let repo = std.sys.Fs.resolve("$base/repo")?
+            let _ = sh(repo, "git init -q . && echo cache > .gitignore && mkdir -p cache sub && echo one > sub/a && ln -s sub/a link && git add -A && git -c user.name=t -c user.email=t@t commit -qm a && echo two >> sub/a && echo kept > cache/c")?
+            let tree = make_worktree(repo, "w1")?
+            assert tree.path == "$repo.worktrees/w1"
+            assert std.sys.Fs.read_text("${tree.path}/sub/a")? == "one\ntwo\n"
+            assert sh(tree.path, "git branch --show-current")? == "blood-lite/w1"
+            assert sh(tree.path, "git status --porcelain")? == sh(repo, "git status --porcelain")?
+            if tree.cloned {
+                assert std.sys.Fs.read_text("${tree.path}/cache/c")? == "kept\n"
+                assert sh(tree.path, "readlink link")? == "sub/a"
+            }
+            // Writing in one leaves the other alone.
+            std.sys.write_text("${tree.path}/sub/a", "three\n")?
+            assert std.sys.Fs.read_text("$repo/sub/a")? == "one\ntwo\n"
+            let again: bool = try {
+                let _ = make_worktree(repo, "w1")?
+                true
+            } catch {
+                WorktreeError { .. } => false,
+            }
+            assert !again
+            let _ = std.sys.Process.run_status(remove_dir(base))?
+        }
+    }
+}

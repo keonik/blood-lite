@@ -164,6 +164,26 @@ entry says `"reasoning": true`, or it is a `Qwen4*` model on the built-in gatewa
 queued for the next turn rather than injected into the running one. Not implemented: `fork`,
 `clone`, `bash`, `cycle_model`, `set_auto_compaction` and session statistics.
 
+## Worktrees
+
+`blood-lite --worktree NAME` works in `<repo>.worktrees/NAME`, a linked git worktree on branch
+`blood-lite/NAME`, creating it if it is not there. `/fork files [NAME]` on the screen does the same
+as it forks the conversation. The new tree holds the files **as they are now**, ignored caches and
+uncommitted changes included, made with `clonefile(2)`, so blocks are shared until written.
+
+| 7,500 tracked + 20,000 ignored files | create | first `git status` | usable | ignored caches |
+|---|---|---|---|---|
+| `git worktree add` | 613 ms | 180 ms | 748 ms | no |
+| `blood-lite --worktree` | 388 ms | 63 ms | **455 ms** | yes |
+
+(`bench/fork.py`, median of 5; the second row includes Blood Lite's start and one replayed request.)
+
+- To keep that first `git status` fast, the worktree gets `core.checkStat=minimal` and
+  `core.trustctime=false`, and the repository `extensions.worktreeConfig=true`. A same-size edit
+  that restores a file's modification time would go unnoticed there.
+- macOS with APFS. Elsewhere you get an ordinary checkout of the committed files, and it says so.
+- Submodules are not handled. Remove a tree with `git worktree remove`.
+
 ## Replay server
 
 `bench/replay.py SCRIPT.json` is a scripted OpenAI-compatible model: replies, tool calls and delays
@@ -275,7 +295,7 @@ In a terminal, `blood-lite` opens a full-screen interface built on Blood's `pkg/
 | `/compact`, `/clear` | summarise the older history; start a new session |
 | `/resume [ID]` | pick a session, or continue one by id |
 | `/tree` | go back to before an earlier prompt in this session; both branches stay |
-| `/fork`, `/clone` | a new session from before a prompt, or a copy |
+| `/fork [files [NAME]]`, `/clone` | a new session from before a prompt, or a copy |
 | `/export [FILE]` | HTML, or Markdown for `.md`; an existing file is not overwritten |
 | `/image PATH`, `/paste` | attach a file, or the clipboard's image, to the next prompt |
 | `/thinking [LEVEL]`, `/theme NAME` | thinking level; colours |

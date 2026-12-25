@@ -12,6 +12,7 @@ const USAGE: str = """
       --mode json     with -p: print the run as pi's JSON event stream (or --json)
       --mode rpc      serve pi's JSON protocol on stdin and stdout
       --resume ID     continue a saved session
+      --worktree NAME work in a copy-on-write git worktree of this repository, made if missing
       --model NAME    a model id or provider/id (else BLOOD_LITE_MODEL, else the
                       default in ~/.blood-lite/models.json, else local/chat)
       --max-turns N   model requests allowed per prompt (default 30)
@@ -53,6 +54,7 @@ pub struct Args {
     pub thinking: str = ""
     /// `text`, `json` or `rpc`.
     pub mode: str = "text"
+    pub worktree: str = ""
 }
 
 pub struct UsageError {
@@ -84,7 +86,7 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             i += 1
             continue
         }
-        let known: [str; 10] = ["--mode", "--thinking", "-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills"]
+        let known: [str; 11] = ["--worktree", "--mode", "--thinking", "-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills"]
         let found = false
         for k in known {
             if flag == k { found = true }
@@ -100,6 +102,8 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             args.prompt = .Some(value)
         } else if flag == "--resume" {
             args.resume = .Some(value)
+        } else if flag == "--worktree" {
+            args.worktree = value
         } else if flag == "--mode" {
             if value != "text" && value != "json" && value != "rpc" { fail UsageError { reason: "--mode is text, json or rpc" } }
             args.mode = value
@@ -136,57 +140,72 @@ priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
     fallback.clone()
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
-    let args: Args = try { parse_args(std.os.args())? } catch {
-        UsageError { reason } => {
-            std.sys.Stdio.eprintln("blood-lite: $reason\n\n$USAGE")
-            return 2
-        },
-    }
-    if args.help {
-        std.sys.Stdio.eprintln(USAGE)
-        return 0
-    }
-    let home = env_or("HOME", ".")
-    migrate_home(home)
-    let catalog: Catalog = try { read_catalog(home)? } catch {
-        ConfigError { reason } => {
-            std.sys.Stdio.eprintln("blood-lite: $reason")
-            return 2
-        },
-    }
-    if args.permissions.is_empty() {
-        args.permissions = env_or("BLOOD_LITE_PERMISSIONS", if args.prompt.is_none() && args.mode != "rpc" { "ask" } else { "auto" })
-        if parse_mode(args.permissions).is_none() {
-            std.sys.Stdio.eprintln("blood-lite: BLOOD_LITE_PERMISSIONS is ask, auto or yolo")
-            return 2
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Signals } {
+    provide { TreeSys } {
+        let args: Args = try { parse_args(std.os.args())? } catch {
+            UsageError { reason } => {
+                std.sys.Stdio.eprintln("blood-lite: $reason\n\n$USAGE")
+                return 2
+            },
         }
-    }
-    let name = env_or("BLOOD_LITE_MODEL", catalog.default_model)
-    if args.model is .Some(m) { name = m.clone() }
-    if name.is_empty() { name = if catalog.providers[0].models.len() > 0 { catalog.providers[0].models[0].id.clone() } else { "local/chat" } }
-    let client = client_config()
-    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(client), std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
-        for i in 0..catalog.providers.len() {
-            if catalog.providers[i].kind != .OpenAi { continue }
-            let listed = fetch_models(catalog.providers[i].base_url, catalog.providers[i].api_key)
-            catalog.providers[i].merge(listed)
-            if catalog.providers[i].name == "gateway" { catalog.providers[i].hint() }
+        if args.help {
+            std.sys.Stdio.eprintln(USAGE)
+            return 0
         }
-        let (model, level) = split_level(name)
-        let choice = catalog.resolve(model)
-        choice.thinking = if args.thinking.is_empty() { level } else { args.thinking.clone() }
-        let screen = args.mode == "text" && args.prompt.is_none() && !args.plain && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
-        if screen {
-            run_screen(args, home, move catalog, move choice)
-        } else if args.mode == "rpc" {
-            run_rpc(args, home, move catalog, move choice)
-        } else if args.mode == "json" {
-            run_json(args, home, move catalog, move choice)
-        } else {
-            let echo = args.prompt.is_none()
-            provide { Model.Http(move choice, echo, false) } {
-                run(args, home, catalog)
+        let home = env_or("HOME", ".")
+        migrate_home(home)
+        // Before anything looks at the working directory.
+        if !args.worktree.is_empty() {
+            try {
+                let tree = provide { Interrupt.Signal } { open_worktree(args.worktree)? }
+                let how: str = if tree.cloned { "" } else { " (committed files only: this filesystem cannot clone)" }
+                std.sys.Stdio.eprintln("blood-lite: working in ${tree.path}$how")
+            } catch {
+                WorktreeError { reason } => {
+                    std.sys.Stdio.eprintln("blood-lite: $reason")
+                    return 1
+                },
+            }
+        }
+        let catalog: Catalog = try { read_catalog(home)? } catch {
+            ConfigError { reason } => {
+                std.sys.Stdio.eprintln("blood-lite: $reason")
+                return 2
+            },
+        }
+        if args.permissions.is_empty() {
+            args.permissions = env_or("BLOOD_LITE_PERMISSIONS", if args.prompt.is_none() && args.mode != "rpc" { "ask" } else { "auto" })
+            if parse_mode(args.permissions).is_none() {
+                std.sys.Stdio.eprintln("blood-lite: BLOOD_LITE_PERMISSIONS is ask, auto or yolo")
+                return 2
+            }
+        }
+        let name = env_or("BLOOD_LITE_MODEL", catalog.default_model)
+        if args.model is .Some(m) { name = m.clone() }
+        if name.is_empty() { name = if catalog.providers[0].models.len() > 0 { catalog.providers[0].models[0].id.clone() } else { "local/chat" } }
+        let client = client_config()
+        provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(client), std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
+            for i in 0..catalog.providers.len() {
+                if catalog.providers[i].kind != .OpenAi { continue }
+                let listed = fetch_models(catalog.providers[i].base_url, catalog.providers[i].api_key)
+                catalog.providers[i].merge(listed)
+                if catalog.providers[i].name == "gateway" { catalog.providers[i].hint() }
+            }
+            let (model, level) = split_level(name)
+            let choice = catalog.resolve(model)
+            choice.thinking = if args.thinking.is_empty() { level } else { args.thinking.clone() }
+            let screen = args.mode == "text" && args.prompt.is_none() && !args.plain && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1)
+            if screen {
+                run_screen(args, home, move catalog, move choice)
+            } else if args.mode == "rpc" {
+                run_rpc(args, home, move catalog, move choice)
+            } else if args.mode == "json" {
+                run_json(args, home, move catalog, move choice)
+            } else {
+                let echo = args.prompt.is_none()
+                provide { Model.Http(move choice, echo, false) } {
+                    run(args, home, catalog)
+                }
             }
         }
     }
@@ -383,7 +402,7 @@ priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tas
 }
 
 /// The full-screen interface. The screen stays on this thread; a worker task talks to the model.
-priv fn run_screen(args: Args, home: str, move catalog: Catalog, move choice: Choice) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, http.Client, std.sys.Env, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
+priv fn run_screen(args: Args, home: str, move catalog: Catalog, move choice: Choice) -> u8 needs { blood_lite.TreeSys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, http.Client, std.sys.Env, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
     let events = std.sync.Channel.new<UiEvent>(0)
     let output = events.sink()
     let requests = std.sync.Channel.new<Request>(0)
@@ -414,7 +433,7 @@ priv fn run_screen(args: Args, home: str, move catalog: Catalog, move choice: Ch
     status
 }
 
-priv fn session_on_screen(args: Args, home: str, catalog: Catalog, mut id: str) -> u8 needs { std.tasks.Tasks, Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
+priv fn session_on_screen(args: Args, home: str, catalog: Catalog, mut id: str) -> u8 needs { blood_lite.TreeSys, std.tasks.Tasks, Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
     try {
         // Setup may ask a question, which the status line should already describe.
         let first = Model.choice()
@@ -462,7 +481,7 @@ priv fn describe(work: Workspace, session: Session, policy: Policy) needs { Scre
     Screen.attached(session.attach.len())
 }
 
-priv fn converse(mut work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { std.tasks.Tasks, Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+priv fn converse(mut work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { blood_lite.TreeSys, std.tasks.Tasks, Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
     while true {
         describe(work, session, policy)
         let .Some(typed) = Screen.prompt() else { break }
@@ -528,7 +547,7 @@ priv fn run_command(
     mut work: Workspace,
     mut session: Session,
     mut policy: Policy,
-) needs { Screen, Model, Interrupt, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+) needs { blood_lite.TreeSys, Screen, Model, Interrupt, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
     if name == "/help" {
         let help: str = KEY_HELP.clone()
         for command in COMMANDS {
@@ -625,6 +644,12 @@ priv fn run_command(
         Screen.set_input(text)
         Screen.note("back to before that prompt; edit it and send, and the old branch stays in /tree")
     } else if name == "/fork" {
+        let words = split_args(arg)
+        let files = words.len() > 0 && words[0] == "files"
+        if words.len() > 2 || (words.len() > 0 && !files) {
+            Screen.note("/fork forks the conversation; /fork files [NAME] forks the files too")
+            return
+        }
         let at: Vec<u64> = []
         let items: Vec<str> = []
         for i in 0..session.messages.len() {
@@ -639,10 +664,29 @@ priv fn run_command(
         let .Some(i) = Screen.pick("fork: new session from before a prompt", items) else { return }
         let text = session.messages[at[i]].content.clone()
         let old = session.id.clone()
+        let moved: str = ""
+        if files {
+            let named: str = if words.len() == 2 { words[1].clone() } else { "fork-${stamp()}" }
+            try {
+                let tree = make_worktree(work.cwd, named)?
+                enter_dir(tree.path)?
+                let before = work.cwd.clone()
+                work.cwd = tree.path.clone()
+                work.system = work.system.replace(before, tree.path)
+                work.preamble = work.preamble.replace(before, tree.path)
+                work.base.cwd = tree.path.clone()
+                moved = "; files forked into ${tree.path}${if tree.cloned { "" } else { " (committed files only)" }}"
+            } catch {
+                WorktreeError { reason } => {
+                    Screen.note("cannot fork the files: $reason")
+                    return
+                },
+            }
+        }
         session = copy_session(work, session, at[i])?
         open_session(work, session, mut policy)
         Screen.set_input(text)
-        Screen.note("forked into ${session.id}; $old is unchanged")
+        Screen.note("forked into ${session.id}; $old is unchanged$moved")
     } else if name == "/clone" {
         let old = session.id.clone()
         session = copy_session(work, session, session.messages.len())?

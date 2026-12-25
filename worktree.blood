@@ -1,0 +1,118 @@
+/// `--worktree` and `/fork files`: a linked git worktree of the files as they are now, ignored
+/// caches and uncommitted changes included, made of APFS clones that share their blocks until
+/// written. The recipe is in docs/research/harness-survey.md, Part A.
+namespace blood_lite
+
+const GIT_TIMEOUT_S: u64 = 300
+
+extern service TreeSys {
+    fn clone_path(src: std.ffi.CStr, dst: std.ffi.CStr) -> i32 fails { std.os.Errno } = "bl_clonefile"
+    fn change_dir(path: std.ffi.CStr) -> i32 fails { std.os.Errno } = "bl_chdir"
+}
+
+pub struct WorktreeError {
+    pub reason: str
+}
+
+pub struct Worktree {
+    pub path: str
+    /// Whether the files were cloned; else git checked out the committed ones only.
+    pub cloned: bool = false
+}
+
+pub fn worktree_name_ok(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 || name.starts_with("-") || name.starts_with(".") { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.') { return false }
+    }
+    !name.ends_with(".") && !name.ends_with(".lock") && !name.contains("..")
+}
+
+priv fn git(dir: str, args: [str; 6]) -> str needs { std.sys.Process, std.sys.Clock, Interrupt } fails { WorktreeError } {
+    let cmd = std.sys.command("git")
+    cmd.args = ["-C", dir.clone()]
+    for a in args {
+        if !a.is_empty() { cmd.args.push(a.clone()) }
+    }
+    let (output, problem) = ask_process(mut cmd, "", GIT_TIMEOUT_S)
+    if !problem.is_empty() { fail WorktreeError { reason: "git ${args[0]} ${problem}" } }
+    output.trim().clone()
+}
+
+/// Goes to `path`, for this process and what it starts.
+pub fn enter_dir(path: str) needs { TreeSys } fails { WorktreeError } {
+    let failed: str = ""
+    try {
+        provide { std.mem.Arena } {
+            let _ = TreeSys.change_dir(std.ffi.CStr.from_str(path)?)?
+        }
+    } catch {
+        std.os.Errno { .. } => failed = "cannot go to $path",
+        std.Malformed { .. } => failed = "$path is not a usable path",
+    }
+    if !failed.is_empty() { fail WorktreeError { reason: failed } }
+}
+
+priv fn clone_entry(src: str, dst: str) -> bool needs { TreeSys } {
+    try {
+        provide { std.mem.Arena } {
+            let _ = TreeSys.clone_path(std.ffi.CStr.from_str(src)?, std.ffi.CStr.from_str(dst)?)?
+        }
+        true
+    } catch {
+        std.os.Errno { .. } => false,
+        std.Malformed { .. } => false,
+    }
+}
+
+/// Clones every top-level entry of `root` but `.git` into `dest`, then takes over the index.
+priv fn clone_tree(root: str, dest: str) -> bool needs { TreeSys, std.sys.Fs, std.sys.Process, std.sys.Clock, Interrupt } fails { WorktreeError, std.sys.IoError } {
+    for entry in std.sys.Fs.list(root)? {
+        if entry.name == ".git" { continue }
+        if !clone_entry(std.path.join(root, entry.name), std.path.join(dest, entry.name)) { return false }
+    }
+    let from = git(root, ["rev-parse", "--path-format=absolute", "--git-path", "index", "", ""])?
+    let to = git(dest, ["rev-parse", "--path-format=absolute", "--git-path", "index", "", ""])?
+    let _ = std.sys.Fs.copy_file(from, to)?
+    // Cloned files have new inodes and ctimes; comparing only size and mtime keeps the first
+    // `git status` from rehashing everything.
+    let _ = git(root, ["config", "extensions.worktreeConfig", "true", "", "", ""])?
+    let _ = git(dest, ["config", "--worktree", "core.checkStat", "minimal", "", ""])?
+    let _ = git(dest, ["config", "--worktree", "core.trustctime", "false", "", ""])?
+    true
+}
+
+/// A new worktree `<repository>.worktrees/<name>` on branch `blood-lite/<name>`, holding the files
+/// of the repository around `cwd`.
+pub fn make_worktree(cwd: str, name: str) -> Worktree needs { TreeSys, std.sys.Fs, std.sys.Process, std.sys.Clock, Interrupt } fails { WorktreeError } {
+    if !worktree_name_ok(name) { fail WorktreeError { reason: "a worktree name is letters, digits, '.', '_' and '-'" } }
+    let root = git(cwd, ["rev-parse", "--show-toplevel", "", "", "", ""])?
+    let dest = "$root.worktrees/$name"
+    let branch = "blood-lite/$name"
+    let _ = git(root, ["worktree", "add", "--no-checkout", "-b", branch, dest.clone()])?
+    let cloned = false
+    let problem: str = ""
+    try {
+        cloned = clone_tree(root, dest)?
+    } catch {
+        WorktreeError { reason } => problem = reason.clone(),
+        std.sys.IoError { path, kind } => problem = "$path: ${kind.message()}",
+    }
+    if !problem.is_empty() { fail WorktreeError { reason: problem } }
+    // Without clones, fill the tree the ordinary way.
+    if !cloned { let _ = git(dest, ["reset", "--hard", "--quiet", "", "", ""])? }
+    Worktree { path: dest, cloned }
+}
+
+/// `--worktree NAME`: goes to that worktree, making it first if it is not there.
+pub fn open_worktree(name: str) -> Worktree needs { TreeSys, std.sys.Fs, std.sys.Process, std.sys.Clock, Interrupt } fails { WorktreeError } {
+    if !worktree_name_ok(name) { fail WorktreeError { reason: "a worktree name is letters, digits, '.', '_' and '-'" } }
+    let cwd: str = try { std.sys.Fs.resolve(".")? } catch { std.sys.IoError { .. } => "." }
+    let root = git(cwd, ["rev-parse", "--show-toplevel", "", "", "", ""])?
+    let dest = "$root.worktrees/$name"
+    let there: bool = try { std.sys.Fs.exists("$dest/.git")? } catch { std.sys.IoError { .. } => false }
+    let tree = if there { Worktree { path: dest.clone(), cloned: true } } else { make_worktree(cwd, name)? }
+    enter_dir(tree.path)?
+    tree
+}

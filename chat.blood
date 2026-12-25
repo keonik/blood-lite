@@ -82,7 +82,7 @@ pub const COMMANDS: [(str, str); 17] = [
     ("/clear", "start a new session"),
     ("/resume", "pick a session, or /resume ID"),
     ("/tree", "go back to an earlier prompt, keeping both branches"),
-    ("/fork", "new session from before an earlier prompt"),
+    ("/fork", "new session from before an earlier prompt; /fork files forks the files too"),
     ("/clone", "copy this session"),
     ("/export", "write it out: /export [file.html or file.md]"),
     ("/image", "attach an image: /image PATH"),
