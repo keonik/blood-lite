@@ -2,6 +2,8 @@
 namespace blood_light
 
 const USAGE: str = """
+    Blood Light. A stupidly light agent for doing anything. Less filling.
+
     usage: blood-light [-p PROMPT] [--resume ID] [--model NAME] [--max-turns N]
                        [--plain] [--no-context-files] [--permissions ask|auto|yolo]
                        [--allow-bash PREFIX]... [--allow-path DIR]...
@@ -25,6 +27,9 @@ const USAGE: str = """
       --allow-path DIR     allow writes under DIR, even outside the working directory
       --thinking L    off, minimal, low, medium, high or xhigh, for models that take it
       --skills WHAT   off, names, full, or names and globs to offer (comma-separated)
+
+    themes: /theme blood (red, the default), plain, light, mono, or a JSON file in
+            ~/.blood-light/themes/; "theme" in settings.json sets it for good
 
     env: BLOOD_LIGHT_BASE_URL (default http://127.0.0.1:4010/v1),
          BLOOD_LIGHT_MODEL, BLOOD_LIGHT_API_KEY,
@@ -405,6 +410,8 @@ priv fn session_on_screen(args: Args, home: str, catalog: Catalog, mut id: str) 
             extra.push(("/skill:${skill.name}", skill.description.clone()))
         }
         Screen.set_commands(extra)
+        let wanted = load_settings(work.home, project_root(work.cwd)).theme
+        if load_theme(work.home, wanted) is .Some(theme) { Screen.set_theme(theme) }
         if session.messages.len() > 0 { Screen.show(session.messages) }
         converse(mut work, mut session, mut policy, args.max_turns)?
         id = session.id.clone()
@@ -659,6 +666,12 @@ priv fn run_command(
             choice.thinking = level.clone()
             Model.choose(choice)
             session.use_thinking(level)?
+        }
+    } else if name == "/theme" {
+        if load_theme(work.home, arg) is .Some(theme) {
+            Screen.set_theme(theme)
+        } else {
+            Screen.note("themes: ${"blood, plain, light, mono"}, or a file in ~/.blood-light/themes/NAME.json with prompt, tool, heading and code colours")
         }
     } else if name == "/skills" {
         Screen.note(skills_command(mut work, mut policy, arg))

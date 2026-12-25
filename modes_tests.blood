@@ -80,3 +80,20 @@ test "rpc: records" {
     assert failure("", "x", "no").contains("\"success\":false")
     assert rpc_images("{\"images\":[{\"type\":\"image\",\"data\":\"QQ==\",\"mimeType\":\"image/png\"}]}")[0] == "data:image/png;base64,QQ=="
 }
+
+test "themes: built in, from a file, and on the screen" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/h/.blood-light/themes")?
+        std.sys.write_text("/h/.blood-light/themes/mine.json", "{\"prompt\":\"#ff0080\",\"tool\":200,\"code\":999}")?
+        let mine = load_theme("/h", "mine") ?? Theme { name: "none" }
+        assert mine.prompt == 16777216 + 16711808 && mine.tool == 200 && mine.code == 6
+        assert load_theme("/h", "blood").is_some()
+        assert load_theme("/h", "../x").is_none() && load_theme("/h", "absent").is_none()
+        let c = new_chat()
+        c.theme = mine
+        c.push(.Prompt, "coloured")
+        let app = tui.TestApp.new<TuiMsg>(80, 24)
+        app.draw { mut v => c.draw(mut v, 80, 24) }
+        assert app.rt.capture_text().contains("> coloured")
+    }
+}

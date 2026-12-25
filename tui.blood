@@ -46,6 +46,7 @@ pub service Screen {
     /// Puts text in the input box.
     fn set_input(text: str);
     fn set_commands(extra: [(str, str)]);
+    fn set_theme(theme: Theme);
     fn attached(count: u64);
 }
 
@@ -194,6 +195,14 @@ pub layer Screen.Terminal(move inbox: std.sync.Channel<UiEvent>): Screen needs {
             all.push(extra[i].clone())
         }
         ui.with { mut u => u.chat.extra = all.clone() }
+    }
+
+    fn set_theme(theme: Theme) {
+        let chosen = theme.clone()
+        ui.with { mut u =>
+            u.chat.theme = chosen.clone()
+            u.dirty = true
+        }
     }
 
     fn attached(count: u64) {

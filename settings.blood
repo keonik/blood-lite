@@ -29,6 +29,7 @@ pub struct Settings {
     pub skills: SkillPrefs
     /// The thinking level a session starts at.
     pub thinking: str = ""
+    pub theme: str = ""
 }
 
 pub fn default_settings() -> Settings {
@@ -131,6 +132,8 @@ pub fn add_settings(mut settings: Settings, raw: [u8], project: bool) -> bool {
         if root.get_field("skills")? is .Some(skills) { read_skills(mut settings.skills, skills, project)? }
         let level = root.str_or("thinking", "")?
         if is_level(level) { settings.thinking = level }
+        let theme = root.str_or("theme", "")?
+        if !theme.is_empty() { settings.theme = theme }
         true
     } catch {
         std.json.Bad { .. } => false,

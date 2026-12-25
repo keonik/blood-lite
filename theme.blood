@@ -1,0 +1,74 @@
+/// Colours for the screen. A theme names a colour for each kind of line; an unnamed one keeps the
+/// terminal's own.
+namespace blood_light
+
+/// `-1` none, `0..255` an indexed colour, `0x1000000 + rgb` a true colour.
+/// Blood's red, #dc1f3a.
+pub const BLOOD_RED: i64 = 31203130
+
+pub struct Theme {
+    pub name: str
+    pub prompt: i64 = BLOOD_RED
+    pub tool: i64 = BLOOD_RED
+    pub heading: i64 = BLOOD_RED
+    pub code: i64 = 6
+}
+
+pub fn built_in_theme(name: str) -> Option<Theme> {
+    if name == "blood" { return .Some(Theme { name: name.clone() }) }
+    if name == "plain" { return .Some(Theme { name: name.clone(), prompt: -1, tool: -1, heading: -1 }) }
+    if name == "light" { return .Some(Theme { name: name.clone(), prompt: 124, tool: 88, heading: 124, code: 4 }) }
+    if name == "mono" { return .Some(Theme { name: name.clone(), prompt: -1, tool: -1, heading: -1, code: -1 }) }
+    .None
+}
+
+/// A number from 0 to 255, or `"#rrggbb"`.
+priv fn colour(at: std.json.Cursor, key: str, fallback: i64) -> i64 fails { std.json.Bad } {
+    let .Some(value) = at.get_field(key)? else { return fallback }
+    if value.kind()? is .Number {
+        let n = value.as_i64()?
+        return if n >= 0 && n < 256 { n } else { fallback }
+    }
+    let text = value.as_str()?
+    if text.len() != 7 || !text.starts_with("#") { return fallback }
+    let rgb: i64 = 0
+    for i in 1..7 {
+        let c = text.byte(i)
+        let digit: u8 = if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10u8 } else if c >= 'A' && c <= 'F' { c - 'A' + 10u8 } else { return fallback }
+        rgb = rgb * 16 + digit.to_i64()
+    }
+    16777216 + rgb
+}
+
+pub fn parse_theme(name: str, raw: [u8]) -> Option<Theme> {
+    try {
+        let root = std.json.Cursor.new(raw)
+        .Some(Theme {
+            name: name.clone(),
+            prompt: colour(root, "prompt", -1)?,
+            tool: colour(root, "tool", -1)?,
+            heading: colour(root, "heading", -1)?,
+            code: colour(root, "code", 6)?,
+        })
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+}
+
+/// A built-in theme, or `~/.blood-light/themes/<name>.json`.
+pub fn load_theme(home: str, name: str) -> Option<Theme> needs { std.sys.Fs } {
+    if built_in_theme(name) is .Some(theme) { return .Some(theme.clone()) }
+    if name.is_empty() || name.contains("/") { return .None }
+    try {
+        let raw = std.sys.Fs.read(std.path.join(home, ".blood-light/themes/$name.json"))?
+        parse_theme(name, raw.view_of())
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
+pub fn theme_color(code: i64) -> tui.Color {
+    if code < 256 { return tui.Color.ansi(code.to_u8()) }
+    let rgb = code - 16777216
+    tui.Color.rgb((rgb / 65536).to_u8(), (rgb / 256 % 256).to_u8(), (rgb % 256).to_u8())
+}

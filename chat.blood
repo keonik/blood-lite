@@ -66,6 +66,7 @@ pub struct Chat {
     pub attached: u64 = 0
     /// What `@` completes; listed when first needed.
     pub files: Option<Vec<str>> = .None
+    pub theme: Theme = Theme { name: "blood" }
 }
 
 pub fn new_chat() -> Chat {
@@ -73,7 +74,7 @@ pub fn new_chat() -> Chat {
 }
 
 /// The slash commands, as `name` and what it does.
-pub const COMMANDS: [(str, str); 16] = [
+pub const COMMANDS: [(str, str); 17] = [
     ("/help", "keys and commands"),
     ("/model", "pick a model, or /model provider/id"),
     ("/permissions", "show or set the mode: /permissions ask|auto|yolo"),
@@ -88,6 +89,7 @@ pub const COMMANDS: [(str, str); 16] = [
     ("/thinking", "how much to reason: /thinking off|low|medium|high"),
     ("/skills", "list skills, or /skills off|names|full|on NAME|off NAME"),
     ("/paste", "attach the image on the clipboard (Ctrl+V)"),
+    ("/theme", "set the colours: /theme blood|plain|light|mono or your own"),
     ("/expand", "show or fold all tool output (Ctrl+O)"),
     ("/quit", "leave"),
 ]
@@ -572,24 +574,32 @@ priv fn clean(text: str) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
-priv fn draw_line(mut v: tui.View<TuiMsg>, line: Line) {
+priv fn draw_line(mut v: tui.View<TuiMsg>, line: Line, theme: Theme) {
     let dim = line.kind == .Note || line.kind == .Reasoning
     let italic = line.kind == .Reasoning
     let bold = line.bold || line.kind == .Prompt || line.kind == .Tool
-    if line.marks.is_empty() && !line.code {
+    let ink: i64 = if line.kind == .Prompt { theme.prompt } else if line.kind == .Tool { theme.tool } else if line.kind == .Reply && line.bold { theme.heading } else { -1 }
+    if ink >= 0 {
+        v.rich(tui.TextOptions { bold }) { mut v =>
+            v.span(clean(if line.text.is_empty() { " " } else { line.text }), tui.Style { bold, foreground: theme_color(ink) })
+        }
+        return
+    }
+    let code = line.code && theme.code >= 0
+    if line.marks.is_empty() && !code {
         v.text_untrusted(if line.text.is_empty() { " " } else { line.text }, tui.TextOptions { dim, bold, italic })
         return
     }
-    let tint = tui.Color.ansi(6u8)
+    let tint = theme_color(if theme.code >= 0 { theme.code } else { 7 })
     v.rich(tui.TextOptions { bold }) { mut v =>
-        if line.code {
+        if code {
             v.span(clean(if line.text.is_empty() { " " } else { line.text }), tui.Style { foreground: tint })
         } else {
             let at: u64 = 0
             for mark in line.marks {
                 if mark.start > at { v.span(clean(line.text[at..mark.start].clone()), tui.Style { bold }) }
                 let part = clean(line.text[mark.start..mark.end].clone())
-                if mark.code {
+                if mark.code && theme.code >= 0 {
                     v.span(part, tui.Style { bold, foreground: tint })
                 } else {
                     v.span(part, tui.Style { bold: true })
@@ -649,7 +659,7 @@ pub fn Chat.draw(mut c: Chat, mut v: tui.View<TuiMsg>, cols: u64, rows: u64) {
     v.col(tui.Box { width: .Fill, height: .Fill }) { mut v =>
         v.col(tui.Box { width: .Fill, height: .Fill, justify: .End, clip: true }) { mut v =>
             for line in lines {
-                draw_line(mut v, line)
+                draw_line(mut v, line, c.theme)
             }
         }
         for i in skip..below.len() {

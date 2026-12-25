@@ -1,6 +1,6 @@
 # Blood Light
 
-*Grab yourself a Blood Light.*
+*A stupidly light agent for doing anything. Grab yourself a Blood Light.*
 
 A small coding agent written in [Blood](https://github.com/anomalyco/blood) v0.0.22: four tools
 (`read`, `write`, `edit`, `bash`) and a loop, after [pi](https://pi.dev). About 5,300 lines plus
