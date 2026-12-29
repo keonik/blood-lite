@@ -26,7 +26,7 @@ Against the other agents on one Apple M4 Max Mac Studio, with a scripted model s
 | idle screen | **4.9 MB** | 75 MB |
 | 25 sessions at once | **118 MB** | 2.8 GB |
 | 25 small live tasks, prompt tokens (vs pi and opencode, same model) | **93,142** | 167,648 |
-| ten `sleep 1` in one reply | 10.2 s | **1.0 s** |
+| ten `sleep 1` in one reply | 1.0 s (was 10.2 s) | 1.0 s |
 
 ## Build
 
