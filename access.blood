@@ -84,14 +84,27 @@ priv fn one_of(name: str, list: str) -> bool {
 
 const READERS: str = "cat head tail less more grep egrep fgrep rg wc ls find git sed awk sort uniq cut strings xxd od hexdump base64 diff cmp file stat cp"
 
+priv fn program_name(program: str) -> str {
+    let parts = program.split("/")
+    parts[parts.len() - 1].clone()
+}
+
+/// Whether the gate decides about `command` by looking at the files it names. Such a decision
+/// holds only while nothing else is changing them.
+pub fn reads_files(command: str) -> bool {
+    if has_shell_syntax(command) { return false }
+    let words = split_words(command)
+    if words.unbalanced || words.list.len() == 0 { return false }
+    one_of(program_name(words.list[0]), READERS)
+}
+
 /// Looks at the arguments of a command that reads files. Commands with shell syntax are not
 /// judged here: they ask anyway. Other programs can read anything, and they ask anyway too.
 pub fn bash_problem(policy: Policy, command: str) -> Option<Problem> needs { std.sys.Fs } {
     if has_shell_syntax(command) { return .None }
     let words = split_words(command)
     if words.unbalanced || words.list.len() == 0 { return .None }
-    let parts = words.list[0].split("/")
-    let name = parts[parts.len() - 1].clone()
+    let name = program_name(words.list[0])
     if !one_of(name, READERS) { return .None }
 
     let recursive = name == "rg"

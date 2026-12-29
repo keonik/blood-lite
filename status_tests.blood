@@ -1,0 +1,54 @@
+/// What a terminal such as Orca is told: working, blocked, done.
+namespace blood_lite
+
+test "status: the sequence, and nothing from the model can escape it" {
+    assert status_sequence(.Working) == "\x1b]7501;state=working:app=blood-lite\x1b\\"
+    assert status_sequence(.Clear) == "\x1b]7501;state=clear:app=blood-lite\x1b\\"
+    assert status_sequence(.Idle) == "\x1b]7501;state=idle:app=blood-lite\x1b\\"
+    assert status_sequence(.Blocked("ls")) == "\x1b]7501;state=blocked:app=blood-lite:kind=permission:msg=bHM=\x1b\\"
+    // An end of sequence, a bell, a newline and a C1 control in the text: all travel as spaces,
+    // because the reader drops a report with any of them.
+    let hostile = status_sequence(.Done("a\x1b\\b\x07c\nd\u{9b}e"))
+    assert hostile == "\x1b]7501;state=done:app=blood-lite:msg=YSBcYiBjIGQgZQ==\x1b\\"
+    // Cut on a character boundary, within what the reader takes.
+    let long = "é"
+    for i in 0..12 {
+        let twice = long.clone()
+        twice.push(long)
+        long = twice
+    }
+    let sent = status_sequence(.Error(long))
+    assert sent.len() < 2200 && sent.ends_with("\x1b\\")
+}
+
+test "status: an outcome" {
+    assert turn_status(.Done("  42\n"), 3) == Status.Done("42")
+    assert turn_status(.Failed("no server"), 3) == Status.Error("no server")
+    assert turn_status(.MaxTurns, 3) == Status.Error("stopped after 3 turns")
+    assert turn_status(.Interrupted, 3) == Status.Idle
+}
+
+/// Keeps what is written to stderr in the file `err`; `tty` says whether it is a terminal.
+layer std.sys.Stdio.Err(tty: bool): std.sys.Stdio needs { std.sys.Fs } {
+    fn eprintln(s: str) {}
+    fn write_out(data: [u8]) fails { std.sys.IoError } {}
+    fn write_err_bytes(data: [u8]) fails { std.sys.IoError } {
+        let old: str = try { std.sys.Fs.read_text("err")? } catch {
+            std.sys.IoError { .. } => "",
+            std.Malformed { .. } => "",
+        }
+        old.push(std.text.from_utf8_lossy(data))
+        std.sys.write_text("err", old)?
+    }
+    fn read_in(mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { 0 }
+    fn is_tty(fd: i32) -> bool { tty }
+}
+
+test "status: written to a terminal and to nothing else" {
+    provide { std.sys.MemFs } {
+        provide { std.sys.Stdio.Err(false) } { report_status(.Working) }
+        assert !std.sys.Fs.exists("err")?
+        provide { std.sys.Stdio.Err(true) } { report_status(.Working) }
+        assert std.sys.Fs.read_text("err")? == status_sequence(.Working)
+    }
+}

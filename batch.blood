@@ -1,0 +1,71 @@
+/// Neighbouring `bash` calls of one reply run at once. They are gated first, one prompt at a time,
+/// and answered in call order. Everything else stays in order around them.
+namespace blood_lite
+
+/// Where the run of calls starting at `from` that may go together ends: `from` itself if the call
+/// there must go alone. A hook that watches calls sees them one by one.
+pub fn bash_run(policy: Policy, calls: Vec<ToolCall>, from: u64) -> u64 {
+    for ext in policy.extensions {
+        if ext.events.contains("tool_call") || ext.events.contains("tool_result") { return from }
+    }
+    if tool_owner(policy.extensions, "bash").is_some() { return from }
+    let end = from
+    while end < calls.len() && calls[end].name == "bash" {
+        end += 1
+    }
+    end
+}
+
+/// Gates each call in turn, then runs the allowed ones together.
+///
+/// The gate allows `cat x` for what `x` is when it looks, so a command that may write never runs
+/// beside one judged that way, whichever came first: it waits, or the reader does.
+pub fn perform_bash(
+    mut policy: Policy,
+    mut session: Session,
+    calls: Vec<ToolCall>,
+) -> Vec<str> needs { Approver, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    for i in 0..calls.len() {
+        out.push("Error: interrupted by the user before this tool ran.")
+    }
+    let jobs: Vec<BashJob> = []
+    let places: Vec<u64> = []
+    let judged_files = false
+    let may_write = false
+    for i in 0..calls.len() {
+        if Interrupt.pending() { break }
+        let command = text_field(std.json.Cursor.new(std.bytes.of_str(calls[i].arguments)), "command")
+        let reads = reads_files(command)
+        let writes = !is_read_only(command, policy.in_git)
+        if policy.mode != .Yolo && ((reads && may_write) || (writes && judged_files)) {
+            run_jobs(jobs, places, mut out)
+            jobs.clear()
+            places.clear()
+            judged_files = false
+            may_write = false
+        }
+        let gated = gate(mut policy, mut session, "bash", calls[i].arguments)?
+        if !gated.allowed {
+            out[i] = gated.refusal.clone()
+            continue
+        }
+        try {
+            jobs.push(bash_job(calls[i].arguments)?)
+            places.push(i)
+            judged_files = judged_files || reads
+            may_write = may_write || writes
+        } catch {
+            BadArgs { reason } => out[i] = "Error: $reason",
+        }
+    }
+    run_jobs(jobs, places, mut out)
+    out
+}
+
+priv fn run_jobs(jobs: Vec<BashJob>, places: Vec<u64>, mut out: Vec<str>) needs { Interrupt, std.sys.Process, std.sys.Clock } {
+    let results = bash_wave(jobs, PARALLEL_BASH)
+    for i in 0..results.len() {
+        out[places[i]] = results[i].clone()
+    }
+}

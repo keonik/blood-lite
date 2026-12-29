@@ -6,7 +6,7 @@ pub const TOOL_SPECS: str = r#"[
 {"type":"function","function":{"name":"read","description":"Read a text file. Returns up to 2000 lines or 50KB; for a longer file, call again with offset.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"File path, absolute or relative to the working directory"},"offset":{"type":"integer","description":"First line to read, counting from 1"},"limit":{"type":"integer","description":"Most lines to return"}},"required":["path"]}}},
 {"type":"function","function":{"name":"write","description":"Create a file or replace all of its contents. Creates parent directories.","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string","description":"The whole new file"}},"required":["path","content"]}}},
 {"type":"function","function":{"name":"edit","description":"Replace one exact piece of text in a file. old_string must match the file exactly, whitespace included, and occur exactly once; add surrounding lines to make it unique.","parameters":{"type":"object","properties":{"path":{"type":"string"},"old_string":{"type":"string"},"new_string":{"type":"string"}},"required":["path","old_string","new_string"]}}},
-{"type":"function","function":{"name":"bash","description":"Run a command with bash in the working directory. Returns stdout, stderr and the exit code. Long output is cut in the middle. stdin is closed.","parameters":{"type":"object","properties":{"command":{"type":"string"},"timeout":{"type":"integer","description":"Seconds before the command is killed (default 120)"}},"required":["command"]}}}
+{"type":"function","function":{"name":"bash","description":"Run a bash command in the working directory, stdin closed. Returns stdout, stderr and exit code, long output cut in the middle. Calls in a reply run at once.","parameters":{"type":"object","properties":{"command":{"type":"string"},"timeout":{"type":"integer","description":"Seconds before the command is killed (default 120)"}},"required":["command"]}}}
 ]"#
 
 const READ_MAX_LINES: u64 = 2000
@@ -31,7 +31,7 @@ pub fn run_tool(name: str, arguments: str, judged: str) -> str needs { std.sys.F
         } else if name == "edit" {
             edit_tool(target(args, judged)?, want(args, "old_string")?, want(args, "new_string")?)?
         } else if name == "bash" {
-            bash_tool(want(args, "command")?, number(args, "timeout", BASH_TIMEOUT_S))?
+            bash_tool(want(args, "command")?, number(args, "timeout", BASH_TIMEOUT_S))
         } else {
             "Error: there is no tool named '$name'. The tools are read, write, edit and bash."
         }
@@ -240,40 +240,114 @@ priv fn drain(mut child: std.sys.IoChild, mut out: Capture, mut err: Capture, wa
     got
 }
 
-pub fn bash_tool(command: str, timeout_s: u64) -> str needs { std.sys.Process, std.sys.Clock, Interrupt } fails { std.sys.IoError } {
+/// One `bash` call: what to run and how long it may take, in seconds.
+pub struct BashJob {
+    pub command: str
+    pub timeout: u64
+}
+
+/// The most that run at once; the rest wait their turn.
+pub const PARALLEL_BASH: u64 = 16
+
+pub fn bash_job(arguments: str) -> BashJob fails { BadArgs } {
+    let args = std.json.Cursor.new(std.bytes.of_str(arguments))
+    BashJob { command: want(args, "command")?, timeout: number(args, "timeout", BASH_TIMEOUT_S) }
+}
+
+/// A command that has started and not yet been collected.
+linear struct Running {
+    /// Which job it is.
+    at: u64
+    child: std.sys.IoChild
+    out: Capture
+    err: Capture
+    started: u64
+    limit: u64
+}
+
+pub fn bash_tool(command: str, timeout_s: u64) -> str needs { std.sys.Process, std.sys.Clock, Interrupt } {
+    bash_wave([BashJob { command: command.clone(), timeout: timeout_s }], 1)[0].clone()
+}
+
+/// Runs `jobs`, at most `at_once` together, and answers in their order. One thread watches them
+/// all: a subprocess cannot be handed to another task. Ctrl+C kills every process group, and what
+/// had not started never does.
+pub fn bash_wave(jobs: Vec<BashJob>, at_once: u64) -> Vec<str> needs { std.sys.Process, std.sys.Clock, Interrupt } {
+    let results: Vec<str> = []
+    for i in 0..jobs.len() {
+        results.push("Error: interrupted by the user before this tool ran.")
+    }
+    let running = Vec.new_linear<Running>()
+    let still = Vec.new_linear<Running>()
+    let next: u64 = 0
+    let stopped = false
+    while true {
+        if !stopped && Interrupt.pending() { stopped = true }
+        while !stopped && next < jobs.len() && running.len_linear() < std.num.max(at_once, 1) {
+            try {
+                running.push_linear(start_bash(next, jobs[next].command, jobs[next].timeout)?)
+            } catch {
+                std.sys.IoError { path, kind } => results[next] = "Error: $path: ${kind.message()}",
+            }
+            next += 1
+        }
+        if running.len_linear() == 0 {
+            if stopped || next >= jobs.len() { break }
+            continue
+        }
+        // Alone, it can wait on the pipe itself; with others, none may hold up the rest.
+        let wait: u64 = if running.len_linear() == 1 { 20_000_000 } else { 0 }
+        let got = false
+        while running.len_linear() > 0 {
+            match try running.pop_linear() {
+                .Ok(job) => {
+                    if drain(mut job.child, mut job.out, mut job.err, wait) { got = true }
+                    let ended: Option<std.sys.Exit> = try { job.child.try_wait()? } catch { std.sys.IoError { .. } => .None }
+                    let at = job.at
+                    if ended is .Some(exit) {
+                        results[at] = finish_bash(move job, describe_exit(exit), true)
+                    } else if stopped {
+                        results[at] = finish_bash(move job, "interrupted by the user", false)
+                    } else if std.sys.Clock.now() - job.started > job.limit * 1_000_000_000 {
+                        let status = "timed out after ${job.limit} seconds and was killed"
+                        results[at] = finish_bash(move job, status, false)
+                    } else {
+                        still.push_linear(move job)
+                    }
+                },
+                .Err(_) => break,
+            }
+        }
+        while still.len_linear() > 0 {
+            match try still.pop_linear() {
+                .Ok(job) => running.push_linear(move job),
+                .Err(_) => break,
+            }
+        }
+        // Closed pipes answer at once; don't spin while the processes finish.
+        if !got && running.len_linear() > 0 { std.sys.Clock.sleep(std.time.millis(5)) }
+    }
+    // Both are empty by now; a linear vector still has to be handed on.
+    std.Vec.drain_with(move running) { move job => let _ = finish_bash(move job, "", false) }
+    std.Vec.drain_with(move still) { move job => let _ = finish_bash(move job, "", false) }
+    results
+}
+
+priv fn start_bash(at: u64, command: str, timeout_s: u64) -> Running needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
     let cmd = std.sys.command("env")
     // The model's commands have no use for the harness's own key.
     cmd.args = ["-u", "BLOOD_LITE_API_KEY", "-u", "BLOOD_LIGHT_API_KEY", "-u", "BLOOD_AGENT_API_KEY", "bash", "-c", command.clone()]
     let options = std.sys.SpawnOptions.piped()
     options.stdin = std.sys.StdinMode.Null
     options.own_group = true
-    let child = std.sys.spawn_io(cmd, options)?
-
-    let out = capture_new()
-    let err = capture_new()
     let limit = std.num.min(if timeout_s == 0 { BASH_TIMEOUT_S } else { timeout_s }, 3600)
     let started = std.sys.Clock.now()
-    let status: str = ""
-    let exited = false
-    while true {
-        let got = drain(mut child, mut out, mut err, 20_000_000)
-        let ended: Option<std.sys.Exit> = try { child.try_wait()? } catch { std.sys.IoError { .. } => .None }
-        if ended is .Some(exit) {
-            exited = true
-            status = describe_exit(exit)
-            break
-        }
-        if Interrupt.pending() {
-            status = "interrupted by the user"
-            break
-        }
-        if std.sys.Clock.now() - started > limit * 1_000_000_000 {
-            status = "timed out after $limit seconds and was killed"
-            break
-        }
-        // Closed pipes answer at once; don't spin while the process finishes.
-        if !got { std.sys.Clock.sleep(std.time.millis(5)) }
-    }
+    let child = std.sys.spawn_io(cmd, options)?
+    Running { at, child, out: capture_new(), err: capture_new(), started, limit }
+}
+
+priv fn finish_bash(move job: Running, status: str, exited: bool) -> str needs { std.sys.Process } {
+    let Running { child, out, err, .. } = move job
     if exited {
         // Collect what is left, without waiting on a background process that holds the pipe.
         for i in 0..50 {

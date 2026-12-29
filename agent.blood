@@ -123,7 +123,22 @@ pub fn run_turn(
             if Interrupt.pending() { return .Interrupted }
             continue
         }
-        for call in calls {
+        let at: u64 = 0
+        while at < calls.len() {
+            let end = bash_run(policy, calls, at)
+            if end > at + 1 && !Interrupt.pending() {
+                for i in at..end {
+                    Observer.tool_started(calls[i].id, calls[i].name, calls[i].arguments)
+                }
+                let outputs = perform_bash(mut policy, mut session, calls.slice(at, end))?
+                for i in at..end {
+                    Observer.tool_finished(calls[i].id, outputs[i - at])
+                    session.add(tool_message(calls[i].id, outputs[i - at]))?
+                }
+                at = end
+                continue
+            }
+            let call = calls[at].clone()
             Observer.tool_started(call.id, call.name, call.arguments)
             // Every call gets an answer, even after Ctrl+C, so the history stays valid.
             let output = if Interrupt.pending() {
@@ -133,6 +148,7 @@ pub fn run_turn(
             }
             Observer.tool_finished(call.id, output)
             session.add(tool_message(call.id, output))?
+            at += 1
         }
         Observer.turn_end()
         if Interrupt.pending() { return .Interrupted }

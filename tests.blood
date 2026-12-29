@@ -183,20 +183,20 @@ test "tool problems are answers, not failures" {
 
 test "bash reports stdout, stderr and the exit code" {
     provide { std.sys.Host, Interrupt.Never } {
-        let out = bash_tool("echo out; echo err >&2; exit 3", 10)?
+        let out = bash_tool("echo out; echo err >&2; exit 3", 10)
         assert out == "out\n[stderr]\nerr\n[exit code 3]"
     }
 }
 
 test "bash closes stdin and hides the harness key" {
     provide { std.sys.Host, Interrupt.Never } {
-        assert bash_tool("cat; echo -n \"<$${BLOOD_LITE_API_KEY-unset}>\"", 10)? == "<unset>\n[exit code 0]"
+        assert bash_tool("cat; echo -n \"<$${BLOOD_LITE_API_KEY-unset}>\"", 10) == "<unset>\n[exit code 0]"
     }
 }
 
 test "bash cuts the middle of long output" {
     provide { std.sys.Host, Interrupt.Never } {
-        let out = bash_tool("echo first; head -c 500000 /dev/zero | tr '\\0' x; echo; echo last", 30)?
+        let out = bash_tool("echo first; head -c 500000 /dev/zero | tr '\\0' x; echo; echo last", 30)
         assert out.starts_with("first\n")
         assert out.contains("bytes cut")
         assert out.ends_with("last\n[exit code 0]")
@@ -207,7 +207,7 @@ test "bash cuts the middle of long output" {
 test "bash times out, keeping what was written, and kills the pipeline" {
     provide { std.sys.Host, Interrupt.Never } {
         let started = std.sys.Clock.now()
-        let out = bash_tool("echo early; sleep 30 | sleep 30", 1)?
+        let out = bash_tool("echo early; sleep 30 | sleep 30", 1)
         assert out == "early\n[timed out after 1 seconds and was killed]"
         assert std.sys.Clock.now() - started < 10_000_000_000
     }
@@ -216,14 +216,14 @@ test "bash times out, keeping what was written, and kills the pipeline" {
 test "bash does not wait for a background process" {
     provide { std.sys.Host, Interrupt.Never } {
         let started = std.sys.Clock.now()
-        assert bash_tool("sleep 30 & echo ok", 20)? == "ok\n[exit code 0]"
+        assert bash_tool("sleep 30 & echo ok", 20) == "ok\n[exit code 0]"
         assert std.sys.Clock.now() - started < 10_000_000_000
     }
 }
 
 test "bash stops on Ctrl+C" {
     provide { std.sys.Host, Interrupt.After(3) } {
-        let out = bash_tool("echo going; sleep 30", 60)?
+        let out = bash_tool("echo going; sleep 30", 60)
         assert out.ends_with("[interrupted by the user]")
     }
 }
