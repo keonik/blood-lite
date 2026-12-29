@@ -159,6 +159,18 @@ report nothing. Other terminals ignore the sequence.
 
 A new-agent menu entry and `agent read` need Orca's makers to add Blood Lite.
 
+**Its key.** Keep it off the command line, which Orca and `ps` both see, and out of the project.
+Put it in `~/.blood-lite/models.json`, readable by you only (`chmod 600`):
+
+```json
+{"providers": {"gateway": {"baseUrl": "http://localhost:4000/v1", "apiKey": "YOUR-KEY"}}}
+```
+
+Then the command above needs nothing else, and `--model NAME` picks a model if there are several.
+Exporting `BLOOD_LITE_BASE_URL` and `BLOOD_LITE_API_KEY` in the shell profile Orca's terminals load
+also works, and the key is removed from the environment of `bash` commands. The gate asks before the
+file is read, but `yolo` or a command you allow can read it, as it can anything of yours.
+
 ## Skills and prompt templates
 
 Skills are `SKILL.md` files under `~/.blood-lite/skills`, `~/.claude/skills`, `~/.agents/skills`
