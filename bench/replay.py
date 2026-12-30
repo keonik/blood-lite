@@ -10,6 +10,9 @@ It prints `listening PORT` when ready. The script is
                {"content": "done", "repeat": 1}],
      "first_ms": 0, "chunk_ms": 0, "chunk": 16}
 
+"branches": [{"user_has": "TEXT", "turns": [...]}] gives requests with TEXT in a user message
+turns of their own, which is how a child agent is told from its parent.
+
 The reply is chosen by how many assistant messages the request already holds, not by any state
 here, so any number of sessions can share one server. Past the end the last turn repeats. A request
 with no tools (a summary) gets "Summary.". Usage counts a token per four bytes, and reports as
@@ -188,6 +191,12 @@ class Handler(BaseHTTPRequestHandler):
             index = sum(1 for m in request.get("input", []) if isinstance(m, dict) and m.get("type") == "function_call")
         else:
             index = sum(1 for m in request.get("messages", []) if m.get("role") == "assistant")
+        for branch in script.get("branches", []):
+            said = (json.dumps(m.get("content")) for m in request.get("messages", request.get("input", []))
+                    if isinstance(m, dict) and m.get("role") == "user")
+            if any(branch["user_has"] in text for text in said):
+                turns = expand(branch["turns"])
+                break
         turn = turns[min(index, len(turns) - 1)] if request.get("tools") else {"content": "Summary."}
         usage = {"prompt_tokens": len(prompt) // 4, "completion_tokens": len(json.dumps(turn)) // 4,
                  "prompt_tokens_details": {"cached_tokens": cached // 4}}

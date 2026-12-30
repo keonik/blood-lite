@@ -281,6 +281,8 @@ pub fn bash_wave(jobs: Vec<BashJob>, at_once: u64) -> Vec<str> needs { std.sys.P
     let still = Vec.new_linear<Running>()
     let next: u64 = 0
     let stopped = false
+    let watch = Vec.new_linear<std.sys.IoChild>()
+    let watched: u64 = 0
     while true {
         if !stopped && Interrupt.pending() { stopped = true }
         while !stopped && next < jobs.len() && running.len_linear() < std.num.max(at_once, 1) {
@@ -295,6 +297,7 @@ pub fn bash_wave(jobs: Vec<BashJob>, at_once: u64) -> Vec<str> needs { std.sys.P
             if stopped || next >= jobs.len() { break }
             continue
         }
+        if watched < next { watched = watch_over(mut running, mut watch, next) }
         // Alone, it can wait on the pipe itself; with others, none may hold up the rest.
         let wait: u64 = if running.len_linear() == 1 { 20_000_000 } else { 0 }
         let got = false
@@ -327,10 +330,63 @@ pub fn bash_wave(jobs: Vec<BashJob>, at_once: u64) -> Vec<str> needs { std.sys.P
         // Closed pipes answer at once; don't spin while the processes finish.
         if !got && running.len_linear() > 0 { std.sys.Clock.sleep(std.time.millis(5)) }
     }
+    std.Vec.drain_with(move watch) { move watcher => stand_down(move watcher) }
     // Both are empty by now; a linear vector still has to be handed on.
     std.Vec.drain_with(move running) { move job => let _ = finish_bash(move job, "", false) }
     std.Vec.drain_with(move still) { move job => let _ = finish_bash(move job, "", false) }
     results
+}
+
+const UNWATCHED_NS: u64 = 200_000_000
+
+priv fn watch_over(mut running: Vec<Running>, mut watch: Vec<std.sys.IoChild>, started: u64) -> u64 needs { std.sys.Process, std.sys.Clock } {
+    let groups: Vec<str> = []
+    let old = false
+    let still = Vec.new_linear<Running>()
+    while running.len_linear() > 0 {
+        match try running.pop_linear() {
+            .Ok(job) => {
+                groups.push("-${job.child.pid()}")
+                old = old || std.sys.Clock.now() - job.started > UNWATCHED_NS
+                still.push_linear(move job)
+            },
+            .Err(_) => break,
+        }
+    }
+    while still.len_linear() > 0 {
+        match try still.pop_linear() {
+            .Ok(job) => running.push_linear(move job),
+            .Err(_) => break,
+        }
+    }
+    std.Vec.drain_with(move still) { move job => let _ = finish_bash(move job, "", false) }
+    if !old && watch.len_linear() == 0 { return 0 }
+    let cmd = std.sys.command("bash")
+    cmd.args = ["-c", "read -r ok || kill -KILL -- \"$$@\" 2>/dev/null", "blood-lite-watch"]
+    for group in groups {
+        cmd.args.push(group.clone())
+    }
+    let options = std.sys.SpawnOptions.piped()
+    options.own_group = true
+    try {
+        let watcher = std.sys.spawn_io(cmd, options)?
+        while watch.len_linear() > 0 {
+            match try watch.pop_linear() {
+                .Ok(old) => stand_down(move old),
+                .Err(_) => break,
+            }
+        }
+        watch.push_linear(move watcher)
+    } catch {
+        std.sys.IoError { .. } => return 0,
+    }
+    started
+}
+
+priv fn stand_down(move watcher: std.sys.IoChild) needs { std.sys.Process } {
+    let _ = try watcher.write_all(std.bytes.of_str("ok\n"))
+    watcher.close_stdin()
+    let _ = try std.sys.IoChild.wait(move watcher)
 }
 
 priv fn start_bash(at: u64, command: str, timeout_s: u64) -> Running needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {

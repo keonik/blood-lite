@@ -30,6 +30,7 @@ pub struct Settings {
     /// The thinking level a session starts at.
     pub thinking: str = ""
     pub theme: str = ""
+    pub agents: Limits = Limits {}
 }
 
 pub fn default_settings() -> Settings {
@@ -125,6 +126,22 @@ priv fn read_skills(mut prefs: SkillPrefs, at: std.json.Cursor, project: bool) f
     }
 }
 
+priv fn read_agents(mut limits: Limits, at: std.json.Cursor, project: bool) fails { std.json.Bad } {
+    if at.kind()? is .Bool {
+        if !at.as_bool()? { limits.total = 0 }
+        return
+    }
+    let mine = limits
+    let names: [str; 5] = ["at_once", "total", "turns", "tokens", "seconds"]
+    let held: [u64; 5] = [mine.at_once, mine.total, mine.turns, mine.tokens, mine.seconds]
+    for i in 0..5 {
+        if at.get_field(names[i])? is .Some(value) {
+            let n = value.as_u64()?
+            let _ = set_limit(mut limits, names[i], if project { std.num.min(n, held[i]) } else { n })
+        }
+    }
+}
+
 /// Adds one file's settings. False when it is not valid JSON of this shape.
 pub fn add_settings(mut settings: Settings, raw: [u8], project: bool) -> bool {
     try {
@@ -134,6 +151,7 @@ pub fn add_settings(mut settings: Settings, raw: [u8], project: bool) -> bool {
         if is_level(level) { settings.thinking = level }
         let theme = root.str_or("theme", "")?
         if !theme.is_empty() { settings.theme = theme }
+        if root.get_field("subagents")? is .Some(agents) { read_agents(mut settings.agents, agents, project)? }
         true
     } catch {
         std.json.Bad { .. } => false,
