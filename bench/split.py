@@ -6,6 +6,8 @@
 Four unrelated modules of about 25 KB each hold one bug each. One run asks for one child per
 module; the other has the tool switched off. A run is right when all four checks pass with the
 checker put back as it was. It uses your HOME, so your models.json and key.
+The check is also allowed with `2>&1`, which models like to add: a refusal costs turns, and a rule
+with a redirection matches only itself.
 """
 import argparse
 import os
