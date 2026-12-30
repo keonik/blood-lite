@@ -1,4 +1,3 @@
-/// JSON events, RPC, themes, extensions, MCP and what Claude Code is told to keep off.
 namespace blood_lite
 
 test "json mode: a turn as pi's events" {
@@ -39,7 +38,6 @@ priv fn append(path: str, text: str) needs { std.sys.Fs } {
     let _ = try std.sys.write_text(path, "$old$text")
 }
 
-/// Collects what would be printed in the file `out`.
 layer std.sys.Stdio.Keep: std.sys.Stdio needs { std.sys.Fs } {
     fn eprintln(s: str) {}
     fn write_out(data: [u8]) fails { std.sys.IoError } { append("out", std.text.from_utf8_lossy(data)) }
@@ -81,7 +79,6 @@ test "rpc: an approval is asked and answered" {
                 assert Approver.ask("allow it?") is .Always
                 assert Approver.ask("and this?") is .No
             }
-            // What arrived while it was asking is still there.
             assert Commands.next(0) == .Some("{\"type\":\"get_state\"}")
         }
         let said = std.sys.Fs.read_text("said")?
@@ -144,4 +141,16 @@ test "serve: intervals, schedules, requests and the command line" {
     assert parse_args(["serve", "--socket", "/tmp/s"])?.serve
     let call = parse_args(["call", "prompt", "do it"])?
     assert call.call == "prompt" && call.prompt == .Some("do it")
+}
+
+test "Blood's red is #dc1f3a, and a colour a theme does not name is the terminal's own" {
+    let theme = parse_theme("mine", std.bytes.of_str("{\"prompt\":\"#dc1f3a\"}")) ?? Theme { name: "none" }
+    assert theme.prompt == BLOOD_RED && theme.tool == -1 && theme.heading == -1
+}
+
+test "arguments that are not a JSON object are sent as an empty one" {
+    assert json_object("{\"a\":1}") == "{\"a\":1}"
+    for broken in ["", "[1]", "{\"a\":", "words"] {
+        assert json_object(broken) == "{}"
+    }
 }

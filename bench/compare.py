@@ -366,7 +366,7 @@ try:
             wait_for_load()
             try:
                 found = block(agent)
-            except Exception as e:  # a row that cannot be measured is reported, not dropped
+            except Exception as e:
                 found = {f"{block.__name__}_error": f"{type(e).__name__}: {e}"}
             results[agent.name].update(found)
             results[agent.name].setdefault("load", []).append(round(os.getloadavg()[1], 1))

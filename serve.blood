@@ -1,6 +1,3 @@
-/// `serve`: a resident agent on a unix socket, speaking JSON-RPC 2.0, one request per connection,
-/// one run at a time. Schedules run a shell check first and call the model only if it passes, so
-/// an idle server waits in the kernel and spends nothing.
 namespace blood_lite
 
 const REQUEST_MAX: u64 = 1048576
@@ -10,7 +7,6 @@ const PRECHECK_TIMEOUT_S: u64 = 60
 pub struct Schedule {
     pub name: str
     pub every_s: u64
-    /// Run with `bash` in the server's directory; exit 0 calls the model.
     pub precheck: str = ""
     pub prompt: str
     pub due_ns: u64 = 0
@@ -18,7 +14,6 @@ pub struct Schedule {
     pub skipped: u64 = 0
 }
 
-/// Seconds in `30s`, `15m`, `2h`, `1d` or a bare number; 0 for anything else.
 pub fn parse_every(text: str) -> u64 {
     if text.is_empty() { return 0 }
     let last = text.byte(text.len() - 1)
@@ -44,7 +39,6 @@ pub fn parse_schedules(raw: [u8]) -> Vec<Schedule> fails { std.json.Bad } {
     out
 }
 
-/// Only the user's own file: a repository must not be able to schedule anything.
 pub fn load_schedules(home: str) -> Vec<Schedule> needs { std.sys.Fs, std.sys.Stdio } {
     try {
         let raw = std.sys.Fs.read(std.path.join(home, ".blood-lite/schedules.json"))?
@@ -67,7 +61,6 @@ pub fn rpc_error(id: str, code: i64, message: str) -> str {
 }
 
 pub struct RpcRequest {
-    /// As it was written, to echo back.
     pub id: str = "null"
     pub method: str = ""
     pub prompt: str = ""
@@ -89,8 +82,6 @@ pub fn parse_rpc(line: str) -> RpcRequest {
     }
 }
 
-/// One scheduled or requested run, in its own session, under the serve command's flags. Nothing
-/// can be asked, so what would prompt is refused.
 priv fn resident_run(args: Args, home: str, catalog: Catalog, choice: Choice, prompt: str, resume: str) -> str needs { std.tasks.Tasks, http.Client, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
     let asked = Args {
         prompt: .Some(prompt.clone()),
@@ -125,7 +116,6 @@ priv fn resident_run(args: Args, home: str, catalog: Catalog, choice: Choice, pr
     }
 }
 
-/// The check's output, or `None` if it did not exit 0.
 priv fn precheck(command: str) -> Option<str> needs { std.sys.Process, std.sys.Clock, std.sys.Signals } {
     if command.is_empty() { return .Some("") }
     let cmd = std.sys.command("env")
@@ -156,13 +146,11 @@ priv fn status_json(cwd: str, schedules: Vec<Schedule>) -> str needs { std.sys.C
     "{\"cwd\":${quote(cwd)},\"schedules\":[${std.text.join(rows, ",")}]}"
 }
 
-/// Whether the descriptor has something to read before `wait_ns` passes; `None` waits for ever.
 priv fn readable(mut poller: std.sys.Poller, wait_ns: Option<u64>) -> bool needs { std.sys.Poll } fails { std.sys.IoError } {
     let events: Vec<std.sys.PollEvent> = []
     std.sys.Poll.wait(mut poller, mut events, wait_ns)? > 0
 }
 
-/// The request line of one connection; empty if none comes.
 priv fn read_request(connection: std.os.Fd) -> str needs { std.os.Libc, std.sys.Poll } fails { std.sys.IoError } {
     let poller = std.sys.Poll.open()?
     let data = std.bytes.Bytes.new()
@@ -191,7 +179,6 @@ priv fn reply_to(connection: std.os.Fd, text: str) needs { std.os.Libc, std.sys.
     }
 }
 
-/// Handles one connection; `false` when asked to stop.
 priv fn serve_one(
     move connection: std.os.Fd,
     cwd: str,
@@ -228,7 +215,6 @@ pub fn socket_path(args: Args, home: str) -> str {
     if args.socket.is_empty() { std.path.join(home, ".blood-lite/serve.sock") } else { args.socket.clone() }
 }
 
-/// Waits for the next connection or the next due schedule, until told to stop.
 priv fn serve_loop(listener: std.os.Fd, cwd: str, args: Args, home: str, catalog: Catalog, choice: Choice) needs { std.os.Libc, std.sys.Poll, std.sys.Unix, std.tasks.Tasks, http.Client, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
     let poller = std.sys.Poll.open()?
     std.sys.Poll.register_fd(mut poller, std.os.Fd.borrow(listener), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
@@ -263,7 +249,6 @@ pub fn serve(args: Args, home: str, catalog: Catalog, choice: Choice) -> u8 need
     let cwd: str = try { std.sys.Fs.resolve(".")? } catch { std.sys.IoError { .. } => "." }
     try {
         if std.sys.Fs.exists(path)? {
-            // A socket nobody answers on is what a killed server left behind.
             let taken: bool = try {
                 let other = std.sys.Unix.connect(path)?
                 let _ = try std.os.close(move other)
@@ -278,7 +263,6 @@ pub fn serve(args: Args, home: str, catalog: Catalog, choice: Choice) -> u8 need
             std.sys.Fs.remove(path)?
         }
         std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
-        // Only this user may connect.
         let listener = std.sys.Unix.listen_with_mode(path, 16, 384)?
         let problem: str = ""
         try {
@@ -302,7 +286,6 @@ pub fn serve(args: Args, home: str, catalog: Catalog, choice: Choice) -> u8 need
     }
 }
 
-/// `blood-lite call METHOD [PROMPT]`: one request to a running server, its reply on stdout.
 pub fn call_server(args: Args, home: str) -> u8 needs { std.os.Libc, std.sys.Unix, std.sys.Stdio } {
     let path = socket_path(args, home)
     let request = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":${quote(args.call)},\"params\":{\"prompt\":${quote(args.prompt ?? "")},\"session\":${quote(args.resume ?? "")}}}\n"

@@ -1,4 +1,3 @@
-/// What a terminal such as Orca is told: working, blocked, done.
 namespace blood_lite
 
 test "status: the sequence, and nothing from the model can escape it" {
@@ -6,11 +5,8 @@ test "status: the sequence, and nothing from the model can escape it" {
     assert status_sequence(.Clear) == "\x1b]7501;state=clear:app=blood-lite\x1b\\"
     assert status_sequence(.Idle) == "\x1b]7501;state=idle:app=blood-lite\x1b\\"
     assert status_sequence(.Blocked("ls")) == "\x1b]7501;state=blocked:app=blood-lite:kind=permission:msg=bHM=\x1b\\"
-    // An end of sequence, a bell, a newline and a C1 control in the text: all travel as spaces,
-    // because the reader drops a report with any of them.
     let hostile = status_sequence(.Done("a\x1b\\b\x07c\nd\u{9b}e"))
     assert hostile == "\x1b]7501;state=done:app=blood-lite:msg=YSBcYiBjIGQgZQ==\x1b\\"
-    // Cut on a character boundary, within what the reader takes.
     let long = "é"
     for i in 0..12 {
         let twice = long.clone()
@@ -28,7 +24,6 @@ test "status: an outcome" {
     assert turn_status(.Interrupted, 3) == Status.Idle
 }
 
-/// Keeps what is written to stderr in the file `err`; `tty` says whether it is a terminal.
 layer std.sys.Stdio.Err(tty: bool): std.sys.Stdio needs { std.sys.Fs } {
     fn eprintln(s: str) {}
     fn write_out(data: [u8]) fails { std.sys.IoError } {}

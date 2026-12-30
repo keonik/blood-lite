@@ -40,7 +40,7 @@ try:
                 subprocess.run([b, "-p", "read them"], cwd=project, env=env, check=True, capture_output=True)
                 with open(log) as f:
                     rows = [json.loads(line) for line in f]
-                os.truncate(log, 0)  # the server keeps it open
+                os.truncate(log, 0)
                 gaps[b].append((rows[1]["arrived"] - rows[0]["sent"]) * 1000)
         server.kill()
         server.wait()

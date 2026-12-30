@@ -1,9 +1,5 @@
-/// Colours for the screen. A theme names a colour for each kind of line; an unnamed one keeps the
-/// terminal's own.
 namespace blood_lite
 
-/// `-1` none, `0..255` an indexed colour, `0x1000000 + rgb` a true colour.
-/// Blood's red, #dc1f3a.
 pub const BLOOD_RED: i64 = 31203130
 
 pub struct Theme {
@@ -22,7 +18,6 @@ pub fn built_in_theme(name: str) -> Option<Theme> {
     .None
 }
 
-/// A number from 0 to 255, or `"#rrggbb"`.
 priv fn colour(at: std.json.Cursor, key: str, fallback: i64) -> i64 fails { std.json.Bad } {
     let .Some(value) = at.get_field(key)? else { return fallback }
     if value.kind()? is .Number {
@@ -55,7 +50,6 @@ pub fn parse_theme(name: str, raw: [u8]) -> Option<Theme> {
     }
 }
 
-/// A built-in theme, or `~/.blood-lite/themes/<name>.json`.
 pub fn load_theme(home: str, name: str) -> Option<Theme> needs { std.sys.Fs } {
     if built_in_theme(name) is .Some(theme) { return .Some(theme.clone()) }
     if name.is_empty() || name.contains("/") { return .None }

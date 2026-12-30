@@ -1,12 +1,9 @@
-/// Acting on RPC commands.
 namespace blood_lite
 
 priv fn model_object(c: Choice) -> str {
     "{\"provider\":${quote(c.provider)},\"id\":${quote(c.model)},\"contextWindow\":${c.window},\"reasoning\":${c.reasoning},\"input\":[\"text\"${if c.images { ",\"image\"" } else { "" }}]}"
 }
 
-
-/// One command. A prompt runs to its end before the next command is read, except `abort`.
 priv fn act(line: str, mut work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { std.tasks.Tasks, Commands, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let id = command_field(line, "id")
     let kind = command_field(line, "type")

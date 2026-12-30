@@ -32,7 +32,6 @@ def normal(event):
 
 
 def run(n):
-    # The same project path each time: tool results name it.
     home, project = os.path.join(work, f"home{n}"), os.path.join(work, "project")
     os.makedirs(home)
     os.makedirs(project)

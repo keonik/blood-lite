@@ -6,6 +6,7 @@ governs:
   - settings.blood
   - providers.blood
   - resources.blood
+  - main.blood
 ---
 
 # A project's files can only narrow what the user allows
@@ -19,5 +20,5 @@ Whoever wrote the repository wrote its `.blood-lite` folder too. So `settings.js
 - `printable` replaces control characters, so a file cannot redraw the terminal it is shown on.
 - `read_skills`: a project may drop places to look for skills, never add one, because a skill's folder becomes readable.
 - `SkillPrefs.include` holds one list per file. A skill must match a pattern in every list.
-- Providers come only from `~/.blood-lite/models.json`. One from a project could send the conversation or a key elsewhere.
-- `skill_grants` lets the model read a skill's folder. A project's skill that is really a link out of the project gets no such permission.
+- Providers come only from `~/.blood-lite/models.json`. One from a project could send the conversation or a key elsewhere. `read_catalog` gives the environment's address and key to the first provider only.
+- `skill_grants` lets the model read a skill's folder. A project's skill that is really a link out of the project gets no such permission, and with skills off none does.

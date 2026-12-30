@@ -7,6 +7,7 @@ governs:
   - stream.blood
   - providers.blood
   - parity_tests.blood
+  - main.blood
 ---
 
 # The screen and the HTTP client meet through channels
@@ -21,3 +22,5 @@ A layer that needs both `Screen` and `http.Client` fails the build's thread-safe
 - `Reply.retryable` means nothing arrived and the fault looks passing. The waits of 2, 5 and 15 seconds outlast a gateway restart or a key rotation.
 - `receive` stops when stdout is gone, because nobody is reading.
 - `Catalog.resolve`: ids may hold a slash, so a listed id wins over reading the name as provider and id.
+- `run_screen` keeps the screen on its thread. Leaving the inner block drops the senders, which is what ends the worker.
+- `turn` watches Ctrl+C only while a turn runs. At the prompt it quits as usual.

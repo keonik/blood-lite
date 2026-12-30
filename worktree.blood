@@ -1,6 +1,3 @@
-/// `--worktree` and `/fork files`: a linked git worktree of the files as they are now, ignored
-/// caches and uncommitted changes included, made of APFS clones that share their blocks until
-/// written. The recipe is in docs/research/harness-survey.md, Part A.
 namespace blood_lite
 
 const GIT_TIMEOUT_S: u64 = 300
@@ -16,7 +13,6 @@ pub struct WorktreeError {
 
 pub struct Worktree {
     pub path: str
-    /// Whether the files were cloned; else git checked out the committed ones only.
     pub cloned: bool = false
 }
 
@@ -40,7 +36,6 @@ priv fn git(dir: str, args: [str; 6]) -> str needs { std.sys.Process, std.sys.Cl
     output.trim().clone()
 }
 
-/// Goes to `path`, for this process and what it starts.
 pub fn enter_dir(path: str) needs { TreeSys } fails { WorktreeError } {
     let failed: str = ""
     try {
@@ -66,7 +61,6 @@ priv fn clone_entry(src: str, dst: str) -> bool needs { TreeSys } {
     }
 }
 
-/// Clones every top-level entry of `root` but `.git` into `dest`, then takes over the index.
 priv fn clone_tree(root: str, dest: str) -> bool needs { TreeSys, std.sys.Fs, std.sys.Process, std.sys.Clock, Interrupt } fails { WorktreeError, std.sys.IoError } {
     for entry in std.sys.Fs.list(root)? {
         if entry.name == ".git" { continue }
@@ -75,16 +69,12 @@ priv fn clone_tree(root: str, dest: str) -> bool needs { TreeSys, std.sys.Fs, st
     let from = git(root, ["rev-parse", "--path-format=absolute", "--git-path", "index", "", ""])?
     let to = git(dest, ["rev-parse", "--path-format=absolute", "--git-path", "index", "", ""])?
     let _ = std.sys.Fs.copy_file(from, to)?
-    // Cloned files have new inodes and ctimes; comparing only size and mtime keeps the first
-    // `git status` from rehashing everything.
     let _ = git(root, ["config", "extensions.worktreeConfig", "true", "", "", ""])?
     let _ = git(dest, ["config", "--worktree", "core.checkStat", "minimal", "", ""])?
     let _ = git(dest, ["config", "--worktree", "core.trustctime", "false", "", ""])?
     true
 }
 
-/// A new worktree `<repository>.worktrees/<name>` on branch `blood-lite/<name>`, holding the files
-/// of the repository around `cwd`.
 pub fn make_worktree(cwd: str, name: str) -> Worktree needs { TreeSys, std.sys.Fs, std.sys.Process, std.sys.Clock, Interrupt } fails { WorktreeError } {
     if !worktree_name_ok(name) { fail WorktreeError { reason: "a worktree name is letters, digits, '.', '_' and '-'" } }
     let root = git(cwd, ["rev-parse", "--show-toplevel", "", "", "", ""])?
@@ -100,12 +90,10 @@ pub fn make_worktree(cwd: str, name: str) -> Worktree needs { TreeSys, std.sys.F
         std.sys.IoError { path, kind } => problem = "$path: ${kind.message()}",
     }
     if !problem.is_empty() { fail WorktreeError { reason: problem } }
-    // Without clones, fill the tree the ordinary way.
     if !cloned { let _ = git(dest, ["reset", "--hard", "--quiet", "", "", ""])? }
     Worktree { path: dest, cloned }
 }
 
-/// `--worktree NAME`: goes to that worktree, making it first if it is not there.
 pub fn open_worktree(name: str) -> Worktree needs { TreeSys, std.sys.Fs, std.sys.Process, std.sys.Clock, Interrupt } fails { WorktreeError } {
     if !worktree_name_ok(name) { fail WorktreeError { reason: "a worktree name is letters, digits, '.', '_' and '-'" } }
     let cwd: str = try { std.sys.Fs.resolve(".")? } catch { std.sys.IoError { .. } => "." }

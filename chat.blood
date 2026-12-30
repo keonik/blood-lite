@@ -1,5 +1,3 @@
-/// What the full screen shows and how it takes keys. No terminal handles here, so tests drive it
-/// with `tui.TestApp`; tui.blood owns the terminal.
 namespace blood_lite
 
 @derive(Copy)
@@ -17,13 +15,10 @@ pub enum EntryKind {
 pub struct Entry {
     pub kind: EntryKind
     pub text: str
-    /// For a tool call: what it returned, once it has.
     pub output: str = ""
     pub id: str = ""
     pub done: bool = false
-    /// Show the end of long output rather than the start.
     pub tail: bool = false
-    /// Unfolded on its own.
     pub open: bool = false
 }
 
@@ -32,9 +27,7 @@ pub struct Chat {
     pub log: Vec<Entry> = []
     pub history: Vec<str> = []
     pub history_at: u64 = 0
-    /// Lines scrolled up from the newest.
     pub scroll_back: u64 = 0
-    /// Show tool output in full.
     pub expanded: bool = false
     pub question: str = ""
     pub answer: Option<Answer> = .None
@@ -42,7 +35,6 @@ pub struct Chat {
     pub busy: bool = false
     pub interrupted: bool = false
     pub quit: bool = false
-    /// Ctrl+C was the last key, so another one quits.
     pub armed: bool = false
     pub model: str = ""
     pub mode: str = ""
@@ -50,21 +42,14 @@ pub struct Chat {
     pub used: u64 = 0
     pub window: u64 = 0
     pub tick: u64 = 0
-    /// A list being chosen from, when not empty.
     pub picker: Vec<str> = []
     pub picker_title: str = ""
     pub picker_at: u64 = 0
-    /// `Some(None)` when the list was left without choosing.
     pub picked: Option<Option<u64>> = .None
-    /// Commands beyond the built-in ones: templates and skills.
     pub extra: Vec<(str, str)> = []
-    /// The tool call Ctrl+T unfolds, as an index into `log`.
     pub selected: Option<u64> = .None
-    /// Scroll so the selected call is visible at the next draw.
     pub reveal: bool = false
-    /// Images waiting for the next prompt.
     pub attached: u64 = 0
-    /// What `@` completes; listed when first needed.
     pub files: Option<Vec<str>> = .None
     pub theme: Theme = Theme { name: "blood" }
 }
@@ -73,7 +58,6 @@ pub fn new_chat() -> Chat {
     Chat { input: tui.TextInputState.multiline() }
 }
 
-/// The slash commands, as `name` and what it does.
 pub const COMMANDS: [(str, str); 17] = [
     ("/help", "keys and commands"),
     ("/model", "pick a model, or /model provider/id"),
@@ -108,7 +92,6 @@ pub struct Command {
     pub arg: str = ""
 }
 
-/// A prompt that is a slash command. A path such as `/etc/hosts` is an ordinary prompt.
 pub fn parse_command(text: str) -> Option<Command> {
     if !text.starts_with("/") || text.contains("\n") { return .None }
     let at: u64 = try { text.find(" ")? } catch { NotFound { .. } => text.len() }
@@ -122,7 +105,6 @@ pub fn Chat.push(mut c: Chat, kind: EntryKind, text: str) {
     c.log.push(Entry { kind, text: text.clone() })
 }
 
-/// Appends streamed text to the block of that kind being streamed, or starts one.
 pub fn Chat.stream(mut c: Chat, kind: EntryKind, text: str) {
     let n = c.log.len()
     if n == 0 || c.log[n - 1].kind != kind || c.log[n - 1].done {
@@ -132,18 +114,15 @@ pub fn Chat.stream(mut c: Chat, kind: EntryKind, text: str) {
     c.log[last].text.push(text)
 }
 
-/// Ends the block being streamed.
 pub fn Chat.close_stream(mut c: Chat) {
     let n = c.log.len()
     if n > 0 && c.log[n - 1].kind != .Tool { c.log[n - 1].done = true }
 }
 
-/// The line that stands for a call: the command, or the file.
 pub fn tool_title(name: str, arguments: str) -> str {
     let root = std.json.Cursor.new(std.bytes.of_str(arguments))
     if name == "bash" || name == "Bash" { return "$$ ${text_field(root, "command")}" }
     let path = text_field(root, "path")
-    // Claude Code's tools call it this.
     if path.is_empty() { path = text_field(root, "file_path") }
     if path.is_empty() { return "$name ${preview(arguments)}" }
     "$name $path"
@@ -166,7 +145,6 @@ pub fn Chat.tool_finished(mut c: Chat, id: str, output: str) {
     }
 }
 
-/// Redraws the transcript of a saved session.
 pub fn Chat.replay(mut c: Chat, messages: [Message]) {
     c.selected = .None
     for i in 0..messages.len {
@@ -198,7 +176,6 @@ priv fn submit(mut c: Chat) {
     let text = c.input.text().trim().clone()
     if text.is_empty() { return }
     c.input.clear()
-    // Files made during a turn should be there for the next `@`.
     c.files = .None
     if text == "exit" || text == "quit" || text == "/quit" {
         c.quit = true
@@ -224,7 +201,6 @@ priv fn recall(mut c: Chat, back: bool) {
     c.input.set_text(text)
 }
 
-/// The commands that complete what is being typed.
 pub fn matching_commands(input: str, extra: [(str, str)]) -> Vec<(str, str)> {
     let found: Vec<(str, str)> = []
     if !input.starts_with("/") || input.contains(" ") || input.contains("\n") { return found }
@@ -254,7 +230,6 @@ priv fn pick_key(mut c: Chat, code: u32, page_size: u64) {
     }
 }
 
-/// Opens a list, starting at its last row when the newest is at the bottom.
 pub fn Chat.open_picker(mut c: Chat, title: str, items: Vec<str>, at: u64) {
     c.picker_title = title.clone()
     c.picker_at = std.num.min(at, if items.len() > 0 { items.len() - 1 } else { 0 })
@@ -262,7 +237,6 @@ pub fn Chat.open_picker(mut c: Chat, title: str, items: Vec<str>, at: u64) {
     c.picked = .None
 }
 
-/// Moves the selection to the tool call before or after it.
 priv fn select_tool(mut c: Chat, back: bool) {
     let n = c.log.len()
     let at = c.selected ?? n
@@ -300,7 +274,6 @@ priv fn toggle_one(mut c: Chat) {
     }
 }
 
-/// True when an `@` is being typed and the files have not been listed yet.
 pub fn Chat.wants_files(c: Chat) -> bool {
     c.files.is_none() && at_query(c.input.text()).is_some()
 }
@@ -312,7 +285,6 @@ priv fn file_matches(c: Chat) -> Vec<str> {
     found
 }
 
-/// Tab after `@`: puts the best match in its place.
 priv fn complete_file(mut c: Chat) -> bool {
     let .Some(query) = at_query(c.input.text()) else { return false }
     let found = file_matches(c)
@@ -328,7 +300,6 @@ priv fn page(rows: u64) -> u64 {
     if rows > 8 { rows - 6 } else { 2 }
 }
 
-/// One key, or a paste, on a screen `rows` high.
 pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
     if event is .Paste { .. } {
         if c.question.is_empty() {
@@ -401,7 +372,6 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
         if c.busy { c.interrupted = true }
         return
     }
-    // A terminal sends Shift+Tab as its own key or as Tab with Shift.
     if code == terminal.KEY_TAB && mods == terminal.MOD_SHIFT {
         if !c.busy { c.submitted = .Some("/thinking next") }
         return
@@ -412,7 +382,6 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
         if found.len() > 0 { c.input.set_text("${found[0].0} ") }
         return
     }
-    // Up and down move within the text, and reach for history from its first and last lines.
     if (code == terminal.KEY_UP || code == terminal.KEY_DOWN) && mods == 0u8 {
         let (_, row) = c.input.cursor_coords()
         if code == terminal.KEY_UP && row == 0 {
@@ -424,7 +393,6 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
             return
         }
     }
-    // While a turn runs the box keeps a draft; Enter sends it once the turn is over.
     if c.busy && code == terminal.KEY_ENTER && mods == 0u8 { return }
     if c.input.handle_key(tui.KeyEvent { code, mods, kind }) is .Submit {
         submit(mut c)
@@ -439,7 +407,6 @@ struct Line {
     marks: Vec<Mark> = []
 }
 
-/// Appends `text` wrapped to `width` columns, each line keeping the styles that fall in it.
 priv fn wrap_marked(kind: EntryKind, text: str, bold: bool, code: bool, marks: [Mark], width: u64, mut out: Vec<Line>) {
     let start: u64 = 0
     while start < text.len() {
@@ -457,7 +424,6 @@ priv fn wrap_marked(kind: EntryKind, text: str, bold: bool, code: bool, marks: [
     if text.is_empty() { out.push(Line { kind, text: "", bold, code }) }
 }
 
-/// Appends `text` wrapped to `width` columns.
 priv fn wrap(kind: EntryKind, text: str, width: u64, mut out: Vec<Line>) {
     let flat = text.replace("\t", "    ").replace("\r", "")
     for part in flat.split("\n") {
@@ -509,9 +475,7 @@ priv fn entry_lines(entry: Entry, width: u64, expanded: bool, selected: bool) ->
     out
 }
 
-/// The lines that fit in `height`, `scroll_back` above the newest.
 priv fn visible_lines(mut c: Chat, width: u64, height: u64) -> Vec<Line> {
-    // Wrap from the newest entry back, only as far as the view reaches.
     let blocks: Vec<Vec<Line>> = []
     let total: u64 = 0
     let at = c.log.len()
@@ -522,7 +486,6 @@ priv fn visible_lines(mut c: Chat, width: u64, height: u64) -> Vec<Line> {
         total += block.len()
         blocks.push(move block)
         if c.reveal && at == chosen {
-            // Its title line `total` lines up from the newest must be on screen.
             if total > height + c.scroll_back || total <= c.scroll_back {
                 c.scroll_back = if total > height { total - height } else { 0 }
             }
@@ -611,7 +574,6 @@ priv fn draw_line(mut v: tui.View<TuiMsg>, line: Line, theme: Theme) {
     }
 }
 
-/// Rows offered below the transcript: a question, a list, or the commands being typed.
 priv fn offered(c: Chat, width: u64, room: u64) -> Vec<Line> {
     let below: Vec<Line> = []
     if !c.question.is_empty() {
@@ -619,7 +581,6 @@ priv fn offered(c: Chat, width: u64, room: u64) -> Vec<Line> {
     } else if !c.picker.is_empty() {
         below.push(Line { kind: .Prompt, text: "${c.picker_title} (${c.picker_at + 1}/${c.picker.len()})" })
         let shown = std.num.min(c.picker.len(), if room > 2 { std.num.min(room - 1, 12) } else { 1 })
-        // Keep the chosen row in the window of rows.
         let first = if c.picker_at + 1 > shown { c.picker_at + 1 - shown } else { 0 }
         for i in first..first + shown {
             let chosen = i == c.picker_at
@@ -646,7 +607,6 @@ priv fn offered(c: Chat, width: u64, room: u64) -> Vec<Line> {
 pub fn Chat.draw(mut c: Chat, mut v: tui.View<TuiMsg>, cols: u64, rows: u64) {
     let width = if cols > 1 { cols - 1 } else { 1 }
     let box_rows = std.num.min(c.input.line_count(), 6) + 2
-    // A long question must not push the input box off the screen.
     let room = if rows > box_rows + 4 { rows - box_rows - 4 } else { 1 }
     let below = offered(c, width, room)
     let extra = std.num.min(below.len(), room)
