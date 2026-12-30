@@ -127,7 +127,6 @@ priv fn read_skills(mut prefs: SkillPrefs, at: std.json.Cursor, project: bool) f
     }
 }
 
-/// `false`, or any of the limits. A project's can only lower them.
 priv fn read_agents(mut limits: Limits, at: std.json.Cursor, project: bool) fails { std.json.Bad } {
     if at.kind()? is .Bool {
         if !at.as_bool()? { limits.total = 0 }

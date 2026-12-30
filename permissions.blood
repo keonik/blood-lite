@@ -33,9 +33,7 @@ pub struct Policy {
     pub mcp: Vec<McpServer> = []
     /// Extension and MCP tools the user said may always run.
     pub allow_tools: Vec<str> = []
-    /// What the `agent` tool may do; off unless set.
     pub agents: Limits = Limits { total: 0 }
-    /// The child a prompt is being asked for; empty for the agent itself.
     pub asker: str = ""
     /// Where tool calls run. A child's policy is this same one.
     pub sandbox: Sandbox = Sandbox {}

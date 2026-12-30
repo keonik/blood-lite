@@ -316,7 +316,6 @@ pub fn bash_wave(jobs: Vec<BashJob>, at_once: u64) -> Vec<str> needs { std.sys.P
     let still = Vec.new_linear<Running>()
     let next: u64 = 0
     let stopped = false
-    // Kills what is running if this process dies; see `watch_over`.
     let watch = Vec.new_linear<std.sys.IoChild>()
     let watched: u64 = 0
     while true {
@@ -379,12 +378,8 @@ pub fn bash_wave(jobs: Vec<BashJob>, at_once: u64) -> Vec<str> needs { std.sys.P
     results
 }
 
-/// How long a command runs before it is worth a watcher.
 const UNWATCHED_NS: u64 = 200_000_000
 
-/// Nothing tells a child process group that its parent was killed. So a `bash` of its own group
-/// holds a pipe from here: if the pipe closes with nothing written, this process is gone, and it
-/// kills the groups. Answers with the number of jobs now covered.
 priv fn watch_over(mut running: Vec<Running>, mut watch: Vec<std.sys.IoChild>, started: u64) -> u64 needs { std.sys.Process, std.sys.Clock } {
     let groups: Vec<str> = []
     let old = false
@@ -406,7 +401,6 @@ priv fn watch_over(mut running: Vec<Running>, mut watch: Vec<std.sys.IoChild>, s
         }
     }
     std.Vec.drain_with(move still) { move job => let _ = finish_bash(move job, "", false) }
-    // Once there is one, later jobs join it at once.
     if !old && watch.len_linear() == 0 { return 0 }
     let cmd = std.sys.command("bash")
     cmd.args = ["-c", "read -r ok || kill -KILL -- \"$$@\" 2>/dev/null", "blood-lite-watch"]
@@ -417,7 +411,6 @@ priv fn watch_over(mut running: Vec<Running>, mut watch: Vec<std.sys.IoChild>, s
     options.own_group = true
     try {
         let watcher = std.sys.spawn_io(cmd, options)?
-        // The new one is up before the old one goes.
         while watch.len_linear() > 0 {
             match try watch.pop_linear() {
                 .Ok(old) => stand_down(move old),
@@ -426,7 +419,6 @@ priv fn watch_over(mut running: Vec<Running>, mut watch: Vec<std.sys.IoChild>, s
         }
         watch.push_linear(move watcher)
     } catch {
-        // Without one the commands still run, and are still killed on any orderly way out.
         std.sys.IoError { .. } => return 0,
     }
     started

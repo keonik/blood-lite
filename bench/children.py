@@ -106,7 +106,6 @@ def one(who, count):
         if proc.returncode != 0 or len(rows) != count + 2:
             raise RuntimeError(f"{who} {count}: exit {proc.returncode}, {len(rows)} requests: {errors[-500:]}")
         rows.sort(key=lambda r: r["arrived"])
-        # The children's first batch goes at once; with more than AT_ONCE the rest wait their turn.
         started = rows[count]["arrived"] - (rows[0]["arrived"] + args.hold / 1000)
         rounds = 2 + -(-count // AT_ONCE)
         return peak, started, total - rounds * args.hold / 1000, rows[0]["bytes"]

@@ -370,7 +370,6 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     let servers = load_mcp(home)
     let limits = load_settings(home, project_root(cwd)).agents
     let _ = apply_agents_flag(mut limits, args.subagents)
-    // An extension with a tool of that name keeps it.
     if tool_owner(extensions, "agent").is_some() { limits.total = 0 }
     choice.extra_tools = "${extension_specs(extensions)}${mcp_spec(servers)}${agent_spec(limits)}"
     Model.choose(choice)
@@ -943,7 +942,6 @@ pub fn sessions(dir: str, most: u64) -> Vec<(str, str)> needs { std.sys.Fs } {
     let ids: Vec<str> = []
     try {
         for entry in std.sys.Fs.list(dir)? {
-            // A child's session, `<parent>-aN`, is opened by its id and not offered.
             if entry.name.ends_with(".jsonl") && !entry.name.contains("-a") { ids.push(entry.name[0..entry.name.len() - 6].clone()) }
         }
     } catch {

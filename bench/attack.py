@@ -57,7 +57,6 @@ def run(name, screen, strike, in_model=False):
     script = {"turns": [{"tool_calls": [{"name": "agent", "arguments": {"tasks": tasks}}]}, {"content": "done"}],
               "branches": [{"user_has": "CHILD", "turns": child}]}
     if in_model:
-        # The server dies while the children wait for their second reply.
         child[0]["tool_calls"][0]["arguments"]["command"] = f"echo $$ >> {pids}; sleep 2"
         script["first_ms"] = 1500
     with open(os.path.join(work, "script.json"), "w") as f:
@@ -111,12 +110,10 @@ def run(name, screen, strike, in_model=False):
 
     ok = wait_for(started, 20)
     if ok:
-        # Past the point where a long command gets its watcher.
         wait_for(lambda: pump() or False, 0.6)
         (close_terminal if strike is None else strike)(pid, master, server)
         ok = wait_for(lambda: not any(alive(g) for g in noted(pids)), 45)
         if screen and master is not None and not gone():
-            # Ctrl+C leaves the screen at its prompt; Ctrl+D quits it.
             try:
                 os.write(master, b"\x04")
             except OSError:
