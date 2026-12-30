@@ -5,7 +5,6 @@ pub service Model {
     fn complete(messages: [Message]) -> Reply;
     /// Condenses a rendered transcript; no tools are offered.
     fn summarise(transcript: str) -> Reply;
-    /// The requests of child agents, sent together and answered in their order.
     fn complete_all(asks: [ChildAsk]) -> Vec<Reply>;
     /// The provider and model in use.
     fn choice() -> Choice;
@@ -101,7 +100,6 @@ pub struct Request {
     pub api_key: str
     pub body: str
     pub echo: bool
-    /// Children's requests and how long each may take; `body` is unused when there are any.
     pub batch: Vec<(str, u64)> = []
 }
 
@@ -261,7 +259,6 @@ fn each(count: u64, reply: Reply) -> Vec<Reply> {
     out
 }
 
-/// A child is offered the four tools and nothing else.
 priv fn child_bodies(choice: Choice, asks: [ChildAsk]) -> Vec<(str, u64)> {
     let plain = choice.clone()
     plain.extra_tools = ""
@@ -304,7 +301,6 @@ priv fn job_at(jobs: Vec<(str, u64)>, i: u64) -> (str, u64) {
     if i < jobs.len() { (jobs[i].0.clone(), jobs[i].1) } else { ("", 0) }
 }
 
-/// Four requests at once, from `at`. Fixed forks: a recursive one does not link.
 priv fn four(base_url: str, key: str, jobs: Vec<(str, u64)>, at: u64) -> Vec<Reply> needs { http.Client, std.sys.Stdio, std.tasks.Tasks } {
     if at >= jobs.len() { return [] }
     scope {
@@ -319,7 +315,6 @@ priv fn four(base_url: str, key: str, jobs: Vec<(str, u64)>, at: u64) -> Vec<Rep
     }
 }
 
-/// Up to sixteen requests at once, answered in order.
 priv fn fan(base_url: str, key: str, jobs: Vec<(str, u64)>) -> Vec<Reply> needs { http.Client, std.sys.Stdio, std.tasks.Tasks } {
     let all: Vec<Reply> = scope {
         let second = fork { four(base_url, key, jobs, 4) }
@@ -344,7 +339,6 @@ priv fn fan(base_url: str, key: str, jobs: Vec<(str, u64)>) -> Vec<Reply> needs 
     kept
 }
 
-/// `fan` beside one Ctrl+C watcher.
 priv fn ask_all(base_url: str, key: str, jobs: Vec<(str, u64)>) -> Vec<Reply> needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
     race {
         fan(base_url, key, jobs),

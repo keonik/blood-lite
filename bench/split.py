@@ -86,7 +86,6 @@ def one(split):
         build(root)
         argv = [os.path.abspath(args.blood_lite), "-p", TASK + (SPLIT if split else ""), "--permissions", "auto",
                 "--allow-bash", "python3 check.py", "--skills", "off", "--no-context-files"]
-        # Models like to add this, and a refusal costs turns. A rule with a redirection matches only itself.
         for name in TARGETS:
             argv += ["--allow-bash", f"python3 check.py {name} 2>&1"]
         if not split:
