@@ -1,7 +1,3 @@
-/// Extensions: programs under `~/.blood-lite/extensions/<name>/` that add tools, commands and
-/// event hooks. Blood cannot load a plugin into a running program, so each call starts the program,
-/// writes one JSON line to it and reads one JSON object back. Nothing stays running between calls,
-/// a crash is only a failed call, and startup reads nothing but the manifests.
 namespace blood_lite
 
 const EXT_TIMEOUT_S: u64 = 60
@@ -10,7 +6,6 @@ const EXT_CONTENT_MAX: u64 = 30720
 
 pub struct ExtTool {
     pub name: str
-    /// The entry for the request's `tools` array.
     pub spec: str
 }
 
@@ -22,7 +17,6 @@ pub struct Extension {
     pub tools: Vec<ExtTool> = []
     pub commands: Vec<(str, str)> = []
     pub events: Vec<str> = []
-    /// Its tools run without asking.
     pub safe: bool = false
 }
 
@@ -92,7 +86,6 @@ priv fn read_manifest(name: str, dir: str, raw: [u8]) -> Option<Extension> fails
     .Some(ext)
 }
 
-/// In folder order, so the tool list, and with it the prompt cache, stays the same between runs.
 pub fn load_extensions(home: str) -> Vec<Extension> needs { std.sys.Fs, std.sys.Stdio } {
     let out: Vec<Extension> = []
     if home.is_empty() { return out }
@@ -123,7 +116,6 @@ pub fn load_extensions(home: str) -> Vec<Extension> needs { std.sys.Fs, std.sys.
     out
 }
 
-/// The extra entries for the `tools` array, each led by a comma. A name taken earlier wins.
 pub fn extension_specs(extensions: Vec<Extension>) -> str {
     let out: str = ""
     let seen: Vec<str> = []
@@ -147,13 +139,11 @@ pub fn tool_owner(extensions: Vec<Extension>, name: str) -> Option<u64> {
     .None
 }
 
-/// A child's whole answer to one line of input, or why there is none.
 pub fn ask_process(mut cmd: std.sys.Command, input: str, timeout_s: u64) -> (str, str) needs { std.sys.Process, std.sys.Clock, Interrupt } {
     try {
         let options = std.sys.SpawnOptions.piped()
         options.own_group = true
         let child = std.sys.spawn_io(cmd, options)?
-        // A program that exits without reading still has an answer to give.
         let _ = try child.write_all(std.bytes.of_str(input))
         child.close_stdin()
         let out = std.bytes.Bytes.new()
@@ -229,7 +219,6 @@ pub fn call_extension(ext: Extension, request: str) -> ExtReply needs { std.sys.
     parse_reply(output)
 }
 
-/// `arguments` as written by the model if they are a JSON object, else `null`.
 pub fn json_object_or_null(arguments: str) -> str {
     try {
         let at = std.json.Cursor.new(std.bytes.of_str(arguments))
@@ -250,8 +239,6 @@ priv fn event_request(event: str, cwd: str, session: str, rest: str) -> str {
     "{\"type\":\"event\",\"event\":${quote(event)},\"cwd\":${quote(cwd)},\"session\":${quote(session)}$rest}"
 }
 
-/// Why a hook refuses this call, if one does. A hook that fails refuses, so a broken guard
-/// does not let everything through.
 pub fn before_tool(policy: Policy, session: str, name: str, arguments: str) -> Option<str> needs { std.sys.Process, std.sys.Clock, Interrupt } {
     for ext in policy.extensions {
         if !ext.events.contains("tool_call".clone()) { continue }
@@ -265,7 +252,6 @@ pub fn before_tool(policy: Policy, session: str, name: str, arguments: str) -> O
     .None
 }
 
-/// The result as the hooks leave it.
 pub fn after_tool(policy: Policy, session: str, name: str, output: str) -> str needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, Interrupt } {
     let result = output.clone()
     for ext in policy.extensions {
@@ -280,7 +266,6 @@ pub fn after_tool(policy: Policy, session: str, name: str, output: str) -> str n
     result
 }
 
-/// Tells the hooks of `event`; answers the context they ask to have added.
 pub fn notify_extensions(extensions: Vec<Extension>, event: str, cwd: str, session: str) -> str needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, Interrupt } {
     let context: str = ""
     for ext in extensions {
@@ -296,7 +281,6 @@ pub fn notify_extensions(extensions: Vec<Extension>, event: str, cwd: str, sessi
     context
 }
 
-/// Runs `/name args` if an extension has it: the prompt to send, empty when it was handled here.
 pub fn extension_command(extensions: Vec<Extension>, name: str, args: str, cwd: str) -> Option<str> needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, Interrupt } {
     for ext in extensions {
         for command in ext.commands {
@@ -314,7 +298,6 @@ pub fn extension_command(extensions: Vec<Extension>, name: str, args: str, cwd: 
     .None
 }
 
-/// Whether these calls may run at once: all `read`, and no hook that has to see them in turn.
 pub fn parallel_reads(policy: Policy, calls: Vec<ToolCall>) -> bool {
     if calls.len() < 2 { return false }
     for call in calls {
@@ -326,7 +309,6 @@ pub fn parallel_reads(policy: Policy, calls: Vec<ToolCall>) -> bool {
     true
 }
 
-/// Gates each read in turn, so prompts come one at a time, then reads the allowed ones together.
 pub fn perform_reads(
     mut policy: Policy,
     mut session: Session,
@@ -346,7 +328,6 @@ pub fn perform_reads(
     out
 }
 
-/// One tool call: the hooks, the gate, the tool, the hooks again.
 pub fn perform(
     mut policy: Policy,
     mut session: Session,

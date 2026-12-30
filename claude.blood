@@ -1,16 +1,12 @@
-/// The `claude-cli` provider: a turn is one run of `claude -p`, which holds its own session and
-/// runs its own tools under its own permission rules. We show what it says it did.
 namespace blood_lite
 
 pub enum ClaudeEvent {
     Session(str)
     Delta(str)
     Thought(str)
-    /// A whole block of reply text, after its deltas.
     Text(str)
     ToolUse(ToolCall)
     ToolResult(str, str)
-    /// The end: the final answer, whether it is an error, and the tokens used.
     Finished(str, bool, u64, u64)
 }
 
@@ -30,7 +26,6 @@ priv fn content_text(at: std.json.Cursor) -> str fails { std.json.Bad } {
 priv fn read_line_events(line: str, mut events: Vec<ClaudeEvent>) fails { std.json.Bad } {
     let root = std.json.Cursor.new(std.bytes.of_str(line))
     let kind = text_field(root, "type")
-    // What a subagent does inside its own conversation is not ours to show.
     if !text_field(root, "parent_tool_use_id").is_empty() { return }
     if kind == "system" {
         let id = text_field(root, "session_id")
@@ -77,14 +72,12 @@ priv fn read_line_events(line: str, mut events: Vec<ClaudeEvent>) fails { std.js
     }
 }
 
-/// The events in one line of `--output-format stream-json`. Lines that are not JSON say nothing.
 pub fn claude_events(line: str) -> Vec<ClaudeEvent> {
     let events: Vec<ClaudeEvent> = []
     try { read_line_events(line, mut events)? } catch { std.json.Bad { .. } => {} }
     events
 }
 
-/// Our permission mode as Claude Code's. In `-p` it denies whatever would need an answer.
 pub fn claude_mode(mode: Mode) -> str {
     match mode {
         .Ask => "default",
@@ -93,15 +86,12 @@ pub fn claude_mode(mode: Mode) -> str {
     }
 }
 
-/// `is_secret` in Claude Code's rule syntax; `//` starts at the filesystem root. Bash is not
-/// bound by these.
 const SECRET_GLOBS: [str; 13] = [
     "//**/.env*", "//**/*.pem", "//**/*.key", "//**/id_*", "//**/.netrc", "//**/.ssh/**",
     "//**/.aws/**", "//**/Keychains/**", "//**/.config/**/*token*", "//**/.config/**/*key*",
     "//**/.pi/agent/models.json", "//**/.blood-lite/models.json", "//**/.blood-lite/mcp.json",
 ]
 
-/// Blood Lite's grants and secret list as Claude Code rules.
 pub fn claude_rules(policy: Policy) -> (Vec<str>, Vec<str>) {
     let allow: Vec<str> = []
     for rule in policy.allow_bash {
@@ -125,8 +115,6 @@ pub fn claude_rules(policy: Policy) -> (Vec<str>, Vec<str>) {
     (allow, deny)
 }
 
-/// What `claude` is run with. Only the user's own settings are loaded: a repository's settings can
-/// run hooks, and nothing here has asked whether to trust it.
 pub fn claude_args(choice: Choice, policy: Policy, resume: str, context: str) -> Vec<str> {
     let args: Vec<str> = ["-u", "BLOOD_LITE_API_KEY", choice.command.clone(), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--setting-sources", "user", "--permission-mode", claude_mode(policy.mode)]
     let (allow, deny) = claude_rules(policy)
@@ -159,8 +147,6 @@ pub fn claude_args(choice: Choice, policy: Policy, resume: str, context: str) ->
     args
 }
 
-/// Claude Code keeps its own history, so it is told only what it has not seen: whatever another
-/// model did since its last turn.
 pub fn claude_prompt(session: Session, prompt: str) -> str {
     let seen = std.num.min(session.claude_seen, session.messages.len())
     if seen >= session.messages.len() { return prompt.clone() }
@@ -226,7 +212,6 @@ priv fn apply(
     }
 }
 
-/// Every process below `root`, from `ps -axo pid=,ppid=` output.
 pub fn descendants(table: str, root: u64) -> Vec<u64> {
     let rows: Vec<(u64, u64)> = []
     for line in table.split("\n") {
@@ -246,8 +231,6 @@ pub fn descendants(table: str, root: u64) -> Vec<u64> {
     found
 }
 
-/// Claude Code starts its commands in process groups of their own, which killing it would leave
-/// running. It is asked to stop first; whatever it started and did not end is killed.
 priv fn stop_tree(mut child: std.sys.IoChild) needs { std.sys.Process, std.sys.Clock } {
     let cmd = std.sys.command("ps")
     cmd.args = ["-axo", "pid=,ppid="]
@@ -262,7 +245,6 @@ priv fn stop_tree(mut child: std.sys.IoChild) needs { std.sys.Process, std.sys.C
     for _ in 0..100 {
         let ended: Option<std.sys.Exit> = try { child.try_wait()? } catch { std.sys.IoError { .. } => .None }
         if ended.is_some() { break }
-        // Keep the pipe drained so it can finish writing.
         let _ = try child.read_stdout_within(mut out, 0)
         out.clear()
         std.sys.Clock.sleep(std.time.millis(20))
@@ -272,12 +254,10 @@ priv fn stop_tree(mut child: std.sys.IoChild) needs { std.sys.Process, std.sys.C
     }
 }
 
-/// A process that is already gone needs no signal.
 priv fn signal(pid: u64, number: i32) needs { std.sys.Process } {
     let _ = try std.sys.Process.kill(pid, number)
 }
 
-/// Reads what `claude` says until it exits. True when the user interrupted.
 priv fn follow_claude(
     mut session: Session,
     mut turn: Turn,
@@ -316,7 +296,6 @@ priv fn follow_claude(
     false
 }
 
-/// Hands `prompt` to Claude Code and follows it to the end.
 pub fn claude_turn(
     mut session: Session,
     policy: Policy,
@@ -335,13 +314,11 @@ pub fn claude_turn(
     let options = std.sys.SpawnOptions.piped()
     options.own_group = true
     let child = std.sys.spawn_io(cmd, options)?
-    // On stdin, so a prompt is never read as a flag.
     let sent = try child.write_all(std.bytes.of_str(asked))
     child.close_stdin()
 
     let turn = Turn {}
     let errors = std.bytes.Bytes.new()
-    // The process is ended on every way out, a failed write to the session included.
     let followed = try follow_claude(mut session, mut turn, mut child, mut errors, echo, choice.window)
     if followed is .Ok(true) { stop_tree(mut child) }
     std.sys.IoChild.abort(move child)

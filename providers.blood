@@ -1,22 +1,16 @@
-/// Which models there are and where they live. `~/.blood-lite/models.json` is the user's; a
-/// project cannot add a provider, so it cannot send the conversation or a key elsewhere.
 namespace blood_lite
 
 @derive(Copy, Eq)
 pub enum ProviderKind {
     OpenAi
-    /// Each turn goes to the `claude` program, which runs its own tools.
     ClaudeCli
 }
 
 pub struct ModelSpec {
     pub id: str
-    /// Tokens; 0 when nothing says.
     pub window: u64 = 0
     pub images: bool = false
-    /// Takes a thinking level.
     pub reasoning: bool = false
-    /// Qwen's servers also need `enable_thinking` to turn it off.
     pub qwen: bool = false
 }
 
@@ -25,12 +19,10 @@ pub struct Provider {
     pub kind: ProviderKind = ProviderKind.OpenAi
     pub base_url: str = ""
     pub api_key: str = ""
-    /// The program a `claude-cli` provider runs.
     pub command: str = "claude"
     pub models: Vec<ModelSpec> = []
 }
 
-/// Everything one request needs.
 pub struct Choice {
     pub provider: str = ""
     pub kind: ProviderKind = ProviderKind.OpenAi
@@ -42,17 +34,13 @@ pub struct Choice {
     pub images: bool = false
     pub reasoning: bool = false
     pub qwen: bool = false
-    /// `off` to `xhigh`; empty leaves it to the server.
-    /// Tool specs beyond the built-in four, each led by a comma.
     pub extra_tools: str = ""
     pub thinking: str = ""
 }
 
 pub struct Catalog {
     pub providers: Vec<Provider> = []
-    /// The model used when none is named.
     pub default_model: str = ""
-    /// Overrides every window when not 0.
     pub window_override: u64 = 0
 }
 
@@ -113,9 +101,6 @@ priv fn read_catalog_json(raw: [u8]) -> Catalog needs { std.sys.Env } fails { st
     catalog
 }
 
-/// `{"default": "name", "providers": {"name": {"type", "baseUrl", "apiKey", "command", "models"}}}`.
-/// `type` is `openai` (the default) or `claude-cli`; `apiKey` may be `$$NAME`, read from the
-/// environment.
 pub fn parse_catalog(raw: [u8]) -> Catalog needs { std.sys.Env } fails { ConfigError } {
     let catalog: Catalog = try { read_catalog_json(raw)? } catch {
         std.json.Bad { .. } => fail ConfigError { reason: "models.json is not {\"providers\": {\"name\": {..}}}" },
@@ -148,7 +133,6 @@ pub fn claude_provider() -> Provider {
     }
 }
 
-/// The models a server lists: ids, and windows where it says. Embedding models are left out.
 pub fn parse_model_list(raw: [u8]) -> Vec<ModelSpec> {
     let found: Vec<ModelSpec> = []
     try {
@@ -169,7 +153,6 @@ pub fn parse_model_list(raw: [u8]) -> Vec<ModelSpec> {
     found
 }
 
-/// Whether there is a server to talk to, or `name` is one of Claude Code's own models.
 pub fn Catalog.usable(c: Catalog, name: str) -> bool {
     for provider in c.providers {
         if provider.kind == .OpenAi { return true }
@@ -181,7 +164,6 @@ pub fn Catalog.usable(c: Catalog, name: str) -> bool {
     false
 }
 
-/// The first model listed that is not an embedding one; empty when there is none.
 pub fn Provider.first_model(p: Provider) -> str {
     for spec in p.models {
         if !spec.id.contains("embed") { return spec.id.clone() }
@@ -198,7 +180,6 @@ pub fn is_level(name: str) -> bool {
     false
 }
 
-/// The level after `now`, going round.
 pub fn next_level(now: str) -> str {
     for i in 0..LEVELS.len() {
         if LEVELS[i] == now { return LEVELS[(i + 1) % LEVELS.len()].clone() }
@@ -206,7 +187,6 @@ pub fn next_level(now: str) -> str {
     "off"
 }
 
-/// `name:level` split, when what follows the last colon is a level.
 pub fn split_level(name: str) -> (str, str) {
     let parts = name.split(":")
     if parts.len() < 2 || !is_level(parts[parts.len() - 1]) { return (name.clone(), "") }
@@ -215,7 +195,6 @@ pub fn split_level(name: str) -> (str, str) {
     (model, level)
 }
 
-/// Adds what the server lists; what the config says about a model wins.
 pub fn Provider.merge(mut p: Provider, listed: Vec<ModelSpec>) {
     for spec in listed {
         let known = false
@@ -258,8 +237,6 @@ priv fn has_model(p: Provider, id: str) -> bool {
     false
 }
 
-/// `provider/id`, a listed id (the first provider wins), or any other name, taken to be a model
-/// of the first provider. Ids may contain `/` themselves.
 pub fn Catalog.resolve(c: Catalog, name: str) -> Choice {
     if c.providers.len() > 0 && has_model(c.providers[0], name) { return pick(c, 0, name) }
     for i in 0..c.providers.len() {
@@ -278,7 +255,6 @@ pub fn Catalog.resolve(c: Catalog, name: str) -> Choice {
     pick(c, 0, name)
 }
 
-/// Every model as `provider/id`, with what is known about it.
 pub fn Catalog.listing(c: Catalog) -> Vec<(str, str)> {
     let rows: Vec<(str, str)> = []
     for i in 0..c.providers.len() {

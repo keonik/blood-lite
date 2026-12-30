@@ -1,5 +1,3 @@
-/// Several `bash` calls from one reply: together, gated first, answered in order, and never a way
-/// round the gate.
 namespace blood_lite
 
 priv fn batch_dir(tag: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
@@ -18,7 +16,6 @@ priv fn bash_call(command: str) -> ToolCall {
     ToolCall { id: "c", name: "bash", arguments: "{\"command\":${quote(command)}}" }
 }
 
-/// Says yes, but only while nothing has run yet.
 layer Approver.BeforeAnyRun(marker: str): Approver needs { std.sys.Fs } {
     fn ask(question: str) -> Answer {
         let ran: bool = try { std.sys.Fs.exists(marker)? } catch { std.sys.IoError { .. } => true }
@@ -33,7 +30,6 @@ test "bash calls of one reply run at once and answer in call order" {
         let session = Session.create("$dir/sessions", "s")?
         let policy = Policy { mode: .Yolo, cwd: dir.clone() }
         let calls: Vec<ToolCall> = []
-        // The last to start is the first to finish.
         for i in 0..10 {
             calls.push(bash_call("sleep ${if i < 5 { 1u64 } else { 0u64 }}; echo $i"))
         }
@@ -135,8 +131,6 @@ test "a refused call keeps its place" {
     }
 }
 
-// `cat x` is allowed for what x points to when it is judged, so nothing that can write may run
-// beside it.
 test "a link made by one call is judged before another call reads through it" {
     provide { std.sys.Host } {
     provide { Interrupt.Never, std.sys.Stdio.Null, Approver.Never } {
@@ -153,7 +147,6 @@ test "a link made by one call is judged before another call reads through it" {
     }
 }
 
-// `cat` is held on a pipe before it opens `y`, long enough for a neighbour to swap `y`.
 test "a link made after a read in the same reply does not reach that read" {
     provide { std.sys.Host } {
     provide { Interrupt.Never, std.sys.Stdio.Null, Approver.Never } {
@@ -165,7 +158,6 @@ test "a link made after a read in the same reply does not reach that read" {
         let policy = Policy { mode: .Auto, cwd: dir.clone(), allow_bash: ["ln"] }
         let feeder = std.sys.command("bash")
         feeder.args = ["-c", "sleep 0.5; echo fed > $dir/pipe"]
-        // Held as a value until the feeder is gone: a linear child may not be left behind.
         let child = std.sys.spawn_io(feeder, std.sys.SpawnOptions.piped())?
         let ran = try perform_bash(mut policy, mut session, [bash_call("cat $dir/pipe $dir/y"), bash_call("ln -sf $dir/.env $dir/y")])
         std.sys.IoChild.abort(move child)

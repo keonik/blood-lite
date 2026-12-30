@@ -4,6 +4,7 @@ summary: Every message is appended to the session file as it happens; going back
 governs:
   - session.blood
   - message.blood
+  - images.blood
 ---
 
 # A session file is only appended to
@@ -20,3 +21,4 @@ Each message is written as it happens, so a killed process loses at most the one
 - `ToolCall.arguments` stays the text the model wrote, which may not be valid JSON.
 - `session_id` makes names that sort by time and are safe as file names.
 - `claude_seen` counts the messages Claude Code's own session has seen. That session keeps its own history, so compacting marks everything as seen, and going back drops it because it followed the old path.
+- `Message.images` holds `data:` URLs, not paths, so a resumed session still has them.

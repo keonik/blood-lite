@@ -1,24 +1,18 @@
-/// The model service and its HTTP layer.
 namespace blood_lite
 
 pub service Model {
     fn complete(messages: [Message]) -> Reply;
-    /// Condenses a rendered transcript; no tools are offered.
     fn summarise(transcript: str) -> Reply;
     fn complete_all(asks: [ChildAsk]) -> Vec<Reply>;
-    /// The provider and model in use.
     fn choice() -> Choice;
     fn choose(choice: Choice);
-    /// Whether reply text is printed as it arrives.
     fn echo() -> bool;
 }
 
-/// The most a reply may run to; a small window keeps room for the history as well.
 pub fn reply_limit(choice: Choice) -> u64 {
     std.num.min(8192, choice.window / 4)
 }
 
-/// The request's thinking fields; nothing for a model that does not take them.
 pub fn thinking_params(choice: Choice) -> str {
     if !choice.reasoning || choice.thinking.is_empty() { return "" }
     if choice.thinking == "off" {
@@ -54,7 +48,6 @@ priv fn not_http(choice: Choice) -> Reply {
     Reply { error: "${choice.provider} cannot answer this; switch to another model first" }
 }
 
-/// `echo` prints reply text as it arrives (the REPL); one-shot mode prints only the final answer.
 pub layer Model.Http(move first: Choice, echo: bool, thoughts: bool): Model needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
     let current: std.sync.Mutex<Choice> = std.sync.Mutex.new(move first)
 
@@ -109,15 +102,11 @@ pub struct Answered {
     pub batch: Vec<Reply> = []
 }
 
-/// What a model that answers from another task does while it waits.
 pub service Waiter {
     fn interrupted() -> bool;
     fn pump(millis: u64);
 }
 
-/// The screen's and RPC's model: requests go to a worker task while this thread keeps watch.
-/// A layer needing both `Screen` and `http.Client` fails the build's thread-safety check, so the
-/// two only meet through channels.
 pub layer Model.Worker(
     move first: Choice,
     echo: bool,
@@ -159,7 +148,6 @@ pub layer Model.Worker(
             }
             Waiter.pump(100)
         }
-        // Ends the streamed block on the screen.
         std.sys.Stdio.eprintln("")
         reply
     }
@@ -212,7 +200,6 @@ priv fn close_worker(move requests: std.sync.Sink<Request>, move cancels: std.sy
     std.sync.Channel.release(move replies)
 }
 
-/// Serves requests until the last sender is gone.
 pub fn serve_model(
     requests: std.sync.Channel<Request>,
     cancels: std.sync.Channel<u64>,
@@ -346,9 +333,6 @@ priv fn ask_all(base_url: str, key: str, jobs: Vec<(str, u64)>) -> Vec<Reply> ne
     }
 }
 
-/// The gateway is on this machine over plain HTTP, which the client refuses by default.
-/// The gateway closes a connection idle for a few seconds, and reusing a closed one costs a failed
-/// request and a retry, so idle ones are dropped first.
 pub fn client_config() -> http.ClientReactorConfig {
     http.ClientReactorConfig.default().with_allow_http(true).with_allow_private_ips(true).with_idle_pool_timeout_ms(2_000)
 }
@@ -363,7 +347,6 @@ priv fn summary_messages(transcript: str) -> Vec<Message> {
 priv fn ask(base_url: str, key: str, body: str, echo: bool, thoughts: bool) -> Reply needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
     let url = "$base_url/chat/completions"
     let reply = send_cancellable(url, key, body, echo, thoughts, 0)
-    // A gateway restart or key rotation passes in seconds.
     let waits: [u64; 3] = [2, 5, 15]
     for wait in waits {
         if !reply.retryable { break }
@@ -373,7 +356,6 @@ priv fn ask(base_url: str, key: str, body: str, echo: bool, thoughts: bool) -> R
     reply
 }
 
-/// What the server at `base_url` lists under `/models`; nothing when it cannot be asked.
 pub fn fetch_models(base_url: str, key: str) -> Vec<ModelSpec> needs { http.Client, std.sys.Stdio } {
     try {
         let req = http.ClientRequest.get("$base_url/models")
@@ -394,7 +376,6 @@ pub fn fetch_models(base_url: str, key: str) -> Vec<ModelSpec> needs { http.Clie
     }
 }
 
-/// Runs the request beside a Ctrl+C watcher; whichever finishes first cancels the other.
 priv fn send_cancellable(url: str, key: str, body: str, echo: bool, thoughts: bool, delay_s: u64) -> Reply needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
     race {
         send(url, key, body, echo, thoughts, delay_s),
@@ -407,8 +388,6 @@ priv fn watch_interrupt() -> Reply needs { std.sys.Signals, std.tasks.Tasks } {
         let watcher = std.sys.Signals.open([std.sys.Signal.Int])?
         scope {
             let token = std.tasks.scope_token()
-            // A finished request waits out the slice in progress, and the wait cannot be
-            // cancelled: short slices while a reply may be quick, longer ones after.
             let waited: u64 = 0
             while !token.is_cancelled() {
                 let slice: u64 = if waited < 200 { 1 } else { 5 }
@@ -467,7 +446,6 @@ priv fn receive(mut handle: http.BodyHandle, status: u16, echo: bool, thoughts: 
                     try { std.sys.Stdio.write_err_bytes(std.bytes.of_str(more).view_of())? } catch { std.sys.IoError { .. } => break }
                 }
                 if echo && !added.is_empty() {
-                    // Stdout is gone (a closed pipe): nobody is reading, so stop.
                     try { std.sys.Stdio.write_out(std.bytes.of_str(added))? } catch { std.sys.IoError { .. } => break }
                 }
             } else if failure.len() < 2000 {

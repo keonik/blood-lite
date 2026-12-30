@@ -1,12 +1,9 @@
-/// Has the user pressed Ctrl+C during this turn? A service so tests can press it.
 namespace blood_lite
 
 pub service Interrupt {
     fn pending() -> bool;
 }
 
-/// Watches SIGINT for as long as the layer is provided, so Ctrl+C ends the turn and not the
-/// process. Once seen it stays seen.
 pub layer Interrupt.Signal: Interrupt needs { std.sys.Signals } {
     let watcher: Option<std.sys.SignalWatcher> = open_watcher()
     let seen: std.sync.Atomic<bool> = std.sync.Atomic.new(false)
@@ -44,7 +41,6 @@ priv fn poll_watcher(watcher: Option<std.sys.SignalWatcher>) -> bool needs { std
 priv fn close_watcher(move watcher: Option<std.sys.SignalWatcher>) needs { std.sys.Signals } {
     match move watcher {
         .Some(w) => {
-            // Nothing to do about a watcher that won't close; the turn is over either way.
             try { std.sys.Signals.close(move w)? } catch { std.sys.IoError { .. } => return }
         },
         .None => {},

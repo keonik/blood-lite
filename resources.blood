@@ -1,20 +1,12 @@
-/// Skills and prompt templates, the way pi and Claude Code find them. A skill's name and
-/// description go into the system prompt and the model reads the rest when it needs it; a
-/// template is text the user calls by `/name`.
 namespace blood_lite
 
 pub struct Skill {
     pub name: str
     pub description: str
-    /// The `SKILL.md`.
     pub path: str
-    /// Offered only as `/skill:name`.
     pub hidden: bool = false
-    /// Found in the repository rather than in the user's own folders.
     pub project: bool = false
-    /// The skill's folder with links resolved, which is what the model is allowed to read.
     pub real: str = ""
-    /// What the file looked like when read, so an unchanged one is not read again.
     pub stamp: str = ""
 }
 
@@ -44,8 +36,6 @@ priv fn unquote(value: str) -> str {
     value.clone()
 }
 
-/// The `key: value` lines between two `---`, and what follows. Indented lines continue a value,
-/// which covers YAML's `>` and `|` blocks well enough for a description.
 pub fn front_matter(text: str) -> FrontMatter {
     let all = text.replace("\r", "")
     let out = FrontMatter { body: all.clone() }
@@ -114,7 +104,6 @@ priv fn read_skill(path: str, folder: str, text: str) -> Skill {
     Skill { name, description, path: path.clone(), hidden: meta.get("disable-model-invocation") == "true" }
 }
 
-/// Changes when the file's content, or the file a link leads to, does.
 priv fn stamp_of(path: str) -> str needs { std.sys.Fs } {
     try {
         let info = std.sys.Fs.stat(path)?
@@ -127,7 +116,6 @@ priv fn stamp_of(path: str) -> str needs { std.sys.Fs } {
 struct Scan {
     cache: Vec<Skill>
     found: Vec<Skill> = []
-    /// Every file looked at, duplicates too, which is what the index holds.
     seen: Vec<Skill> = []
     read: u64 = 0
 }
@@ -162,7 +150,6 @@ priv fn scan_skills(mut scan: Scan, dir: str, depth: u64, project: bool, root: s
         skill.project = project
         scan.seen.push(skill.clone())
         if skill.description.is_empty() { continue }
-        // The first one found keeps the name.
         let taken = false
         for old in scan.found {
             if old.name == skill.name { taken = true }
@@ -175,7 +162,6 @@ priv fn index_line(s: Skill) -> str {
     "{\"path\":${quote(s.path)},\"stamp\":${quote(s.stamp)},\"name\":${quote(s.name)},\"description\":${quote(s.description)},\"hidden\":${s.hidden},\"real\":${quote(s.real)}}"
 }
 
-/// The parsed index from the last run; a missing or damaged one is just empty.
 priv fn read_index(file: str) -> Vec<Skill> needs { std.sys.Fs } {
     let known: Vec<Skill> = []
     let .Some(text) = text_of(file) else { return known }
@@ -207,13 +193,10 @@ priv fn write_index(file: str, skills: [Skill]) needs { std.sys.Fs } {
         if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
         std.sys.write_text(file, "[\n${std.text.join(lines, ",\n")}\n]\n")?
     } catch {
-        // Without the index the next start reads the files again.
         std.sys.IoError { .. } => {},
     }
 }
 
-/// Every skill in the places `sources` names, the first of a name winning. Parsed files are kept in
-/// `~/.blood-lite/cache/skills.json`, so only changed ones are read.
 pub fn load_skills(home: str, dirs: [str], sources: [str]) -> Vec<Skill> needs { std.sys.Fs } {
     let index = std.path.join(home, ".blood-lite/cache/skills.json")
     let known = read_index(index)
@@ -240,7 +223,6 @@ pub fn load_skills(home: str, dirs: [str], sources: [str]) -> Vec<Skill> needs {
     scan.found.clone()
 }
 
-/// Why each skill is left out of the prompt; empty for one that is offered.
 pub fn skill_status(skills: [Skill], prefs: SkillPrefs) -> Vec<str> {
     let status: Vec<str> = []
     let offered: u64 = 0
@@ -276,8 +258,6 @@ pub fn offered_skills(skills: [Skill], prefs: SkillPrefs) -> Vec<Skill> {
     found
 }
 
-/// Directories the model may read so it can follow a skill. A project's skill that is really a
-/// link to somewhere outside the project gets no such permission.
 pub fn skill_grants(skills: [Skill], home: str, root: str) -> Vec<str> {
     let grants: Vec<str> = []
     for i in 0..skills.len {
@@ -289,7 +269,6 @@ pub fn skill_grants(skills: [Skill], home: str, root: str) -> Vec<str> {
     grants
 }
 
-/// Names only, on one line per folder they live in.
 priv fn name_lines(skills: [Skill]) -> str {
     let folders: Vec<str> = []
     let names: Vec<str> = []
@@ -317,7 +296,6 @@ priv fn name_lines(skills: [Skill]) -> str {
     out
 }
 
-/// The system prompt section that offers `skills`.
 pub fn skill_section(skills: [Skill], mode: SkillPrompt) -> str {
     if skills.len == 0 || mode == .Off { return "" }
     if mode == .Names {
@@ -330,7 +308,6 @@ pub fn skill_section(skills: [Skill], mode: SkillPrompt) -> str {
     "\n\nSkills are instructions for particular kinds of work. When a task matches one of these, read its file with the read tool before starting and follow it; paths in it are relative to its directory.$lines"
 }
 
-/// The `.md` files directly in `dir`. The first one found keeps a name.
 priv fn scan_templates(dir: str, mut found: Vec<Template>) needs { std.sys.Fs } {
     for file in names_in(dir) {
         if !file.ends_with(".md") { continue }
@@ -364,8 +341,6 @@ pub fn load_templates(home: str, root: str) -> Vec<Template> needs { std.sys.Fs 
     found
 }
 
-/// Words as a shell would split them: quotes group, a backslash keeps the next byte. A quote
-/// inside a word, such as an apostrophe, is an ordinary character.
 pub fn split_args(text: str) -> Vec<str> {
     let words: Vec<str> = []
     let word = std.bytes.Bytes.new()
@@ -408,7 +383,6 @@ priv fn join_from(args: [str], first: u64, count: u64) -> str {
     out
 }
 
-/// The value of what is inside `${...}` or follows `$`: `2`, `@`, `ARGUMENTS`, `1:-x`, `@:2:1`.
 priv fn substitute(spec: str, args: [str]) -> Option<str> {
     let parts = spec.split(":")
     let head = parts[0].clone()
@@ -429,8 +403,6 @@ priv fn substitute(spec: str, args: [str]) -> Option<str> {
     .Some(join_from(args, if first > 0 { first - 1 } else { 0 }, count))
 }
 
-/// Fills `$$1`, `$$@`, `$$ARGUMENTS`, `$${1:-default}` and `$${@:N:L}`. Arguments are not expanded
-/// again.
 pub fn expand_template(body: str, args: [str]) -> str {
     let out = std.bytes.Bytes.new()
     let i: u64 = 0
@@ -473,7 +445,6 @@ pub fn expand_template(body: str, args: [str]) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
-/// The prompt a `/name` or `/skill:name` stands for, or `None` if there is no such thing.
 pub fn expand_command(text: str, templates: [Template], skills: [Skill]) -> Option<str> needs { std.sys.Fs } {
     if !text.starts_with("/") { return .None }
     let words = split_args(text)
