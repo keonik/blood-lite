@@ -61,7 +61,7 @@ pub fn set_limit(mut limits: Limits, name: str, n: u64) -> bool {
     } else if name == "tokens" {
         limits.tokens = n
     } else if name == "seconds" {
-        limits.seconds = n
+        limits.seconds = std.num.min(n, 86400)
     } else {
         return false
     }
@@ -324,24 +324,26 @@ priv fn child_call(
     policy.asker = "child ${child.number} (${label(child.task)})"
     let before = std.sys.Clock.now()
     let grants = child.session.grants.len()
-    let refused = before_tool(policy, child.session.id, name, arguments)
-    let owner = tool_owner(policy.extensions, name)
-    let gated = if refused.is_some() || owner.is_some() { Gated { allowed: false } } else { gate(mut policy, mut child.session, name, arguments)? }
-    shared.waited += std.sys.Clock.now() - before
+    // A tool an extension has taken over runs as it does for the parent, hooks and gate included.
+    let owned = tool_owner(policy.extensions, name).is_some()
+    let done: str = ""
+    let refused: Option<str> = .None
+    let gated = Gated { allowed: false }
+    if owned {
+        done = perform(mut policy, mut child.session, name, arguments)?
+    } else {
+        refused = before_tool(policy, child.session.id, name, arguments)
+        if refused.is_none() { gated = gate(mut policy, mut child.session, name, arguments)? }
+        shared.waited += std.sys.Clock.now() - before
+    }
     // An "always" is the person's answer, so it holds for the parent too.
     for i in grants..child.session.grants.len() {
         let grant = child.session.grants[i].clone()
         session.allow(grant.kind, grant.value, grant.cwd)?
     }
     policy.asker = ""
+    if owned { return done }
     if refused is .Some(why) { return why.clone() }
-    // A tool an extension has taken over runs as it does for the parent.
-    if owner.is_some() {
-        policy.asker = "child ${child.number} (${label(child.task)})"
-        let done = perform(mut policy, mut child.session, name, arguments)?
-        policy.asker = ""
-        return done
-    }
     if !gated.allowed { return gated.refusal.clone() }
     let (version, writer) = written(shared, gated.path)
     if name == "write" && writer != 0 && writer != child.number && seen_version(child, gated.path) < version {

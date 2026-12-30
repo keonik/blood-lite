@@ -334,6 +334,7 @@ test "the limits come from settings and the flag, and a project can only lower t
     assert limits.total == 25 && limits.at_once == 16
     assert apply_agents_flag(mut limits, "off") && limits.total == 0
     assert !apply_agents_flag(mut limits, "depth=2")
+    assert apply_agents_flag(mut limits, "seconds=99999999999999") && limits.seconds == 86400
 }
 
 test "child sessions are opened by id, not listed" {

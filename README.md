@@ -115,6 +115,24 @@ Ctrl+C stops every child. If Blood Lite itself is killed, the children go with i
 kills the process group of any command that had run for 200 ms or more. `python3 -I bench/attack.py
 ./blood-lite` checks this.
 
+**Cost.** Measured 2026-12-29 on an Apple Silicon Mac, on the replay model, five runs, medians.
+pi is 1.2.0 with its subagent example, its limits raised from 4 at once and 8 tasks to 16 and 64 so
+both run alike. `python3 -I bench/children.py ./blood-lite --pi-example DIR`.
+
+| Children, up to 16 at once | Peak memory | pi | Until the last starts | pi | Time beyond the model | pi |
+|---|---|---|---|---|---|---|
+| 1 | 5.4 MB | 302 MB | 0.01 s | 0.19 s | 0.10 s | 0.50 s |
+| 10 | 8.4 MB | 1,527 MB | 0.02 s | 0.30 s | 0.09 s | 0.61 s |
+| 25 (two batches) | 11.0 MB | 2,231 MB | 2.04 s | 2.57 s | 0.12 s | 0.93 s |
+
+The model is held 2 s per reply, so the second batch of 25 starts 2 s later in both. The tool adds
+313 bytes (83 tokens) to every request and 0.2 MB to the binary.
+
+**Whether they help.** On a local 35B model, four independent bug fixes in four files
+(`bench/split.py`, five runs each) took a median 30.2 s with one child per file and 30.9 s without,
+all four right every time. That is no gain worth having: prompt tokens fell 14%, completion tokens
+rose 53%, and the model only used children when the prompt told it to in so many words.
+
 ## Models and providers
 
 With no configuration there is one provider, `gateway`, at `BLOOD_LITE_BASE_URL`, with whatever
