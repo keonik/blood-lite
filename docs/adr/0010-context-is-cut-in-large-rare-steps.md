@@ -6,6 +6,7 @@ governs:
   - settings.blood
   - images.blood
   - model.blood
+  - main.blood
   - resources.blood
   - cache_tests.blood
   - context_tests.blood
@@ -28,3 +29,4 @@ A model server caches the start of a prompt. Each request must extend the one be
 - The size limits in `cache_tests.blood` are a budget for what every request carries, at about four bytes a token. Raise one only on purpose. `SkillPrompt.Names` is the default for the same reason: a few hundred tokens for dozens of skills.
 - The trim test in `cache_tests.blood` uses a 5,000 token window, where stubs alone would stop between half and three quarters.
 - `reply_limit` gives a reply at most a quarter of the window, so a small one keeps room for the history.
+- `CONTEXT_FILES_CAP`: context files get at most one byte for each token of the window, which is about a quarter of a small one.

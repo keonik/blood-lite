@@ -1,4 +1,3 @@
-/// Command line: arguments, environment, the REPL and one-shot mode.
 namespace blood_lite
 
 const USAGE: str = """
@@ -48,7 +47,6 @@ const USAGE: str = """
          BLOOD_LITE_PERMISSIONS (ask|auto|yolo)
     """
 
-/// Printed when nothing says where a model is. No address is assumed.
 const SETUP: str = """
     blood-lite: no model server is set. Point it at any OpenAI-compatible endpoint:
 
@@ -71,15 +69,12 @@ pub struct Args {
     pub permissions: str = ""
     pub allow_bash: Vec<str> = []
     pub allow_paths: Vec<str> = []
-    /// The line-by-line REPL instead of the full screen.
     pub plain: bool = false
     pub skills: str = ""
     pub thinking: str = ""
-    /// `text`, `json` or `rpc`.
     pub mode: str = "text"
     pub worktree: str = ""
     pub serve: bool = false
-    /// The method of `call`, which talks to a running server.
     pub call: str = ""
     pub socket: str = ""
     pub subagents: str = ""
@@ -214,7 +209,6 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
         if !args.call.is_empty() {
             return provide { std.os.Libc, std.sys.Unix.Live } { call_server(args, home) }
         }
-        // Before anything looks at the working directory.
         if !args.worktree.is_empty() {
             try {
                 let tree = provide { Interrupt.Signal } { open_worktree(args.worktree)? }
@@ -285,8 +279,6 @@ priv fn trim_slash(url: str) -> str {
     if url.ends_with("/") { url[0..url.len() - 1].clone() } else { url.clone() }
 }
 
-/// The providers from `~/.blood-lite/models.json`, or the one at `BLOOD_LITE_BASE_URL`, plus Claude
-/// Code when the `claude` program is installed.
 priv fn read_catalog(home: str) -> Catalog needs { std.sys.Env, std.sys.Fs } fails { ConfigError } {
     let file = std.path.join(home, ".blood-lite/models.json")
     let catalog = Catalog {}
@@ -301,7 +293,6 @@ priv fn read_catalog(home: str) -> Catalog needs { std.sys.Env, std.sys.Fs } fai
     if catalog.providers.len() == 0 {
         if !base.is_empty() { catalog.providers.push(gateway_provider(trim_slash(base), key)) }
     } else {
-        // The environment's address and key are for the first provider only, never the others.
         if !base.is_empty() { catalog.providers[0].base_url = trim_slash(base) }
         if catalog.providers[0].api_key.is_empty() { catalog.providers[0].api_key = key }
     }
@@ -316,18 +307,15 @@ priv fn read_catalog(home: str) -> Catalog needs { std.sys.Env, std.sys.Fs } fai
     catalog
 }
 
-/// What stays the same however many sessions come and go.
 struct Workspace {
     extensions: Vec<Extension>
     dir: str
     home: str
     cwd: str
     system: str
-    /// `system` without the skills, to rebuild it when `/skills` changes them.
     preamble: str
     prefs: SkillPrefs
     catalog: Catalog
-    /// The flags' and files' grants; a session adds what was answered "always" in it.
     base: Policy
     templates: Vec<Template>
     skills: Vec<Skill>
@@ -357,7 +345,6 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
         Session.create(dir, stamp())?
     }
     session.repair()?
-    // A resumed session goes on with the model it was using, unless one was named now.
     let settings_level = load_settings(home, project_root(cwd)).thinking
     let asked = Model.choice().thinking
     let level: str = if !asked.is_empty() { asked } else if !session.thinking.is_empty() { session.thinking.clone() } else { settings_level }
@@ -400,7 +387,6 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
                 std.sys.Stdio.eprintln("blood-lite: ${file.path} left unread: it leads where the sandbox does not go")
             }
         }
-        // At most about a quarter of a small window.
         let cap = std.num.min(CONTEXT_FILES_CAP, window)
         let total: u64 = 0
         for file in files {
@@ -424,7 +410,6 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     }
     let preamble = system.clone()
     let offered = offered_skills(skills, prefs)
-    // With skills off nothing about them is readable beyond the usual rules.
     if prefs.prompt != .Off {
         for grant in skill_grants(offered, home, root) {
             base.allow_read.push(grant.clone())
@@ -442,7 +427,6 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     Setup { work: Workspace { dir, home: home.clone(), cwd, system, preamble, prefs, catalog: catalog.clone(), base, templates, skills, extensions }, session, policy }
 }
 
-/// Reads an image for the next prompt, or says why not.
 priv fn attach(mut session: Session, path: str) needs { Model, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
     let choice = Model.choice()
     if !choice.images {
@@ -450,7 +434,6 @@ priv fn attach(mut session: Session, path: str) needs { Model, std.sys.Fs, std.s
         return
     }
     try {
-        // Claude Code reads files itself; it only needs the name.
         if choice.kind == .ClaudeCli {
             std.sys.Stdio.eprintln("blood-lite: Claude Code reads $path itself")
             return
@@ -462,7 +445,6 @@ priv fn attach(mut session: Session, path: str) needs { Model, std.sys.Fs, std.s
     }
 }
 
-/// A prompt as the model will get it: `/name` expanded, and images named in full attached.
 priv fn prepare(work: Workspace, mut session: Session, typed: str) -> str needs { Model, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
     let prompt = typed.clone()
     if parse_command(typed) is .Some(c) {
@@ -485,7 +467,6 @@ priv fn prepare(work: Workspace, mut session: Session, typed: str) -> str needs 
 
 priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tasks, Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } {
     try {
-        // Setup may ask whether to trust the project's permission file.
         let Setup { work, session, policy } = provide { Approver.Tty, Interrupt.Signal } { set_up(args, home, catalog)? }
         if args.prompt is .Some(task) {
             let prompt = provide { Interrupt.Signal } { prepare(work, mut session, task) }
@@ -505,7 +486,6 @@ priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tas
     }
 }
 
-/// The full-screen interface. The screen stays on this thread; a worker task talks to the model.
 priv fn run_screen(args: Args, home: str, move catalog: Catalog, move choice: Choice) -> u8 needs { blood_lite.TreeSys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, http.Client, std.sys.Env, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
     let events = std.sync.Channel.new<UiEvent>(0)
     let output = events.sink()
@@ -521,7 +501,6 @@ priv fn run_screen(args: Args, home: str, move catalog: Catalog, move choice: Ch
         provide { std.sys.Stdio.ToScreen(move output, waker) } {
             scope {
                 let worker = fork { serve_model(requests, cancels, reply_sink, .Some(waker)) }
-                // Leaving this block drops the senders, which ends the worker.
                 let ended = provide { Waiter.Screen, Model.Worker(move choice, true, move request_sink, move cancel_sink, move replies), Interrupt.Screen, Approver.Screen, Observer.Screen } {
                     session_on_screen(args, home, catalog, mut id)
                 }
@@ -539,7 +518,6 @@ priv fn run_screen(args: Args, home: str, move catalog: Catalog, move choice: Ch
 
 priv fn session_on_screen(args: Args, home: str, catalog: Catalog, mut id: str) -> u8 needs { blood_lite.TreeSys, std.tasks.Tasks, Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
     try {
-        // Setup may ask a question, which the status line should already describe.
         let first = Model.choice()
         Screen.describe(first.model, args.permissions, "", first.window)
         let Setup { work, session, policy } = set_up(args, home, catalog)?
@@ -624,7 +602,6 @@ priv fn switch_model(work: Workspace, mut session: Session, name: str) needs { S
     Screen.note(about)
 }
 
-/// Makes `session` the one on screen, with the grants and the model it had.
 priv fn open_session(work: Workspace, session: Session, mut policy: Policy) needs { Screen, Model } {
     let mode = policy.mode
     policy = with_session_grants(work.base, session)
@@ -635,7 +612,6 @@ priv fn open_session(work: Workspace, session: Session, mut policy: Policy) need
     Screen.show(session.messages)
 }
 
-/// A new session holding the first `count` messages of this one.
 priv fn copy_session(work: Workspace, session: Session, count: u64) -> Session needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let copy = Session.create(work.dir, stamp())?
     for i in 0..count {
@@ -854,7 +830,6 @@ priv fn run_command(
     }
 }
 
-/// `/skills` lists them; `on`, `off`, `names` and `full` change what this session offers.
 priv fn skills_command(mut work: Workspace, mut policy: Policy, arg: str) -> str needs { std.sys.Fs } {
     let words = split_args(arg)
     if words.len() == 2 && (words[0] == "on" || words[0] == "off") {
@@ -894,7 +869,6 @@ priv fn skills_command(mut work: Workspace, mut policy: Policy, arg: str) -> str
     "skills: ${work.prefs.prompt.label()}, ${names.len()} of ${work.skills.len()} offered, about $about tokens a request\noffered: ${std.text.join(names, ", ")}\nskipped: ${std.text.join(skipped, ", ")}"
 }
 
-/// A message the user typed, as against a summary of earlier ones.
 priv fn is_prompt(m: Message) -> bool {
     m.role == "user" && !m.content.starts_with(SUMMARY_PREFIX)
 }
@@ -905,8 +879,6 @@ priv fn one_line(text: str) -> str {
     flat[0..flat.floor_char_boundary(70)].clone()
 }
 
-/// Every prompt ever sent in this session as `(node, line)`, indented once for each fork above it.
-/// `*` marks the branch in use.
 pub fn tree_rows(session: Session) -> Vec<(u64, str)> {
     let children: Vec<u64> = []
     for _ in 0..session.nodes.len() {
@@ -934,7 +906,6 @@ pub fn tree_rows(session: Session) -> Vec<(u64, str)> {
     rows
 }
 
-/// The newest sessions with the first thing asked in each.
 pub fn sessions(dir: str, most: u64) -> Vec<(str, str)> needs { std.sys.Fs } {
     let ids: Vec<str> = []
     try {
@@ -969,7 +940,6 @@ priv fn first_prompt(path: str) -> str needs { std.sys.Fs } {
     }
 }
 
-/// Flags, then the global grants, then the project's. Says what the files granted.
 priv fn build_policy(args: Args, cwd: str, home: str) -> Policy needs { Approver, std.sys.Fs, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
     let dirs = project_dirs(cwd)
     let root = dirs[dirs.len() - 1].clone()
@@ -1008,7 +978,6 @@ priv fn build_policy(args: Args, cwd: str, home: str) -> Policy needs { Approver
 }
 
 priv fn turn(mut session: Session, mut policy: Policy, prompt: str, system: str, max_turns: u64) -> Outcome needs { std.tasks.Tasks, Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
-    // Ctrl+C is watched only while a turn runs; at the prompt it quits as usual.
     provide { Interrupt.Signal, Approver.Tty, Observer.Lines } {
         run_turn(mut session, mut policy, prompt, system, max_turns, Model.choice().window)?
     }
@@ -1048,7 +1017,6 @@ priv fn one_shot(mut session: Session, mut policy: Policy, task: str, system: st
 
 priv fn repl(work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) -> u8 needs { std.tasks.Tasks, Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } fails { std.sys.IoError } {
     let pending = std.bytes.Bytes.new()
-    // A question asked while starting up leaves "working" behind it.
     report_status(.Clear)
     while true {
         std.sys.Stdio.write_out(std.bytes.of_str("> "))?
@@ -1078,7 +1046,6 @@ priv fn repl(work: Workspace, mut session: Session, mut policy: Policy, max_turn
     0
 }
 
-/// The next line of stdin, or `None` at end of input. `pending` keeps what was read past it.
 priv fn read_line(mut pending: std.bytes.Bytes) -> Option<str> needs { std.sys.Stdio } fails { std.sys.IoError } {
     while true {
         let data = pending.view_of()
@@ -1102,7 +1069,6 @@ priv fn session_header(session: Session, cwd: str) -> str needs { std.sys.Clock 
 
 priv fn run_json(args: Args, home: str, move catalog: Catalog, move choice: Choice) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, http.Client } {
     let cwd: str = try { std.sys.Fs.resolve(".")? } catch { std.sys.IoError { .. } => "." }
-    // The model layer goes inside the event layer, so what it prints becomes events.
     provide { Observer.Json } {
         provide { std.sys.Stdio.Json } {
             provide { Model.Http(move choice, true, true) } {
@@ -1114,7 +1080,6 @@ priv fn run_json(args: Args, home: str, move catalog: Catalog, move choice: Choi
 
 priv fn json_run(args: Args, home: str, catalog: Catalog, cwd: str) -> u8 needs { std.tasks.Tasks, Model, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
     try {
-        // Nothing can be asked in this mode, so the terminal approver is never reached.
         let Setup { work, session, policy } = provide { Approver.Tty, Interrupt.Signal } { set_up(args, home, catalog)? }
         Observer.line(session_header(session, cwd))
         Observer.line("{\"type\":\"agent_start\"}")

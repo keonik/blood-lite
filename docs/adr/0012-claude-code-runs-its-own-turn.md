@@ -5,6 +5,7 @@ governs:
   - claude.blood
   - agent.blood
   - providers.blood
+  - main.blood
 ---
 
 # Claude Code runs its own turn
@@ -20,3 +21,4 @@ A turn is one run of `claude -p`. It holds its own session and runs its own tool
 - `run_turn` leaves out our own system prompt: Claude Code has instructions for its own tools and gets only what we add to ours.
 - `claude_prompt` tells it only what it has not seen, which is what another model did since its last turn.
 - `stop_tree`: Claude Code starts commands in process groups of their own, which killing it would leave running. It is asked to stop first, with its pipe kept drained so it can finish writing. Then whatever it started and did not end is killed.
+- `attach` loads no image for it. Claude Code reads files itself and only needs the name.

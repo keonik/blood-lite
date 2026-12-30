@@ -1,4 +1,3 @@
-/// `--mode json`: pi's event stream, one JSON object per line on stdout.
 namespace blood_lite
 
 priv fn blocks(m: Message) -> str {
@@ -13,7 +12,6 @@ priv fn blocks(m: Message) -> str {
     "[${std.text.join(parts, ",")}]"
 }
 
-/// `text` if it is a JSON object, else an empty one: models do write broken arguments.
 pub fn json_object(text: str) -> str {
     if !text.trim().starts_with("{") { return "{}" }
     try {
@@ -24,7 +22,6 @@ pub fn json_object(text: str) -> str {
     }
 }
 
-/// A message as pi's clients expect one.
 pub fn event_message(m: Message) -> str {
     if m.role == "tool" {
         return "{\"role\":\"toolResult\",\"toolCallId\":${quote(m.tool_call_id)},\"content\":${blocks(m)},\"isError\":${m.content.starts_with("Error")}}"
@@ -39,14 +36,12 @@ pub fn delta_event(kind: str, delta: str) -> str {
 struct TurnLog {
     reply: str = ""
     results: Vec<str> = []
-    /// Every message of the run, for `agent_end`.
     all: Vec<str> = []
 }
 
 priv fn emit(line: str) needs { std.sys.Stdio } {
     let out: str = line.clone()
     out.push("\n")
-    // A reader that has gone away wants nothing more.
     let _ = try std.sys.Stdio.write_out(std.bytes.of_str(out))
 }
 
@@ -116,7 +111,6 @@ pub layer Observer.Json: Observer needs { std.sys.Stdio } {
     }
 }
 
-/// Turns reply text into events. What the agent says about itself still goes to stderr.
 pub layer std.sys.Stdio.Json: std.sys.Stdio needs { std.sys.Stdio } {
     fn eprintln(s: str) {
         if !s.is_empty() { std.sys.Stdio.eprintln(s) }
@@ -126,7 +120,6 @@ pub layer std.sys.Stdio.Json: std.sys.Stdio needs { std.sys.Stdio } {
         emit(delta_event("text_delta", std.text.from_utf8_lossy(data)))
     }
 
-    /// Only the model's reasoning is written this way here.
     fn write_err_bytes(data: [u8]) fails { std.sys.IoError } {
         emit(delta_event("thinking_delta", std.text.from_utf8_lossy(data)))
     }

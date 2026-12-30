@@ -1,5 +1,3 @@
-/* What Blood's std lacks for forking a working tree: clonefile(2) and chdir(2).
- * Elsewhere than macOS the clone reports "not supported" and the caller checks out instead. */
 #include <errno.h>
 #include <unistd.h>
 #ifdef __APPLE__

@@ -1,20 +1,15 @@
-/// Tells the terminal what the agent is doing, as `OSC 7501` program status, which Orca reads from
-/// any terminal. Terminals that don't know the sequence ignore it.
 namespace blood_lite
 
 @derive(Eq)
 pub enum Status {
-    /// Nothing to say: no turn has run. `Idle` would show as finished.
     Clear
     Idle
     Working
-    /// Waiting for the user to allow something; the text says what.
     Blocked(str)
     Done(str)
     Error(str)
 }
 
-/// The most of a message sent. The reader refuses over 2048 bytes.
 const STATUS_BYTES: u64 = 1500
 
 pub fn status_sequence(status: Status) -> str {
@@ -36,8 +31,6 @@ pub fn status_sequence(status: Status) -> str {
     out
 }
 
-/// Control characters as spaces, the C1 ones too, and no longer than the reader takes. It drops a
-/// whole report over either.
 priv fn plain_text(text: str) -> str {
     let out = std.bytes.Bytes.new()
     let i: u64 = 0
@@ -58,7 +51,6 @@ priv fn plain_text(text: str) -> str {
     clean[0..clean.floor_char_boundary(STATUS_BYTES)].clone()
 }
 
-/// What a finished turn leaves to say.
 pub fn turn_status(outcome: Outcome, max_turns: u64) -> Status {
     match outcome {
         .Done(answer) => .Done(answer.trim().clone()),
@@ -68,15 +60,11 @@ pub fn turn_status(outcome: Outcome, max_turns: u64) -> Status {
     }
 }
 
-/// For the line-by-line modes: written to stderr, and only if that is a terminal. The screen
-/// writes its own (`Screen.status`).
 pub fn report_status(status: Status) needs { std.sys.Stdio } {
     if !std.sys.Stdio.is_tty(2) { return }
-    // A status that cannot be written is not worth failing a turn over.
     let _ = try std.sys.Stdio.write_err_bytes(std.bytes.of_str(status_sequence(status)).view_of())
 }
 
-/// What a permission prompt asks, without our name in front and the choices after.
 pub fn asked_about(question: str) -> str {
     let first = question.split("\n")[0].clone()
     if first.starts_with("blood-lite: ") { return first[12..first.len()].clone() }

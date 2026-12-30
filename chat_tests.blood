@@ -1,4 +1,3 @@
-/// The screen's state and drawing, without a terminal.
 namespace blood_lite
 
 priv fn press(mut c: Chat, code: u32, mods: u8) {
@@ -13,7 +12,6 @@ priv fn type_text(mut c: Chat, text: str) {
 
 priv fn enter(mut c: Chat) { press(mut c, terminal.KEY_ENTER, 0) }
 
-/// The screen as text.
 priv fn screen(mut c: Chat) -> str {
     let app = tui.TestApp.new<TuiMsg>(80, 24)
     app.draw { mut v => c.draw(mut v, 80, 24) }
@@ -99,7 +97,6 @@ test "history: up and down from the first and last line" {
     press(mut c, terminal.KEY_DOWN, 0)
     press(mut c, terminal.KEY_DOWN, 0)
     assert c.input.is_empty()
-    // Inside a two-line draft, up moves the cursor and leaves the text alone.
     type_text(mut c, "x")
     press(mut c, terminal.KEY_ENTER, terminal.MOD_ALT)
     type_text(mut c, "y")
@@ -144,7 +141,6 @@ test "cancel and exit" {
     press(mut idle, 'c', terminal.MOD_CTRL)
     assert idle.input.is_empty() && !idle.quit
     assert screen(mut idle).contains("Ctrl+C again to exit")
-    // Any other key disarms it.
     type_text(mut idle, "d")
     press(mut idle, 'c', terminal.MOD_CTRL)
     assert !idle.quit
@@ -199,4 +195,54 @@ test "PgUp scrolls back through a long transcript" {
     press(mut c, terminal.KEY_PAGE_UP, 0)
     let up = screen(mut c)
     assert up.contains("scrolled up") && !up.contains("line 99")
+}
+
+test "Claude Code's tools call their path file_path" {
+    assert tool_title("Read", "{\"file_path\":\"a.txt\"}") == "Read a.txt"
+}
+
+test "files made during a turn are there for the next @" {
+    let c = new_chat()
+    c.files = .Some(["old.txt"])
+    type_text(mut c, "go")
+    enter(mut c)
+    type_text(mut c, "@")
+    assert c.wants_files()
+}
+
+test "while a turn runs the box keeps a draft, and Enter does not send it" {
+    let c = new_chat()
+    c.busy = true
+    type_text(mut c, "next")
+    enter(mut c)
+    assert c.submitted is .None && c.input.text() == "next"
+    c.busy = false
+    enter(mut c)
+    assert c.submitted is .Some("next")
+}
+
+test "a long question does not push the input box off the screen" {
+    let c = new_chat()
+    type_text(mut c, "my draft")
+    for i in 0..60 {
+        c.question.push("line $i\n")
+    }
+    c.question.push("[y]es / [n]o")
+    let shown = screen(mut c)
+    assert shown.contains("my draft") && shown.contains("[y]es / [n]o")
+}
+
+test "Shift+Tab counts as its own key and as Tab with Shift" {
+    provide { std.sys.Host } {
+        for bytes in ["\x1b[Z", "\x1b[9;2u"] {
+            let rt = tui.Runtime.new<TuiMsg>(80, 24, ui.tokens.Theme.Dark, terminal.caps_from_env(), tui.RunConfig { title: "t", mouse: false })
+            let events: Vec<terminal.Event> = []
+            rt.step_bytes(std.bytes.of_str(bytes).view_of(), 0, mut events)
+            let c = new_chat()
+            for event in events {
+                c.handle(event, "", 24)
+            }
+            assert c.submitted is .Some("/thinking next")
+        }
+    }
 }

@@ -30,7 +30,6 @@ test "a worktree holds the files as they are, ignored and uncommitted ones inclu
                 assert std.sys.Fs.read_text("${tree.path}/cache/c")? == "kept\n"
                 assert sh(tree.path, "readlink link")? == "sub/a"
             }
-            // Writing in one leaves the other alone.
             std.sys.write_text("${tree.path}/sub/a", "three\n")?
             assert std.sys.Fs.read_text("$repo/sub/a")? == "one\ntwo\n"
             let again: bool = try {

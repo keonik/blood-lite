@@ -1,9 +1,5 @@
-/// The full-screen interface. The agent loop is unchanged: what it prints, asks, polls and reports
-/// goes through `Stdio`, `Approver`, `Interrupt`, `Observer` and `Model`, and these layers answer
-/// from a screen.
 namespace blood_lite
 
-/// What the agent printed: a chunk of the reply, or a line about what it is doing.
 pub enum UiEvent {
     Delta(str)
     Thought(str)
@@ -17,37 +13,27 @@ linear struct Ui {
     inbox: std.sync.Channel<UiEvent>
     chat: Chat
     dirty: bool = true
-    /// When an armed Ctrl+C stops counting.
     disarm_at: u64 = 0
-    /// The sequence last sent, to send again after a question.
     status: str = ""
 }
 
 pub service Screen {
     fn waker() -> terminal.Waker;
-    /// What the status line says.
     fn describe(model: str, mode: str, session: str, window: u64);
     fn context(used: u64);
     fn model() -> str;
-    /// The next prompt, or `None` when the user quits.
     fn prompt() -> Option<str>;
-    /// Marks work outside a prompt, such as `/compact`, so Esc stops it.
     fn begin();
-    /// Redraws and handles input, waiting at most `millis` for some.
     fn pump(millis: u64);
     fn interrupted() -> bool;
     fn ask(question: str) -> Answer;
-    /// Tells the terminal what the agent is doing.
     fn status(status: Status);
     fn note(text: str);
     fn tool_started(id: str, name: str, arguments: str);
     fn tool_finished(id: str, output: str);
-    /// Replaces the transcript with a session's.
     fn show(messages: [Message]);
     fn toggle_expanded();
-    /// Shows a list and returns the row chosen.
     fn pick(title: str, items: [str]) -> Option<u64>;
-    /// Puts text in the input box.
     fn set_input(text: str);
     fn set_commands(extra: [(str, str)]);
     fn set_theme(theme: Theme);
@@ -133,7 +119,6 @@ pub layer Screen.Terminal(move inbox: std.sync.Channel<UiEvent>): Screen needs {
         }
     }
 
-    // What was printed before these must be in the log before them.
     fn note(text: str) {
         ui.with { mut u =>
             receive_events(mut u)
@@ -184,7 +169,6 @@ pub layer Screen.Terminal(move inbox: std.sync.Channel<UiEvent>): Screen needs {
         }
         ui.with { mut u =>
             receive_events(mut u)
-            // Lists of history read newest at the bottom; start there.
             let at = if title == "model" || title == "resume" { 0u64 } else { rows.len() }
             u.chat.open_picker(title, rows, at)
             u.dirty = true
@@ -260,7 +244,6 @@ priv fn receive_events(mut u: Ui) {
                     .Thought(text) => u.chat.stream(.Reasoning, text),
                     .Note(text) => {
                         u.chat.close_stream()
-                        // An empty line only closes the reply before it.
                         if !text.is_empty() { u.chat.push(.Note, text) }
                     },
                 }
@@ -271,7 +254,6 @@ priv fn receive_events(mut u: Ui) {
     }
 }
 
-/// One turn of the screen: take in output, draw, wait, handle keys. `millis` 0 waits for input.
 priv fn step(mut u: Ui, millis: u64) needs { std.sys.Fs, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
     receive_events(mut u)
     if !u.host.is_tty() {
@@ -290,7 +272,6 @@ priv fn step(mut u: Ui, millis: u64) needs { std.sys.Fs, terminal.HostSys, termi
             u.dirty = true
         }
     }
-    // Two presses of Ctrl+C quit only when they come close together.
     if u.chat.armed && u.host.now() >= u.disarm_at {
         u.chat.armed = false
         u.dirty = true
@@ -320,7 +301,6 @@ priv fn step(mut u: Ui, millis: u64) needs { std.sys.Fs, terminal.HostSys, termi
     receive_events(mut u)
 }
 
-/// Writes to the terminal between frames.
 priv fn tell(mut u: Ui, sequence: str) needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
     let _ = u.host.write(std.bytes.of_str(sequence).view_of())
 }
@@ -333,7 +313,6 @@ priv fn paint(mut u: Ui) needs { terminal.HostSys, std.os.Libc, std.os.ExitClean
     let _ = u.rt.flush(mut u.host)
 }
 
-/// Turns what the agent prints into screen events.
 pub layer std.sys.Stdio.ToScreen(move out: std.sync.Sink<UiEvent>, waker: terminal.Waker): std.sys.Stdio needs { terminal.TermWakeSys } {
     defer close_sink(move out)
 
@@ -347,7 +326,6 @@ pub layer std.sys.Stdio.ToScreen(move out: std.sync.Sink<UiEvent>, waker: termin
         let _ = waker.wake()
     }
 
-    /// Only the model's reasoning is written this way on the screen.
     fn write_err_bytes(data: [u8]) fails { std.sys.IoError } {
         let _ = out.try_send(UiEvent.Thought(std.text.from_utf8_lossy(data)))
         let _ = waker.wake()
@@ -362,7 +340,6 @@ priv fn close_sink(move out: std.sync.Sink<UiEvent>) {
     std.sync.Sink.release(move out)
 }
 
-/// Esc and Ctrl+C on the screen. Asking also keeps the screen alive while a tool runs.
 pub layer Interrupt.Screen: Interrupt needs { Screen } {
     fn pending() -> bool {
         Screen.pump(1)
