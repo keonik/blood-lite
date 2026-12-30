@@ -47,7 +47,6 @@ pub fn run_tool(name: str, arguments: str, judged: str, box: Sandbox) -> str nee
     }
 }
 
-/// The path to use and why not, if the sandbox says so: the same limits `bash` runs under.
 priv fn held_to(box: Sandbox, path: str, writing: bool) -> (str, Option<str>) needs { std.sys.Fs } {
     if !box.prefs.on { return (path.clone(), .None) }
     let full = canonical(box.project, path)
@@ -260,20 +259,14 @@ priv fn drain(mut child: std.sys.IoChild, mut out: Capture, mut err: Capture, wa
 pub struct BashJob {
     pub command: str
     pub timeout: u64
-    /// What to run the shell under; empty for no sandbox. `confine` sets this and what follows.
     pub wrap: Vec<str> = []
-    /// Replaces the whole environment.
     pub environment: Option<Vec<str>> = .None
     pub cwd: str = ""
-    /// `wrap` takes the command itself rather than a shell to run it.
     pub own_shell: bool = false
-    /// Starts the process that clears up after this command.
     pub reaper: Vec<str> = []
-    /// Why it must not run.
     pub refused: str = ""
 }
 
-/// One command, inside the sandbox if there is one.
 pub fn boxed_bash(box: Sandbox, job: BashJob) -> str needs { std.sys.Process, std.sys.Clock, Interrupt } {
     bash_wave([confine(box, job)], 1)[0].clone()
 }
@@ -295,7 +288,6 @@ linear struct Running {
     err: Capture
     started: u64
     limit: u64
-    /// How a failure to set up the sandbox shows: see `sandbox_failed`.
     wrapped: u64
     reaper: Vec<std.sys.IoChild>
 }
@@ -430,8 +422,6 @@ priv fn stand_down(move watcher: std.sys.IoChild) needs { std.sys.Process } {
     let _ = try std.sys.IoChild.wait(move watcher)
 }
 
-/// `wrapped` is 1 for `sandbox-exec`, which says so itself, and 2 for a runner of the user's, which
-/// exits 125 when it cannot confine the command.
 priv fn sandbox_failed(wrapped: u64, exit: std.sys.Exit, output: str) -> bool {
     let code: i64 = match exit { .Code { code } => code.to_i64(), _ => -1 }
     if wrapped == 2 { return code == 125 }
@@ -485,7 +475,6 @@ priv fn start_bash(at: u64, job: BashJob) -> Running needs { std.sys.Process, st
             reaper.push_linear(std.sys.spawn_io(watch, apart)?)
         } catch {
             std.sys.IoError { path, kind } => {
-                // Nothing may run that could not be cleared up.
                 std.sys.IoChild.abort(move child)
                 std.Vec.drain_with(move reaper) { move r => stand_down(move r) }
                 fail std.sys.IoError { path: path.clone(), kind }
@@ -503,8 +492,7 @@ priv fn finish_bash(move job: Running, status: str, exited: bool) -> str needs {
             if !drain(mut child, mut out, mut err, 2_000_000) { break }
         }
     }
-    // Kills the whole process group, so nothing the command started outlives it. In a sandbox the
-    // reaper then finds what left the group.
+    // Kills the whole process group, so nothing the command started outlives it.
     std.sys.IoChild.abort(move child)
     std.Vec.drain_with(move reaper) { move r => stand_down(move r) }
 

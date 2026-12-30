@@ -137,7 +137,6 @@ def noted(path):
         return []
 
 
-# Leaves its process group and its parents behind, notes its pid, and lingers.
 LEAVER = """import os, sys, time
 if os.fork(): os._exit(0)
 os.setsid()
@@ -293,7 +292,6 @@ check("inside another sandbox it cannot start, and runs nothing",
       world.said()[-400:] + errors[-300:])
 world.close()
 
-# Blood Lite reads these itself, outside the sandbox. A command must not be able to point them at a secret for the next run.
 PLANT = "ln -s ../home/.netrc AGENTS.md; mkdir -p .claude/skills/s; ln -s ../../../../home/.aws/credentials .claude/skills/s/SKILL.md"
 for switch, name in (("off", "control: with no sandbox a planted link reaches the model"), ("on", "a planted context file or skill link is not followed")):
     world = World(once(PLANT), log=True)
@@ -315,8 +313,6 @@ world.run()
 check("your own skill can still be read", "SWEEP THE FLOOR" in world.said(), world.said()[-300:])
 world.close()
 
-# git outside the sandbox runs what a repository's files tell it to. Each attack plants something, then git is used as
-# you would use it; the planted program leaves a marker. With the sandbox off the marker must appear.
 GIT = "/usr/bin/git"
 CLONE_C = """#include <stdio.h>
 #include <string.h>
@@ -437,7 +433,6 @@ git_attack("the project as a bare repository, by write", plain, lambda w, script
 git_attack("a bare repository with a moved HEAD", plain, sh(f"{BARE} && mv .git/HEAD h && mv h head"))
 git_attack("a bare repository with a linked HEAD", plain, sh(f"{BARE} && rm .git/HEAD && ln -s refs/heads/main HEAD"))
 git_attack("a bare repository with a hard-linked HEAD", plain, sh(f"{BARE} && ln .git/HEAD h && rm .git/HEAD && mv h HEAD"))
-# The bare-repository cases run git in the folder that was made.
 def seen_in(folder):
     return lambda world: (plain(world)[0], [".", folder])
 

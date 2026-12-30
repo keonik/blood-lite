@@ -1,7 +1,5 @@
-/// Attacks on the sandbox, run under the real `sandbox-exec`.
 namespace blood_lite
 
-/// A project and, beside it, a folder standing for the rest of the machine with a planted secret.
 priv fn boxed_dirs(tag: str) -> (str, str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let base = "/tmp/bl-test-box-$tag-${std.sys.Clock.now()}"
     std.sys.Fs.make_dir_all("$base/project")?
@@ -17,8 +15,6 @@ priv fn boxed(project: str) -> Sandbox needs { std.sys.Fs, std.sys.Env, std.sys.
         .without_reaper()
 }
 
-/// The reaper is this program's own `--reap`, which a test binary is not; `bench/escape.py`
-/// attacks it on the built program.
 priv fn Sandbox.without_reaper(move s: Sandbox) -> Sandbox {
     let out = s
     out.reaper = []
@@ -95,13 +91,11 @@ test "sandbox: read, write and edit are held to the same paths" {
     }
 }
 
-/// `git` outside the sandbox, as you would run it. True if it succeeded.
 priv fn git_here(dir: str, line: str) -> bool needs { std.sys.Process, std.sys.Clock } {
     let script = "cd '$dir' && $line"
     provide { Interrupt.Never } { bash_tool(script, 60).contains("[exit code 0]") }
 }
 
-/// What add, commit, branch, checkout, stash, merge and rebase come to.
 const GIT_DAY: str = """
     set -e
     echo one > a && git add a && git commit -qm one
@@ -179,7 +173,6 @@ test "sandbox: git works in a linked worktree, and the main checkout stays shut"
             assert !shell(box, command).contains("[exit code 0]")
         }
         assert git_here(main, "test ! -e .git/hooks/pre-commit && git fsck --no-progress && git log -1 --format=%s work | grep -q two")
-        // A `.git` file naming a repository that does not name it back is not believed.
         std.sys.Fs.make_dir_all("$outside/liar")?
         std.sys.write_text("$outside/liar/.git", "gitdir: $gitdir\n")?
         assert linked_repo("$outside/liar").is_none() && linked_repo(work).is_some()
@@ -225,18 +218,15 @@ test "sandbox: another process's environment, the clipboard, launchd and the ter
 test "sandbox: if it cannot start, nothing runs" {
     provide { std.sys.Host } {
         let (project, outside) = boxed_dirs("cannot")?
-        // The project is a folder that holds the home folder.
         let home = open_sandbox(BoxPrefs { on: true }, "/tmp", "/tmp", "/no/reaper")
         assert shell(home, "echo ran > $outside/ran").starts_with("Error: the sandbox could not start")
         assert tool(home, "write", "{\"path\":\"$outside/ran\",\"content\":\"x\"}").starts_with("Error: the sandbox could not start")
-        // A runner that is not there, and one that says it cannot.
         let none = open_sandbox(BoxPrefs { on: true, runner: ["/no/such/runner"] }, project, "/Users/nobody-at-all", "")
         assert shell(none, "echo ran > $outside/ran").starts_with("Error: the sandbox could not start")
         std.sys.write_text("$project/cannot.sh", "exit 125\n")?
         let says = open_sandbox(BoxPrefs { on: true, runner: ["/bin/sh", "$project/cannot.sh"] }, project, "/Users/nobody-at-all", "")
         assert shell(says, "echo ran > $outside/ran").starts_with("Error: the sandbox could not start")
         assert !std.sys.Fs.exists("$outside/ran")?
-        // And a reaper that cannot be started stops the command too.
         let unreaped = open_sandbox(BoxPrefs { on: true }, project, "/Users/nobody-at-all", "/no/such/program")
         assert shell(unreaped, "echo ran > ran").starts_with("Error: the sandbox could not start")
         agents_discard(std.path.parent(project) ?? "")
@@ -314,9 +304,24 @@ test "sandbox: a file Blood Lite reads itself may not be a link out" {
         assert box_reads(box, "$project/plain.md") && box_reads(box, "$project/in.md")
         assert !box_reads(box, "$project/AGENTS.md") && !box_reads(box, "$project/env.md")
         assert box_reads(Sandbox {}, "$project/AGENTS.md")
-        // Nor can a command make a second name for what it may not read.
         assert !shell(box, "ln $outside/secret hard").contains("[exit code 0]")
         assert !std.sys.Fs.exists("$project/hard")?
         agents_discard(std.path.parent(project) ?? "")
+    }
+}
+
+test "sandbox: settings that name the sandbox and cannot be read refuse every call, rather than run without it" {
+    provide { std.sys.Host } {
+    provide { std.sys.Stdio.Null } {
+        let (project, outside) = boxed_dirs("broken")?
+        std.sys.Fs.make_dir_all("$outside/.blood-lite")?
+        std.sys.write_text("$outside/.blood-lite/settings.json", "{\"sandbox\": true,,}")?
+        let settings = load_settings(outside, project)
+        assert settings.sandbox.on && !settings.sandbox.problem.is_empty()
+        let box = open_sandbox(settings.sandbox, project, "/Users/nobody-at-all", "/no/reaper")
+        assert shell(box, "echo ran > ran").starts_with("Error: the sandbox could not start")
+        assert !std.sys.Fs.exists("$project/ran")?
+        agents_discard(std.path.parent(project) ?? "")
+    }
     }
 }

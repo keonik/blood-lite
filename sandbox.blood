@@ -1,54 +1,33 @@
-/// Where tool calls run when the sandbox is on: under macOS's Seatbelt (`sandbox-exec`), or
-/// under a command of the user's. The model client stays outside.
-///
-/// The profile denies everything, then allows: reading the system and the project, writing the
-/// project, and nothing on the network. `read`, `write` and `edit` run in this process and are
-/// held to the same paths by `box_refusal`.
 namespace blood_lite
 
 const SANDBOX_EXEC: str = "/usr/bin/sandbox-exec"
 
-/// What may be read besides the project. `/private/var/db` holds the linker's and xcrun's caches.
 const SYSTEM_ROOTS: [str; 10] = ["/usr", "/bin", "/sbin", "/System", "/Library", "/opt", "/Applications", "/private/etc", "/private/var/db", "/private/var/select"]
-/// Under those, and still not to be read.
 const SYSTEM_SECRETS: [str; 2] = ["/Library/Keychains", "/private/var/db/dslocal"]
 
-/// What settings and the flag ask for.
 pub struct BoxPrefs {
     pub on: bool = false
     pub all_network: bool = false
-    /// Ports on this machine a command may connect to and listen on.
     pub ports: Vec<u64> = []
-    /// More places to read, and to read and write.
     pub read: Vec<str> = []
     pub write: Vec<str> = []
-    /// Names of variables to pass in besides the usual few.
     pub env: Vec<str> = []
-    /// Runs commands instead of `sandbox-exec`.
     pub runner: Vec<str> = []
-    /// Extension and MCP tools that may run, outside the sandbox.
     pub tools: Vec<str> = []
-    /// Why the sandbox cannot be had as asked. Anything here refuses every call.
     pub problem: str = ""
 }
 
 pub struct Sandbox {
     pub prefs: BoxPrefs = BoxPrefs {}
-    /// Resolved.
     pub project: str = ""
     pub home: str = ""
-    /// `HOME` and `TMPDIR` inside.
     pub scratch: str = ""
-    /// A linked worktree's git directory and the repository it belongs to, as they were when the
-    /// session started; empty otherwise.
     pub gitdir: str = ""
     pub common: str = ""
     pub environment: Vec<str> = []
-    /// How to start the process that clears up after a command; see `reap`.
     pub reaper: Vec<str> = []
 }
 
-/// `pattern` matching either case of each letter: the default filesystem ignores case.
 priv fn any_case(pattern: str) -> str {
     let out = std.bytes.Bytes.new()
     for i in 0..pattern.len() {
@@ -65,7 +44,6 @@ priv fn any_case(pattern: str) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
-/// The names `is_secret` knows, as the profile's regular expressions.
 priv fn secret_patterns() -> Vec<str> {
     let names: [str; 12] = [
         "/[.]env[^/]*(/|$)", "/id_[^/]*$", "[.]pem$", "[.]key$", "/[.]netrc$",
@@ -80,13 +58,8 @@ priv fn secret_patterns() -> Vec<str> {
     out
 }
 
-/// All a command may write in a `.git` directory: what add, commit, branch, checkout, stash,
-/// merge and rebase write. Anything else there, `config`, `hooks` and `commondir` among it, is
-/// not to be written, and nor is a name nobody has thought of.
 const GIT_WRITES: str = "((objects|refs|logs|rebase-merge|rebase-apply|sequencer|rr-cache)(/|$)|(HEAD|ORIG_HEAD|FETCH_HEAD|MERGE_HEAD|MERGE_MSG|MERGE_MODE|MERGE_RR|MERGE_AUTOSTASH|AUTO_MERGE|CHERRY_PICK_HEAD|REVERT_HEAD|REBASE_HEAD|BISECT_[A-Z_]+|SQUASH_MSG|COMMIT_EDITMSG|TAG_EDITMSG|NOTES_EDITMSG|index|packed-refs|shallow|gc[.]pid)([.]lock|[.]new)?$|(sharedindex[.]|next-index-|index[.]stash[.])[^/]*$)"
 
-/// What git outside would run or obey. A file called `HEAD` anywhere else is what turns a folder
-/// into a repository, with its own `config`, to git run in it.
 priv fn git_rules(box: Sandbox, writable: str) -> str {
     let dot = any_case("[.]git")
     let head = any_case("head")
@@ -94,7 +67,6 @@ priv fn git_rules(box: Sandbox, writable: str) -> str {
     let out: str = "\n(deny file-write* (regex #\"/$dot(/|$)\"))"
     out.push("\n(allow file-write* (require-all $here (regex #\"/[.]git/$GIT_WRITES\")))")
     let own: str = "(require-not (regex #\"/[.]git/(logs/)?HEAD$\"))"
-    // Folders that may hold a `HEAD`, so that moving one does not take it elsewhere.
     let kept: str = "(regex #\"/[.]git/((logs|refs|logs/refs)$|(logs/)?refs/remotes(/|$))\")"
     let inside: str = "(regex #\"/$dot/\")"
     if !box.gitdir.is_empty() {
@@ -120,14 +92,11 @@ priv fn git_rules(box: Sandbox, writable: str) -> str {
     }
     out.push("\n(deny file-write-create (require-all (regex #\"/$head$\") (require-any (vnode-type REGULAR-FILE) (vnode-type SYMLINK)) $own))")
     out.push("\n(deny file-write-unlink (require-all (vnode-type DIRECTORY) (require-any $kept)))")
-    // git writes through a link, to wherever it leads.
     out.push("\n(deny file-write-create (require-all (vnode-type SYMLINK) (require-any $inside)))")
-    // A clone of a folder is checked at the folder alone: every name above would come with it.
     out.push("\n(deny file-clone)")
     out
 }
 
-/// The profile, with the paths as `-D` parameters so none has to be quoted.
 pub fn box_profile(box: Sandbox) -> (str, Vec<str>) {
     let params: Vec<str> = ["PROJECT=${box.project}", "SCRATCH=${box.scratch}"]
     let readable = "(literal \"/\") (subpath (param \"PROJECT\")) (subpath (param \"SCRATCH\"))"
@@ -161,7 +130,6 @@ pub fn box_profile(box: Sandbox) -> (str, Vec<str>) {
         (deny default)
         (allow process-exec process-fork)
         (allow signal (target same-sandbox))
-        ; The default does not cover this one, and with it goes every other process's environment.
         (deny process-info*)
         (allow process-info* (target same-sandbox))
         (allow sysctl-read
@@ -186,21 +154,16 @@ pub fn box_profile(box: Sandbox) -> (str, Vec<str>) {
             out.push("\n(allow network-outbound (remote ip \"localhost:$port\"))\n(allow network-bind network-inbound (local ip \"localhost:$port\"))")
         }
     }
-    // Parameters that name a command's own processes; `start_bash` sets them.
     out.push("\n(allow mach-lookup (global-name (param \"HERE\")))\n(deny mach-lookup (global-name (param \"GONE\")))\n")
     (out, params)
 }
 
-/// Blood Lite reads some of the project's files itself: context files and skills. One that is a
-/// link to somewhere the sandbox bars is left unread, or a command could plant it and have the
-/// next run hand a secret to the model.
 pub fn box_reads(box: Sandbox, file: str) -> bool needs { std.sys.Fs } {
     if !box.prefs.on { return true }
     let real = canonical("/", file)
     real == file || box_refusal(box, real, false).is_none()
 }
 
-/// Why `read`, `write` or `edit` may not touch `path`, which must be `canonical`.
 pub fn box_refusal(box: Sandbox, path: str, writing: bool) -> Option<str> {
     if !box.prefs.on { return .None }
     if !box.prefs.problem.is_empty() { return .Some(refused_start(box.prefs.problem)) }
@@ -236,13 +199,11 @@ pub fn refused_start(why: str) -> str {
     "Error: the sandbox could not start: $why. Nothing was run."
 }
 
-/// Why an extension's or MCP server's tool may not run: they are programs outside the sandbox.
 pub fn box_bars_tool(box: Sandbox, name: str) -> Option<str> {
     if !box.prefs.on || box.prefs.tools.contains(name.clone()) { return .None }
     .Some("Error: the sandbox is on and the tool $name would run outside it. Nothing was run.")
 }
 
-/// Sets the job to run inside the sandbox.
 pub fn confine(box: Sandbox, job: BashJob) -> BashJob {
     let out = BashJob { command: job.command.clone(), timeout: job.timeout }
     if !box.prefs.on { return out }
@@ -267,10 +228,8 @@ pub fn confine(box: Sandbox, job: BashJob) -> BashJob {
     out
 }
 
-/// Passed in as they are; everything else in the environment stays outside.
 const PLAIN_ENV: [str; 8] = ["PATH", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "USER", "LOGNAME", "SHELL"]
 
-/// The sandbox a session in `project` runs under. `me` is this program's file.
 pub fn open_sandbox(prefs: BoxPrefs, project: str, home: str, me: str) -> Sandbox needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
     if !prefs.on { return Sandbox {} }
     let box = Sandbox { prefs: prefs.clone(), project: canonical("/", project), home: canonical("/", home) }
@@ -298,7 +257,6 @@ pub fn open_sandbox(prefs: BoxPrefs, project: str, home: str, me: str) -> Sandbo
         extra.push(name.clone())
     }
     for name in extra {
-        // The harness's own key never goes in, whatever is listed.
         if name.ends_with("_API_KEY") && name.starts_with("BLOOD_") { continue }
         if std.sys.Env.var(name) is .Some(value) { box.environment.push("$name=$value") }
     }
@@ -328,9 +286,6 @@ pub fn open_sandbox(prefs: BoxPrefs, project: str, home: str, me: str) -> Sandbo
     box
 }
 
-/// The git directory and repository of the linked worktree at `project`. `.git` is the
-/// project's own file, so it is believed only if the repository points back to this project,
-/// which takes writing in the repository to arrange.
 pub fn linked_repo(project: str) -> Option<(str, str)> needs { std.sys.Fs } {
     try {
         let dot = "$project/.git"
@@ -341,7 +296,6 @@ pub fn linked_repo(project: str) -> Option<(str, str)> needs { std.sys.Fs } {
         if gitdir.is_empty() || canonical(gitdir, git_line("$gitdir/gitdir")?) != dot { return .None }
         let common = canonical(gitdir, git_line("$gitdir/commondir")?)
         if (std.path.parent(gitdir) ?? "") != "$common/worktrees" { return .None }
-        // One inside the project is under the project's rules already.
         if below(project, common).is_some() || below(common, project).is_some() { return .None }
         if !std.sys.Fs.exists("$common/HEAD")? || !std.sys.Fs.exists("$common/objects")? { return .None }
         .Some((gitdir, common))
@@ -363,8 +317,6 @@ priv fn has_repo(project: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.exists("$project/.git")? } catch { std.sys.IoError { .. } => false }
 }
 
-/// The `name` and `email` of `[user]` in your git configuration, put in the sandbox's own `HOME`
-/// so that a commit can be made. A repository's configuration still goes before them.
 pub fn identity_of(config: str) -> str {
     let out: str = ""
     let in_user = false
@@ -390,7 +342,6 @@ priv fn write_identity(home: str, scratch: str) needs { std.sys.Fs } {
         }
     }
     if found.is_empty() { return }
-    // Without it a commit inside says who it cannot name.
     let _ = try std.sys.write_text("$scratch/home/.gitconfig", found)
 }
 
@@ -405,12 +356,10 @@ priv fn resolved(paths: Vec<str>, home: str) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
-/// The twin names that mark one command's processes.
 pub fn marks(id: str) -> (str, str) {
     ("blood-lite.$id.here", "blood-lite.$id.gone")
 }
 
-/// This program's own file, or empty.
 pub fn this_program() -> str needs { BoxSys } {
     let room = std.bytes.Bytes.zeroed(4096)
     let got = BoxSys.own_path(mut room.slice_mut(0, 4096))
@@ -423,8 +372,6 @@ extern service BoxSys {
     fn reap(group: i32, allowed: [u8], denied: [u8]) -> i32 = "bl_reap"
 }
 
-/// `--reap GROUP ID`, run beside each sandboxed command. It waits until the command is over, or
-/// until the pipe closes because whoever started it is gone, then kills all the command started.
 pub fn reap_main(group: str, id: str) -> u8 needs { std.sys.Stdio, BoxSys } {
     let said = std.bytes.Bytes.new()
     let _ = try std.sys.Stdio.read_in(mut said)

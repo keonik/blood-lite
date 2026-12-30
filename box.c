@@ -1,7 +1,3 @@
-/* Finds what a sandboxed command left running, which no process group can promise: a process
- * that called setsid(2) has left its group but not its sandbox. The profile of one command
- * allows looking up one made-up Mach service name and denies its twin, so only processes under
- * it answer that way: an unsandboxed one may do both, any other sandbox neither. */
 #include <stddef.h>
 #ifdef __APPLE__
 #include <libproc.h>
@@ -20,14 +16,11 @@ static int under(pid_t pid, const char *allowed, const char *denied) {
            sandbox_check(pid, "mach-lookup", type, allowed) == 0;
 }
 
-/* This program's own file; answers its length, or -1. */
 int bl_self(unsigned char *out, size_t len) {
     int got = proc_pidpath(getpid(), out, (uint32_t)len);
     return got > 0 ? got : -1;
 }
 
-/* Kills the group, then every process under the profile. Answers how many it found outside the
- * group, or -1 if it cannot look. */
 int bl_reap(int group, const unsigned char *allowed, size_t allowed_len, const unsigned char *denied, size_t denied_len) {
     char yes[256], no[256];
     static pid_t pids[65536];
@@ -38,7 +31,6 @@ int bl_reap(int group, const unsigned char *allowed, size_t allowed_len, const u
     no[denied_len] = 0;
     if (group > 1) kill(-group, SIGKILL);
     int found = 0;
-    /* Again until a pass finds none: one found may have forked while being looked for. */
     for (int pass = 0; pass < 100; pass++) {
         int count = proc_listallpids(pids, sizeof pids);
         if (count <= 0) return -1;

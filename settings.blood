@@ -143,8 +143,6 @@ priv fn read_agents(mut limits: Limits, at: std.json.Cursor, project: bool) fail
     }
 }
 
-/// `true`, `false`, or an object, which turns it on unless it says `"on": false`. A project's
-/// file can turn it on and take the network away, and nothing else.
 priv fn read_sandbox(mut box: BoxPrefs, at: std.json.Cursor, project: bool) fails { std.json.Bad } {
     if at.kind()? is .Bool {
         if at.as_bool()? { box.on = true } else if !project { box.on = false }
@@ -227,7 +225,6 @@ pub fn load_settings(home: str, root: str) -> Settings needs { std.sys.Fs, std.s
                 let raw = std.sys.Fs.read(file.0)?
                 if !add_settings(mut settings, raw.view_of(), file.1) {
                     std.sys.Stdio.eprintln("blood-lite: ignoring ${file.0}: not a settings file")
-                    // What it meant to say about the sandbox cannot be known, so nothing runs.
                     if std.text.from_utf8_lossy(raw.view_of()).contains("\"sandbox\"") {
                         settings.sandbox.on = true
                         settings.sandbox.problem = "${file.0} mentions the sandbox and cannot be read"

@@ -83,9 +83,7 @@ pub struct Args {
     pub call: str = ""
     pub socket: str = ""
     pub subagents: str = ""
-    /// `on`, `off` or empty for what the settings say.
     pub sandbox: str = ""
-    /// This program's own file.
     pub me: str = ""
 }
 
@@ -198,7 +196,6 @@ priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Signals } {
     let argv = std.os.args()
-    // Not a mode for people: see `reap_main`.
     if argv.len() == 3 && argv[0] == "--reap" { return provide { BoxSys } { reap_main(argv[1], argv[2]) } }
     provide { TreeSys, BoxSys } {
         let args: Args = try { parse_args(argv)? } catch {

@@ -35,7 +35,6 @@ pub struct Policy {
     pub allow_tools: Vec<str> = []
     pub agents: Limits = Limits { total: 0 }
     pub asker: str = ""
-    /// Where tool calls run. A child's policy is this same one.
     pub sandbox: Sandbox = Sandbox {}
 }
 
