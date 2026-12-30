@@ -20,3 +20,5 @@ governs:
 - `secret_patterns` mirrors `is_secret`, in either case of letters, because the default filesystem ignores case.
 - `open_sandbox` never passes in Blood Lite's own API key, even when `env` lists it.
 - `box_reads`: Blood Lite reads context files and skills outside the sandbox, so a link a command planted there must not be followed.
+- Paths reach the profile as `-D` parameters, never pasted into it, so no folder name can add a rule.
+- `SYSTEM_ROOTS` includes `/private/var/db` for the linker's and xcrun's caches; `SYSTEM_SECRETS` takes back what must not be read there.

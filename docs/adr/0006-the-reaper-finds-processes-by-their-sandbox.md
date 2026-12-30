@@ -5,6 +5,7 @@ governs:
   - box.c
   - sandbox.blood
   - tools.blood
+  - sandbox_tests.blood
 ---
 
 # The reaper finds processes by their sandbox
@@ -17,3 +18,4 @@ A process that calls `setsid` leaves its process group but not its sandbox. Each
 - The reaper is this program run with `--reap`, holding a pipe, so it also acts when Blood Lite is killed.
 - `start_bash`: if the reaper cannot start, the command is stopped.
 - `bl_reap` repeats until a pass finds nothing, because a process may fork while being looked for.
+- Unit tests run without the reaper, since a test binary has no `--reap`. `bench/escape.py` attacks it on the built program.
