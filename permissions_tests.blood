@@ -1,7 +1,5 @@
-/// The permission gate. Symlink cases use a real temporary directory.
 namespace blood_lite
 
-/// Answers each question with the next scripted answer, then no.
 layer Approver.Script(move answers: Vec<Answer>): Approver {
     let next: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
 
@@ -81,7 +79,6 @@ test "a rule covers whole words only" {
     assert !matches_rule("blood testify", "blood test")
     assert !matches_rule("blood", "blood test")
     assert !matches_rule("blood test; rm x", "blood test")
-    // The user typed exactly this.
     assert matches_rule("cd a && make", "cd a && make")
     assert !matches_rule("cd a && make all", "cd a && make")
     assert !matches_rule("ls", "")
@@ -145,7 +142,6 @@ test "symlinks are followed, dangling ones too" {
             assert word(judge_write(rules, real)) == "deny"
         }
         assert canonical(cwd, "door/x") == std.path.join(out, "x")
-        // `..` after a link is taken from where the link leads.
         assert canonical(cwd, "door/../x") == std.path.join(base, "x")
         assert word(judge_write(rules, canonical(cwd, "loop/x"))) == "deny"
         std.sys.Fs.remove_tree(dir)?
@@ -193,7 +189,6 @@ test "prompting: yes, no and always" {
         let _ = run_turn(mut session, mut rules, "go", "sys", 8, 131072)?
         assert std.sys.Fs.read_text("/work/a")? == "1"
         assert !std.sys.Fs.exists("/work/b")?
-        // The fourth write did not ask: the script would have said no.
         assert std.sys.Fs.read_text("/work/c")? == "4"
         assert rules.allow_paths.len() == 1
     }
@@ -233,4 +228,14 @@ test "permission flags" {
         UsageError { .. } => true,
     }
     assert bad
+}
+
+test "a call with no path or command passes the gate, so the tool can explain what is missing" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([]) } {
+        let session = Session.create("s", "empty")?
+        let rules = policy(Mode.Ask)
+        for name in ["bash", "read", "write", "edit"] {
+            assert gate(mut rules, mut session, name, "{}")?.allowed
+        }
+    }
 }

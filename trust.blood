@@ -1,5 +1,3 @@
-/// A project's permission file arrives with the repository, so it grants nothing until the user
-/// has read it and said yes. The approval holds for that path with that exact content.
 namespace blood_lite
 
 const SHOWN_LIMIT: u64 = 16384
@@ -22,7 +20,6 @@ pub struct Approval {
     pub hash: str
 }
 
-/// What `store` records; a missing or damaged file approves nothing.
 pub fn approvals(store: str) -> Vec<Approval> needs { std.sys.Fs } {
     let found: Vec<Approval> = []
     try {
@@ -49,7 +46,6 @@ priv fn approve(store: str, path: str, hash: str) needs { std.sys.Fs } fails { s
     std.sys.write_text(store, "{\"trusted\":[\n${std.text.join(lines, ",\n")}\n]}\n")?
 }
 
-/// `raw` with control characters replaced, so a file cannot redraw the terminal it is shown on.
 pub fn printable(raw: [u8]) -> str {
     let out = std.bytes.Bytes.new()
     for i in 0..raw.len {
@@ -59,8 +55,6 @@ pub fn printable(raw: [u8]) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
-/// Adds the grants of the project's `file` if the user has approved this content, asking if they
-/// can be asked. The bytes read once are the ones hashed, shown and applied.
 pub fn load_project_grants(
     mut policy: Policy,
     file: str,
@@ -83,7 +77,6 @@ pub fn load_project_grants(
             std.sys.Stdio.eprintln("blood-lite: warning: ignoring $file: too large to review")
             return false
         }
-        // All of it goes to the transcript, where it can be scrolled; the question stays short.
         std.sys.Stdio.eprintln("blood-lite: $file asks for these permissions:\n${printable(raw.view_of())}")
         let answer = Approver.ask("blood-lite: trust this project's permission file?\n  [y]es / [n]o")
         if answer is .No {

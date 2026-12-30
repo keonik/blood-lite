@@ -1,33 +1,24 @@
-/// `settings.json`: the user's `~/.blood-lite/settings.json`, then the project's. A project's
-/// file arrives with the repository, so it can only narrow what the user's allows.
 namespace blood_lite
 
 @derive(Copy, Eq)
 pub enum SkillPrompt {
     Off
-    /// Names only, grouped by folder. The default: a few hundred tokens for dozens of skills.
     Names
-    /// Name, description and path of each.
     Full
 }
 
 pub struct SkillPrefs {
-    /// A skill must match one pattern of every list here.
     pub include: Vec<Vec<str>> = []
     pub exclude: Vec<str> = []
-    /// Where to look: `blood-lite`, `claude`, `agents`, `project`, or a directory.
     pub sources: Vec<str> = []
-    /// Most skills offered; 0 for no limit.
     pub max: u64 = 0
     pub prompt: SkillPrompt = SkillPrompt.Names
-    /// Turned on or off for this session with `/skills`; they beat everything above.
     pub on: Vec<str> = []
     pub off: Vec<str> = []
 }
 
 pub struct Settings {
     pub skills: SkillPrefs
-    /// The thinking level a session starts at.
     pub thinking: str = ""
     pub theme: str = ""
     pub agents: Limits = Limits {}
@@ -38,7 +29,6 @@ pub fn default_settings() -> Settings {
     Settings { skills: SkillPrefs { sources: ["blood-lite", "claude", "agents", "project"] } }
 }
 
-/// `*` is any run of characters and `?` any one.
 pub fn glob_match(pattern: str, name: str) -> bool {
     let p: u64 = 0
     let n: u64 = 0
@@ -114,7 +104,6 @@ priv fn read_skills(mut prefs: SkillPrefs, at: std.json.Cursor, project: bool) f
     let sources = strings(at, "sources")?
     if at.get_field("sources")? is .Some(_) {
         if project {
-            // Only fewer places, never new ones: a skill's folder becomes readable.
             prefs.sources.retain { s => sources.contains(s.clone()) }
         } else {
             prefs.sources = sources
@@ -184,7 +173,6 @@ priv fn read_sandbox(mut box: BoxPrefs, at: std.json.Cursor, project: bool) fail
     if runner.len() > 0 { box.runner = runner }
 }
 
-/// Adds one file's settings. False when it is not valid JSON of this shape.
 pub fn add_settings(mut settings: Settings, raw: [u8], project: bool) -> bool {
     try {
         let root = std.json.Cursor.new(raw)
@@ -201,7 +189,6 @@ pub fn add_settings(mut settings: Settings, raw: [u8], project: bool) -> bool {
     }
 }
 
-/// `--skills`: `off`, `names`, `full`, or the names and patterns to offer, separated by commas.
 pub fn apply_skills_flag(mut prefs: SkillPrefs, flag: str) {
     if flag.is_empty() { return }
     if parse_skill_prompt(flag) is .Some(mode) {

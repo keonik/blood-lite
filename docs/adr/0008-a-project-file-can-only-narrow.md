@@ -1,0 +1,19 @@
+---
+status: accepted
+summary: Files that arrive with a repository can narrow what the user allows; they grant only after the user approves their exact content.
+governs:
+  - trust.blood
+  - settings.blood
+---
+
+# A project's files can only narrow what the user allows
+
+Whoever wrote the repository wrote its `.blood-lite` folder too. So `settings.json` there can only tighten the user's own, and `permissions.json` grants nothing until the user has read it and said yes.
+
+## Rules
+
+- `load_project_grants`: an approval holds for one path with one exact content. The file is read once, and those bytes are hashed, shown and applied.
+- The whole file goes to the transcript, where it can be scrolled. The question stays short.
+- `printable` replaces control characters, so a file cannot redraw the terminal it is shown on.
+- `read_skills`: a project may drop places to look for skills, never add one, because a skill's folder becomes readable.
+- `SkillPrefs.include` holds one list per file. A skill must match a pattern in every list.

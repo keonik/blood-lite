@@ -1,5 +1,3 @@
-/// Read confinement and project-file trust. Symlink and search cases use a real temporary
-/// directory.
 namespace blood_lite
 
 priv fn rules(cwd: str) -> Policy {
@@ -40,7 +38,6 @@ test "reading: inside runs, outside and secrets ask, grants are exact for secret
     assert says_allow(judge_read(policy, "a.txt", "/work/p/a.txt"))
     assert says_ask(judge_read(policy, "/etc/hosts", "/etc/hosts"))
     assert says_ask(judge_read(policy, ".env", "/work/p/.env"))
-    // A link named like a secret counts, wherever it leads.
     assert says_ask(judge_read(policy, ".env", "/work/p/settings.txt"))
     policy.allow_paths.push("/work")
     assert says_allow(judge_read(policy, "../q/a", "/work/q/a"))
@@ -72,7 +69,6 @@ test "read paths that escape through dot-dot and links" {
         }
         assert says_allow(judge_read(policy, "src/a.txt", canonical(cwd, "src/a.txt")))
         assert bash_problem(policy, "cat src/a.txt").is_none()
-        // A search does not follow a link out without asking.
         assert bash_problem(policy, "grep -r x .").is_some()
         std.sys.Fs.remove_tree(dir)?
     }
@@ -156,11 +152,9 @@ test "a project file grants nothing until approved, and again after it changes" 
     provide { std.sys.MemFs, std.sys.Stdio.Null, Approver.Script([.No, .Yes]) } {
         std.sys.Fs.make_dir_all("/r/.blood-lite")?
         std.sys.write_text("/r/.blood-lite/permissions.json", GRANTS)?
-        // Nobody to ask: ignored, and no answer is used up.
         assert load(false) == 0
         assert load(true) == 0
         assert load(true) == 1
-        // Approved: no question, with or without a prompt (the script has only no left).
         assert load(true) == 1
         assert load(false) == 1
         std.sys.write_text("/r/.blood-lite/permissions.json", r#"{"allow_bash":["make","rm"]}"#)?
@@ -174,4 +168,47 @@ test "the content hash is stable and control characters are not shown" {
     assert content_hash(std.bytes.of_str("a").view_of()) != content_hash(std.bytes.of_str("b").view_of())
     assert content_hash(std.bytes.of_str("a").view_of()).len() == 64
     assert printable(std.bytes.of_str("a\x1b[2Jb\rc").view_of()) == "a?[2Jb?c"
+}
+
+test "a rule for cat does not open a secret, but the whole command typed out does" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([]) } {
+        std.sys.Fs.make_dir_all("/work")?
+        let session = Session.create("s", "typed")?
+        let policy = Policy { mode: Mode.Auto, cwd: "/work", allow_bash: ["cat"] }
+        assert !gate(mut policy, mut session, "bash", "{\"command\":\"cat .env\"}")?.allowed
+        policy.allow_bash.push("cat .env")
+        assert gate(mut policy, mut session, "bash", "{\"command\":\"cat .env\"}")?.allowed
+    }
+}
+
+test "find's name patterns are matched, not opened" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/work")?
+        let policy = rules("/work")
+        for flag in ["-name", "-iname", "-path", "-ipath", "-regex"] {
+            assert bash_problem(policy, "find . $flag /etc/passwd").is_none()
+        }
+        assert bash_problem(policy, "find /etc/passwd").is_some()
+    }
+}
+
+test "a missing or damaged approvals file approves nothing" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/h")?
+        assert approvals("/h/none.json").len() == 0
+        std.sys.write_text("/h/bad.json", "{\"trusted\":[{\"path\":\"/r\",\"hash\"")?
+        assert approvals("/h/bad.json").len() == 0
+    }
+}
+
+test "a skill must match a pattern in every include list, so a project can only narrow the user's" {
+    let settings = default_settings()
+    assert add_settings(mut settings, std.bytes.of_str("{\"skills\":{\"include\":[\"a*\"]}}"), false)
+    assert add_settings(mut settings, std.bytes.of_str("{\"skills\":{\"include\":[\"*b\",\"c\"]}}"), true)
+    let skills: Vec<Skill> = []
+    for name in ["ab", "a", "c"] {
+        skills.push(Skill { name: name.clone(), description: "d", path: "/s/x/SKILL.md" })
+    }
+    let offered = offered_skills(skills, settings.skills)
+    assert offered.len() == 1 && offered[0].name == "ab"
 }

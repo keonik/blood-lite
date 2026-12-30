@@ -1,5 +1,3 @@
-/// Which paths may be looked at: secrets, and what a `bash` command would read. The write rules
-/// are in permissions.blood.
 namespace blood_lite
 
 pub fn lower_case(text: str) -> str {
@@ -11,7 +9,6 @@ pub fn lower_case(text: str) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
-/// Whether `path` looks like it holds a key or token. By name only; contents are not read.
 pub fn is_secret(path: str) -> bool {
     let parts = lower_case(path).split("/")
     let config = false
@@ -24,14 +21,11 @@ pub fn is_secret(path: str) -> bool {
     }
     if parts.len() == 0 { return false }
     let name = parts[parts.len() - 1].clone()
-    // pi keeps the gateway key here.
     if name == "models.json" && parts.len() > 2 && parts[parts.len() - 3] == ".pi" { return true }
-    // And our own provider file may hold keys.
     if (name == "models.json" || name == "mcp.json") && parts.len() > 1 && (parts[parts.len() - 2] == ".blood-lite" || parts[parts.len() - 2] == ".blood-light") { return true }
     name.starts_with(".env") || name.starts_with("id_") || name.ends_with(".pem") || name.ends_with(".key") || name == ".netrc"
 }
 
-/// The part of `path` below `root`: empty when they are the same, `None` when outside.
 pub fn below(root: str, path: str) -> Option<str> {
     if path == root { return .Some("") }
     let prefix: str = if root.ends_with("/") { root.clone() } else { "$root/" }
@@ -39,9 +33,6 @@ pub fn below(root: str, path: str) -> Option<str> {
     .Some(path[prefix.len()..path.len()].clone())
 }
 
-/// Why looking at `path` needs permission, or empty. `given` is the name as asked for, so that a
-/// link called `.env` counts as well as one that leads to it; `path` must be `canonical`. A secret
-/// is covered only by a grant naming that very file.
 pub fn read_problem(policy: Policy, given: str, path: str) -> str {
     for grant in policy.allow_paths {
         if grant == path { return "" }
@@ -67,10 +58,8 @@ pub fn judge_read(policy: Policy, given: str, path: str) -> Verdict {
     if why.is_empty() { .Allow("readable") } else { .Ask(why) }
 }
 
-/// What a command would read that needs permission.
 pub struct Problem {
     pub why: str
-    /// What "always" grants; empty when there is no single path to grant.
     pub path: str = ""
 }
 
@@ -89,8 +78,6 @@ priv fn program_name(program: str) -> str {
     parts[parts.len() - 1].clone()
 }
 
-/// Whether the gate decides about `command` by looking at the files it names. Such a decision
-/// holds only while nothing else is changing them.
 pub fn reads_files(command: str) -> bool {
     if has_shell_syntax(command) { return false }
     let words = split_words(command)
@@ -98,8 +85,6 @@ pub fn reads_files(command: str) -> bool {
     one_of(program_name(words.list[0]), READERS)
 }
 
-/// Looks at the arguments of a command that reads files. Commands with shell syntax are not
-/// judged here: they ask anyway. Other programs can read anything, and they ask anyway too.
 pub fn bash_problem(policy: Policy, command: str) -> Option<Problem> needs { std.sys.Fs } {
     if has_shell_syntax(command) { return .None }
     let words = split_words(command)
@@ -124,7 +109,6 @@ pub fn bash_problem(policy: Policy, command: str) -> Option<Problem> needs { std
                 skip.push(pattern) }
         }
         if name == "rg" && (word == "--hidden" || word == "-." || word.starts_with("-u")) { hidden = true }
-        // These take a name to match, not a file to open.
         if name == "find" && one_of(word, "-name -iname -path -ipath -regex") {
             skip_next = true
             continue
@@ -135,7 +119,6 @@ pub fn bash_problem(policy: Policy, command: str) -> Option<Problem> needs { std
             let at: u64 = try { word.find("=")? } catch { NotFound { .. } => word.len() }
             if at < word.len() { value = word[at + 1..word.len()].clone() }
         } else if word.starts_with("-") {
-            // A value glued to its flag, as in `-f/etc/x`.
             if word.len() > 2 && (word.contains("/") || word.contains(".") || word.contains("~")) { value = word[2..word.len()].clone() }
         } else {
             value = word.clone()
@@ -160,7 +143,6 @@ pub fn bash_problem(policy: Policy, command: str) -> Option<Problem> needs { std
         targets.push(path)
     }
     if !recursive { return .None }
-    // A search opens every file below its targets, or below here when it names none.
     let roots: Vec<str> = []
     for path in targets {
         if is_dir(path) { roots.push(path.clone()) }
@@ -177,7 +159,6 @@ priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
     }
 }
 
-/// `*.ext`, `prefix*` or a plain name.
 priv fn skipped(patterns: [str], name: str) -> bool {
     for i in 0..patterns.len {
         let p = patterns[i].clone()
@@ -222,7 +203,6 @@ priv fn tree_problem(policy: Policy, roots: Vec<str>, skip: Vec<str>, hidden: bo
     .None
 }
 
-/// A glob reaches only the files of one directory; refuse it if a secret could be among them.
 priv fn glob_problem(policy: Policy, pattern: str) -> Option<Problem> needs { std.sys.Fs } {
     if pattern.contains("{") { return .Some(Problem { why: "$pattern uses braces, which can name any file" }) }
     let parts = pattern.split("/")
@@ -237,7 +217,6 @@ priv fn glob_problem(policy: Policy, pattern: str) -> Option<Problem> needs { st
     if is_secret(pattern) { return .Some(Problem { why: "$pattern names files that hold secrets" }) }
     let entries: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => [] }
     for entry in entries {
-        // `*` leaves hidden files out unless the pattern starts with a dot.
         if entry.name.starts_with(".") && !last.starts_with(".") { continue }
         let path = std.path.join(dir, entry.name)
         if is_secret(path) { return .Some(Problem { why: "$pattern could match $path, which looks like it holds a secret" }) }
