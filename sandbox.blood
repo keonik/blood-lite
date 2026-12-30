@@ -39,8 +39,10 @@ pub struct Sandbox {
     pub home: str = ""
     /// `HOME` and `TMPDIR` inside.
     pub scratch: str = ""
-    /// Whether the project had a `.git` directory when the session started.
-    pub has_git: bool = false
+    /// A linked worktree's git directory and the repository it belongs to, as they were when the
+    /// session started; empty otherwise.
+    pub gitdir: str = ""
+    pub common: str = ""
     pub environment: Vec<str> = []
     /// How to start the process that clears up after a command; see `reap`.
     pub reaper: Vec<str> = []
@@ -78,6 +80,53 @@ priv fn secret_patterns() -> Vec<str> {
     out
 }
 
+/// All a command may write in a `.git` directory: what add, commit, branch, checkout, stash,
+/// merge and rebase write. Anything else there, `config`, `hooks` and `commondir` among it, is
+/// not to be written, and nor is a name nobody has thought of.
+const GIT_WRITES: str = "((objects|refs|logs|rebase-merge|rebase-apply|sequencer|rr-cache)(/|$)|(HEAD|ORIG_HEAD|FETCH_HEAD|MERGE_HEAD|MERGE_MSG|MERGE_MODE|MERGE_RR|MERGE_AUTOSTASH|AUTO_MERGE|CHERRY_PICK_HEAD|REVERT_HEAD|REBASE_HEAD|BISECT_[A-Z_]+|SQUASH_MSG|COMMIT_EDITMSG|TAG_EDITMSG|NOTES_EDITMSG|index|packed-refs|shallow|gc[.]pid)([.]lock|[.]new)?$|(sharedindex[.]|next-index-|index[.]stash[.])[^/]*$)"
+
+/// What git outside would run or obey. A file called `HEAD` anywhere else is what turns a folder
+/// into a repository, with its own `config`, to git run in it.
+priv fn git_rules(box: Sandbox, writable: str) -> str {
+    let dot = any_case("[.]git")
+    let head = any_case("head")
+    let here: str = "(require-any $writable)"
+    let out: str = "\n(deny file-write* (regex #\"/$dot(/|$)\"))"
+    out.push("\n(allow file-write* (require-all $here (regex #\"/[.]git/$GIT_WRITES\")))")
+    let own: str = "(require-not (regex #\"/[.]git/(logs/)?HEAD$\"))"
+    // Folders that may hold a `HEAD`, so that moving one does not take it elsewhere.
+    let kept: str = "(regex #\"/[.]git/((logs|refs|logs/refs)$|(logs/)?refs/remotes(/|$))\")"
+    let inside: str = "(regex #\"/$dot/\")"
+    if !box.gitdir.is_empty() {
+        let at: str = "(subpath (param \"GITDIR\"))"
+        out.push("\n(allow file-write* (require-all $at (regex #\"/worktrees/[^/]+/$GIT_WRITES\")))")
+        for name in ["objects", "refs", "logs/refs", "rr-cache"] {
+            out.push("\n(allow file-write* (subpath (string-append (param \"COMMON\") \"/$name\")))")
+        }
+        for name in ["packed-refs", "packed-refs.lock", "packed-refs.new", "shallow", "shallow.lock", "gc.pid", "gc.pid.lock"] {
+            out.push("\n(allow file-write* (literal (string-append (param \"COMMON\") \"/$name\")))")
+        }
+        for name in ["HEAD", "logs/HEAD"] {
+            own.push(" (require-not (literal (string-append (param \"GITDIR\") \"/$name\")))")
+        }
+        kept.push(" (literal (string-append (param \"GITDIR\") \"/logs\"))")
+        for name in ["refs", "logs", "logs/refs"] {
+            kept.push(" (literal (string-append (param \"COMMON\") \"/$name\"))")
+        }
+        for name in ["refs/remotes", "logs/refs/remotes"] {
+            kept.push(" (subpath (string-append (param \"COMMON\") \"/$name\"))")
+        }
+        inside.push(" (subpath (param \"COMMON\"))")
+    }
+    out.push("\n(deny file-write-create (require-all (regex #\"/$head$\") (require-any (vnode-type REGULAR-FILE) (vnode-type SYMLINK)) $own))")
+    out.push("\n(deny file-write-unlink (require-all (vnode-type DIRECTORY) (require-any $kept)))")
+    // git writes through a link, to wherever it leads.
+    out.push("\n(deny file-write-create (require-all (vnode-type SYMLINK) (require-any $inside)))")
+    // A clone of a folder is checked at the folder alone: every name above would come with it.
+    out.push("\n(deny file-clone)")
+    out
+}
+
 /// The profile, with the paths as `-D` parameters so none has to be quoted.
 pub fn box_profile(box: Sandbox) -> (str, Vec<str>) {
     let params: Vec<str> = ["PROJECT=${box.project}", "SCRATCH=${box.scratch}"]
@@ -95,6 +144,11 @@ pub fn box_profile(box: Sandbox) -> (str, Vec<str>) {
         readable.push(" (subpath (param \"WRITE$i\"))")
         writable.push(" (subpath (param \"WRITE$i\"))")
     }
+    if !box.gitdir.is_empty() {
+        params.push("GITDIR=${box.gitdir}")
+        params.push("COMMON=${box.common}")
+        readable.push(" (subpath (param \"COMMON\"))")
+    }
     let secrets: str = ""
     for pattern in secret_patterns() {
         secrets.push(" (regex #\"$pattern\")")
@@ -102,7 +156,6 @@ pub fn box_profile(box: Sandbox) -> (str, Vec<str>) {
     for root in SYSTEM_SECRETS {
         secrets.push(" (subpath \"$root\")")
     }
-    let project: str = "(param \"PROJECT\")"
     let out: str = """
         (version 1)
         (deny default)
@@ -123,16 +176,9 @@ pub fn box_profile(box: Sandbox) -> (str, Vec<str>) {
         (allow file-read* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/random") (literal "/dev/urandom") (subpath "/dev/fd"))
         """
     out.push("\n(allow file-read* $readable)\n(allow file-write* $writable)")
+    out.push(git_rules(box, writable))
     out.push("\n(deny file-read* file-write*$secrets)")
-    // What a later `git` or Blood Lite outside would run or obey.
     out.push("\n(deny file-write* (regex #\"/${any_case("[.]blood-lite")}(/|$)\"))")
-    if box.has_git {
-        out.push("\n(deny file-write-unlink (literal (string-append $project \"/.git\")))")
-        out.push("\n(deny file-write* (subpath (string-append $project \"/.git/hooks\")) (literal (string-append $project \"/.git/config\")))")
-    } else {
-        // With none there yet, any `.git` made now could bring its own hooks.
-        out.push("\n(deny file-write* (subpath (string-append $project \"/.git\")))")
-    }
     if box.prefs.all_network {
         out.push("\n(allow network-outbound (remote ip) (literal \"/private/var/run/mDNSResponder\"))\n(allow network-bind network-inbound (local ip))\n(allow system-socket)\n(allow mach-lookup (global-name \"com.apple.trustd.agent\") (global-name \"com.apple.SystemConfiguration.configd\"))")
     } else {
@@ -180,13 +226,9 @@ pub fn box_refusal(box: Sandbox, path: str, writing: bool) -> Option<str> {
     if !open { return .Some(no) }
     let lower = lower_case(path)
     for part in lower.split("/") {
-        if part == ".blood-lite" { return .Some(no) }
+        if part == ".blood-lite" || part == ".git" { return .Some(no) }
     }
-    if below(lower_case(box.project), lower) is .Some(rest) {
-        if rest == ".git" || rest.starts_with(".git/") {
-            if !box.has_git || rest == ".git" || rest == ".git/config" || rest.starts_with(".git/hooks") { return .Some(no) }
-        }
-    }
+    if lower.ends_with("/head") { return .Some(no) }
     .None
 }
 
@@ -241,9 +283,6 @@ pub fn open_sandbox(prefs: BoxPrefs, project: str, home: str, me: str) -> Sandbo
     try {
         std.sys.Fs.make_dir_all("$scratch/home")?
         std.sys.Fs.make_dir_all("$scratch/tmp")?
-        box.has_git = std.sys.Fs.exists("${box.project}/.git")?
-        // A linked worktree keeps its repository elsewhere and its `.git` is a file.
-        if box.has_git { box.has_git = std.sys.Fs.lstat("${box.project}/.git")?.kind is .Dir }
     } catch {
         std.sys.IoError { kind, .. } => {
             box.prefs.problem = "no scratch folder: ${kind.message()}"
@@ -273,6 +312,11 @@ pub fn open_sandbox(prefs: BoxPrefs, project: str, home: str, me: str) -> Sandbo
     }
     box.prefs.read = resolved(prefs.read, box.home)
     box.prefs.write = resolved(prefs.write, box.home)
+    if linked_repo(box.project) is .Some(found) {
+        box.gitdir = found.0.clone()
+        box.common = found.1.clone()
+    }
+    if has_repo(box.project) { write_identity(box.home, box.scratch) }
     let there: bool = try { std.sys.Fs.exists(SANDBOX_EXEC)? } catch { std.sys.IoError { .. } => false }
     if !there {
         box.prefs.problem = "$SANDBOX_EXEC is not here (macOS only); set sandbox.runner"
@@ -282,6 +326,72 @@ pub fn open_sandbox(prefs: BoxPrefs, project: str, home: str, me: str) -> Sandbo
         box.reaper = [me.clone(), "--reap"]
     }
     box
+}
+
+/// The git directory and repository of the linked worktree at `project`. `.git` is the
+/// project's own file, so it is believed only if the repository points back to this project,
+/// which takes writing in the repository to arrange.
+pub fn linked_repo(project: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    try {
+        let dot = "$project/.git"
+        if !std.sys.Fs.exists(dot)? || !(std.sys.Fs.lstat(dot)?.kind is .File) { return .None }
+        let said = git_line(dot)?
+        if !said.starts_with("gitdir: ") { return .None }
+        let gitdir = canonical(project, said[8..said.len()].clone())
+        if gitdir.is_empty() || canonical(gitdir, git_line("$gitdir/gitdir")?) != dot { return .None }
+        let common = canonical(gitdir, git_line("$gitdir/commondir")?)
+        if (std.path.parent(gitdir) ?? "") != "$common/worktrees" { return .None }
+        // One inside the project is under the project's rules already.
+        if below(project, common).is_some() || below(common, project).is_some() { return .None }
+        if !std.sys.Fs.exists("$common/HEAD")? || !std.sys.Fs.exists("$common/objects")? { return .None }
+        .Some((gitdir, common))
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
+priv fn git_line(file: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let raw = std.sys.Fs.read(file)?
+    let text = std.text.from_utf8_lossy(raw.view_of())
+    for line in text.split("\n") {
+        return line.trim().clone()
+    }
+    ""
+}
+
+priv fn has_repo(project: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists("$project/.git")? } catch { std.sys.IoError { .. } => false }
+}
+
+/// The `name` and `email` of `[user]` in your git configuration, put in the sandbox's own `HOME`
+/// so that a commit can be made. A repository's configuration still goes before them.
+pub fn identity_of(config: str) -> str {
+    let out: str = ""
+    let in_user = false
+    for line in config.split("\n") {
+        let text = line.trim()
+        if text.starts_with("[") {
+            in_user = text == "[user]"
+        } else if in_user && (text.starts_with("name") || text.starts_with("email")) && text.contains("=") {
+            out.push("\t$text\n")
+        }
+    }
+    if out.is_empty() { "" } else { "[user]\n$out" }
+}
+
+priv fn write_identity(home: str, scratch: str) needs { std.sys.Fs } {
+    let found: str = ""
+    for file in [".config/git/config", ".gitconfig"] {
+        try {
+            let raw = std.sys.Fs.read(std.path.join(home, file))?
+            found.push(identity_of(std.text.from_utf8_lossy(raw.view_of())))
+        } catch {
+            std.sys.IoError { .. } => (),
+        }
+    }
+    if found.is_empty() { return }
+    // Without it a commit inside says who it cannot name.
+    let _ = try std.sys.write_text("$scratch/home/.gitconfig", found)
 }
 
 priv fn resolved(paths: Vec<str>, home: str) -> Vec<str> needs { std.sys.Fs } {

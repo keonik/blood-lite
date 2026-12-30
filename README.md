@@ -572,7 +572,7 @@ The second form goes in `~/.blood-lite/settings.json`. `--sandbox on|off` overri
 | reading | the project, the system (`/usr`, `/bin`, `/System`, `/Library`, `/opt`, `/Applications`, parts of `/private`), your skills' folders, and `read` |
 | writing | the project, a scratch `TMPDIR` and `HOME`, and `write` |
 | secrets | the names listed under [Permissions](#permissions) are neither read nor written, in the project too; nor are the system keychains |
-| git and Blood Lite | no writing `.blood-lite`, `.git/hooks` or `.git/config`; no creating a `.git` where there was none |
+| git and Blood Lite | no writing `.blood-lite`. In `.git`, only what git needs to do its work; see [git](#git-inside-the-sandbox) |
 | network | none. `"network": [PORT, ...]` allows those ports on this machine; `"network": "all"` allows everything, this machine and the LAN included |
 | environment | `PATH`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TERM`, `USER`, `LOGNAME`, `SHELL`, and the names in `env`. Blood Lite's own API key variables never |
 | processes | under `sandbox-exec`, whatever a command leaves running is killed when it ends, including when Blood Lite is interrupted or killed |
@@ -589,6 +589,27 @@ resolved path against the same rules before touching the file. That is one check
 rather than one in the kernel: a process that swaps a directory for a link between the check and
 the use would get past it, and none should be running then. Blood Lite's own reading of context
 files and project skills leaves alone a link that leads where the sandbox does not.
+
+### git inside the sandbox
+
+git outside runs what a repository's files tell it to, so a command that can write the right file
+has left the sandbox. Inside a `.git` folder a command may write objects, refs, logs, the index,
+`HEAD` and the files of a merge, rebase or stash, and nothing else: not `config`, `config.worktree`,
+`hooks`, `commondir`, `modules` or `worktrees`, and not a link. Outside `.git/HEAD`, no file called
+`HEAD`, in any case of letters, can be made, moved or linked into place, because a folder with one is
+a repository to git. Folders cannot be cloned (`clonefile`), which would carry those names along.
+`read`, `write` and `edit` write nothing under `.git` at all.
+
+`add`, `commit`, `branch`, `checkout`, `stash`, `merge`, `rebase` and `tag` work. In a linked
+worktree they work too: the repository is found once, at start, from the `.git` file, and believed
+only if the repository points back to this folder. A command there can read the repository, which is
+all its history, and can move or delete any branch, the main checkout's included, and the shared
+stash and objects. It cannot read or write the main checkout's files, index or `HEAD`, or the
+repository's configuration and hooks. The `name` and `email` of `[user]` in your `~/.gitconfig` are
+put in the sandbox's `HOME`, so commits are yours; the model can read them.
+
+What does not work: `git init`, `clone`, `submodule` and `worktree add`, in `$TMPDIR` too; anything
+that writes configuration (`remote add`, `push -u`, tracking a new branch); signing a commit.
 
 ### What it is made of
 
@@ -620,8 +641,13 @@ given a container, remote or cloud terminal.
 ### What it does not stop
 
 - Anything written in the project. A `Makefile`, `package.json` script or editor task it changed
-  runs with your rights when you next run it. So does a hook in a repository nested in the project.
-  Read the diff.
+  runs with your rights when you next run it. So do hooks, filters and other programs your git
+  configuration already takes from the work tree (husky, `core.hooksPath`). Read the diff.
+- **A half-done rebase.** A command can stop a rebase with `exec` lines still to run.
+  `git status` shows the rebase and runs nothing; `git rebase --continue` runs them. If you did not
+  start a rebase, `git rebase --abort`.
+- A repository already in the project that is not called `.git` (a bare one kept as test data): its
+  `config` is an ordinary file.
 - Sending what it can read. With `"network": "all"`, everything it can read can leave. Seatbelt
   filters ports, not host names, so there is no host list.
 - Secrets whose names do not look like secrets, anywhere it can read.
@@ -633,9 +659,11 @@ given a container, remote or cloud terminal.
 - If Blood Lite is killed in the instant between starting a command and starting the process that
   clears up after it, the command's processes survive, still sandboxed.
 
-Things that stop working inside: anything under your home that is not listed in `read` (toolchains,
-`git`'s identity and configuration), a linked git worktree's repository outside the project, `/tmp`
-(use `$TMPDIR`), and the Claude Code provider, which is refused because its tools are not ours.
+Things that stop working inside: anything under your home that is not listed in `read` (toolchains
+and git's configuration beyond your name), git when started below the repository's top folder, `/tmp`
+(use `$TMPDIR`), making any file called `head`, removing a folder that has a repository in it,
+`cp -c` and other clones, and the Claude Code provider, which is refused because its tools are not
+ours.
 
 `python3 -I bench/escape.py ./blood-lite` attacks a built binary.
 
