@@ -486,3 +486,47 @@ test "a WebP image's side is unknown, so only its size in bytes can make it shri
     let webp: [u8; 13] = ['R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P', 'V']
     assert image_mime(webp) == "image/webp" && image_side(webp) == 0
 }
+
+priv fn matches_parts(pattern: [str], path: [str]) -> bool {
+    if pattern.len == 0 { return true }
+    if path.len == 0 { return false }
+    if pattern[0] == "**" {
+        return matches_parts(pattern[1..pattern.len], path) || matches_parts(pattern, path[1..path.len])
+    }
+    glob_match(pattern[0], path[0]) && matches_parts(pattern[1..pattern.len], path[1..path.len])
+}
+
+priv fn denied_to_claude(rule: str, path: str) -> bool {
+    let pattern: str = lower_case(rule[2..rule.len()].clone())
+    matches_parts(pattern.split("/").view_of(), lower_case(path[1..path.len()].clone()).split("/").view_of())
+}
+
+test "Claude Code is denied the same files that Blood Lite calls secret" {
+    let secrets: [str; 24] = [
+        "/w/.env", "/w/.ENV.local", "/w/certs/server.pem", "/w/a.key", "/w/id_rsa", "/home/u/.netrc",
+        "/home/u/.ssh/config", "/home/u/.ssh/keys/work", "/home/u/.aws/credentials", "/home/u/.aws/sso/cache/a.json",
+        "/home/u/Library/Keychains/login.keychain-db", "/home/u/Library/Keychains/x/y", "/w/ci.keychain", "/w/ci.keychain-db", "/w/ci.keychain/inner",
+        "/home/u/.config/gh/token.json", "/home/u/.config/my-tokens/a", "/home/u/.config/x/y/apikeys", "/home/u/.config/app/keys/a/b.txt",
+        "/home/u/.pi/agent/models.json", "/home/u/.pi/other/models.json",
+        "/home/u/.blood-lite/models.json", "/home/u/.blood-light/models.json", "/home/u/.blood-light/mcp.json",
+    ]
+    let plain: [str; 9] = [
+        "/w/env.md", "/w/keys.txt", "/w/src/token.rs", "/w/a.pem.md", "/w/models.json", "/w/mcp.json",
+        "/home/u/.config/fish/config.fish", "/home/u/.pi/agent/settings.json", "/home/u/.blood-lite/settings.json",
+    ]
+    let (_, deny) = claude_rules(Policy { mode: .Ask, cwd: "/w" })
+    for tool in ["Read(", "Edit("] {
+        let rules: Vec<str> = []
+        for rule in deny {
+            if rule.starts_with(tool) { rules.push(rule[tool.len()..rule.len() - 1].clone()) }
+        }
+        for path in secrets {
+            assert is_secret(path)
+            assert rules.any { r => denied_to_claude(r, path) }
+        }
+        for path in plain {
+            assert !is_secret(path)
+            assert !rules.any { r => denied_to_claude(r, path) }
+        }
+    }
+}

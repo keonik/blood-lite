@@ -16,7 +16,7 @@ A turn is one run of `claude -p`. It holds its own session and runs its own tool
 
 - `claude_args` loads only the user's own settings. A repository's settings can run hooks, and nothing here has asked whether to trust it.
 - `claude_mode`: under `-p`, Claude Code denies whatever would need an answer.
-- `SECRET_GLOBS` binds its file tools only, not its `bash`.
+- `SECRET_GLOBS` says what `is_secret` says, in Claude Code's rule syntax. Its matching ignores case, and a rule that matches a folder covers what is in it. The rules bind its file tools only, not its `bash`.
 - `claude_turn` sends the prompt on stdin, so it is never read as a flag. It ends the process on every way out, a failed write to the session included.
 - `run_turn` leaves out our own system prompt: Claude Code has instructions for its own tools and gets only what we add to ours.
 - `claude_prompt` tells it only what it has not seen, which is what another model did since its last turn.
