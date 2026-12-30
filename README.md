@@ -597,9 +597,10 @@ with macOS, and the kernel mechanism under it is what Apple confines its own pro
 change or remove it. If that happens, calls are refused until you turn the sandbox off or give it a
 runner.
 
-It was chosen over a VM per command on cost: about 8 ms a command against 2 ms bare (16 at once:
-21 ms against 13), where booting a VM costs hundreds of milliseconds, and writes land in the project
-with nothing to copy back. A VM is a much stronger wall. To use one, or a container, or anything
+It was chosen over a VM per command on cost. Through Blood Lite, with the replay model, a sandboxed
+`true` took 16.7 ms against 8.8 ms without, and ten at once 42 ms against 16; booting a VM costs
+hundreds of milliseconds. Writes also land in the project with nothing to copy back. Start-up, idle
+memory and request size do not change. A VM is a much stronger wall. To use one, or a container, or anything
 else, name a runner:
 
 ```json
