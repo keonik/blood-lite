@@ -246,3 +246,23 @@ test "Shift+Tab counts as its own key and as Tab with Shift" {
         }
     }
 }
+
+test "a line feed sends the message, as Enter does" {
+    provide { std.sys.Host } {
+        for bytes in ["hi\r", "hi\n"] {
+            let rt = tui.Runtime.new<TuiMsg>(80, 24, ui.tokens.Theme.Dark, terminal.caps_from_env(), tui.RunConfig { title: "t", mouse: false })
+            let events: Vec<terminal.Event> = []
+            rt.step_bytes(std.bytes.of_str(bytes).view_of(), 0, mut events)
+            let c = new_chat()
+            for event in events {
+                c.handle(event, "", 24)
+            }
+            assert c.submitted is .Some("hi")
+        }
+    }
+}
+
+test "a theme colour above 15 is not folded into the first sixteen" {
+    assert theme_color(203).raw() != theme_color(203 % 16).raw()
+    assert theme_color(203).raw() == ui.tokens.PackedColor.palette(203).raw()
+}

@@ -1,13 +1,18 @@
 Package {
     name: "blood_lite"
     version: "0.1.0"
+    toolchain: "0.0.27"
     entry: "blood_lite.main"
     grants: [
-        Grant { via: ["tui", "terminal"], caps: [.Env], allow_ffi: true }
-        Grant { via: ["http", "schedule"], caps: [.Clock] }
-        Grant { via: ["http", "tls"], caps: [.Fs] }
-        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
     ]
     ffi: Ffi { symbols: ["bl_clonefile", "bl_chdir", "bl_reap", "bl_self"], common: Link { c_sources: ["clone.c", "box.c"] } }
-    deps: [Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }, Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }]
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+        Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
 }

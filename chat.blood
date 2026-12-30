@@ -307,8 +307,10 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
         }
         return
     }
-    let .Key { code, mods, kind, .. } = event else { return }
+    let .Key { code: typed, mods: held, kind, .. } = event else { return }
     if kind == terminal.KEY_RELEASE { return }
+    let line_feed = typed == 'j' && held == terminal.MOD_CTRL
+    let (code, mods) = if line_feed { (terminal.KEY_ENTER, 0u8) } else { (typed, held) }
     let ctrl = mods == terminal.MOD_CTRL
     if ctrl && code == 'c' {
         if c.armed {
