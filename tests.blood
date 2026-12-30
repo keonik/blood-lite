@@ -19,6 +19,8 @@ layer Model.Script(move replies: Vec<Reply>): Model {
         }
     }
 
+    fn complete_all(asks: [ChildAsk]) -> Vec<Reply> { [] }
+
     fn summarise(transcript: str) -> Reply {
         let at = next.fetch_add(1, std.sync.Ordering.SeqCst)
         let found = replies.get_cloned(at)

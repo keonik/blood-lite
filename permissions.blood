@@ -33,6 +33,10 @@ pub struct Policy {
     pub mcp: Vec<McpServer> = []
     /// Extension and MCP tools the user said may always run.
     pub allow_tools: Vec<str> = []
+    /// What the `agent` tool may do; off unless set.
+    pub agents: Limits = Limits { total: 0 }
+    /// The child a prompt is being asked for; empty for the agent itself.
+    pub asker: str = ""
 }
 
 pub enum Verdict {
@@ -352,6 +356,10 @@ priv fn refusal(policy: Policy, reason: str) -> str {
     "Error: permission denied: $reason. Nothing was run.$how Do not work around this; do what is allowed, or finish and tell the user what was denied and why."
 }
 
+priv fn asking(policy: Policy) -> str {
+    if policy.asker.is_empty() { "allow" } else { "${policy.asker} asks: allow" }
+}
+
 priv fn remember_grant(mut policy: Policy, kind: str, value: str) {
     if kind == "bash" {
         policy.allow_bash.push(value.clone())
@@ -386,7 +394,7 @@ pub fn gate_extra(
         return Gated { allowed: true }
     }
     if !policy.can_prompt { return Gated { allowed: false, refusal: refusal(policy, "$what needs the user's approval") } }
-    let answer = Approver.ask("blood-lite: allow $what? [y]es, [n]o, [a]lways")
+    let answer = Approver.ask("blood-lite: ${asking(policy)} $what? [y]es, [n]o, [a]lways")
     if Interrupt.pending() || answer is .No { return Gated { allowed: false, refusal: refusal(policy, "the user refused $what") } }
     if answer is .Always {
         remember_grant(mut policy, "tool", key)
@@ -441,7 +449,7 @@ pub fn gate(
                 reason = why.clone()
             } else {
                 let what: str = if bash { subject.clone() } else { "$name $path" }
-                let answer = Approver.ask("blood-lite: allow $what\n  ($why)\n  [y]es / [n]o / [a]lways allow '$remember'?")
+                let answer = Approver.ask("blood-lite: ${asking(policy)} $what\n  ($why)\n  [y]es / [n]o / [a]lways allow '$remember'?")
                 if Interrupt.pending() {
                     reason = "the user interrupted"
                 } else {

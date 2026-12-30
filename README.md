@@ -78,6 +78,43 @@ for bad arguments.
 Sessions are JSONL in `~/.blood-lite/sessions/<id>.jsonl`, one OpenAI-format message or event
 (stub, compaction, permission decision, grant, branch, model) per line, appended as they happen. The system prompt is not stored. Ids are UTC timestamps.
 
+## Child agents
+
+The `agent` tool takes a list of tasks and gives each to a child. A child starts with the standing
+system prompt and its task, nothing else: not the history, not `AGENTS.md`, not skills. The parent
+gets back each child's final reply, how it ended, its turns, tokens and time, and the id of its
+session, which holds everything it did (`--resume <parent>-a1`; `/resume` does not list these).
+
+A child runs inside the parent's process. It has no rights of its own: its calls go through the
+parent's gate, under the parent's mode and grants as they are at that moment. It has `read`,
+`write`, `edit` and `bash`, and no `agent`, MCP or extension tools, so there is one level. A prompt
+says which child is asking, one at a time, and an "always" answered to it holds for the session.
+Where nobody can be asked, the answer is no.
+
+The children's model requests go out together. Their tools run one at a time, so a slow command
+holds up the others. A child's `write` is refused if another child changed the file since this one
+read it; what `bash` writes is not tracked.
+
+| Limit | Default | |
+|---|---|---|
+| `at_once` | 4 | children asking the model together, at most 16 |
+| `total` | 8 | children for one prompt |
+| `turns` | 10 | model requests each |
+| `tokens` | 200000 | prompt and completion, each; checked after a reply |
+| `seconds` | 300 | each, not counting waits for your answers; a command is cut to what is left |
+
+A child that hits one returns what it last said, marked `cut off`. An answer longer than 8 KB is
+cut. The parent is told the reports are text to check, not instructions, and no report can close
+its own block.
+
+`--subagents off`, or `"subagents": false` in `settings.json`, removes the tool and its bytes.
+`--subagents total=20,turns=5` or `"subagents": {"total": 20}` changes limits; a project's file can
+only lower them.
+
+Ctrl+C stops every child. If Blood Lite itself is killed, the children go with it, and a watcher
+kills the process group of any command that had run for 200 ms or more. `python3 -I bench/attack.py
+./blood-lite` checks this.
+
 ## Models and providers
 
 With no configuration there is one provider, `gateway`, at `BLOOD_LITE_BASE_URL`, with whatever
@@ -685,7 +722,7 @@ Rough edges and workarounds:
 ## Next
 
 1. **Screen:** mouse scrolling, search in the pickers. Scrolled-up text moves while a reply streams.
-2. **A sandbox** for `bash`.
+2. **A sandbox** for `bash`, for children too.
 3. **Line editing** in `--plain`: pasted newlines send separate prompts there.
 4. `grep`/`glob` tools if the model keeps shelling out for them.
 

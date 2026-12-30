@@ -73,6 +73,7 @@ pub fn run_turn(
     let asked = Message { role: "user", content: prompt.clone(), images }
     Observer.user(asked)
     session.add(move asked)?
+    let spawned: u64 = 0
     for turn in 0..max_turns {
         if Interrupt.pending() || !make_room(mut session, system, window)? { return .Interrupted }
         let history: Vec<Message> = [Message { role: "system", content: system.clone() }]
@@ -143,6 +144,13 @@ pub fn run_turn(
             // Every call gets an answer, even after Ctrl+C, so the history stays valid.
             let output = if Interrupt.pending() {
                 "Error: interrupted by the user before this tool ran."
+            } else if call.name == "agent" && policy.agents.total > 0 && tool_owner(policy.extensions, "agent").is_none() {
+                if before_tool(policy, session.id, call.name, call.arguments) is .Some(refused) {
+                    refused.clone()
+                } else {
+                    let reports = run_children(mut policy, mut session, call.arguments, window, mut spawned)?
+                    after_tool(policy, session.id, call.name, reports)
+                }
             } else {
                 perform(mut policy, mut session, call.name, call.arguments)?
             }

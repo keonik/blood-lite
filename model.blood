@@ -5,6 +5,8 @@ pub service Model {
     fn complete(messages: [Message]) -> Reply;
     /// Condenses a rendered transcript; no tools are offered.
     fn summarise(transcript: str) -> Reply;
+    /// The requests of child agents, sent together and answered in their order.
+    fn complete_all(asks: [ChildAsk]) -> Vec<Reply>;
     /// The provider and model in use.
     fn choice() -> Choice;
     fn choose(choice: Choice);
@@ -79,6 +81,12 @@ pub layer Model.Http(move first: Choice, echo: bool, thoughts: bool): Model need
         reply
     }
 
+    fn complete_all(asks: [ChildAsk]) -> Vec<Reply> {
+        let chosen = current.with { mut c => c.clone() }
+        if chosen.kind != .OpenAi { return each(asks.len, not_http(chosen)) }
+        ask_all(chosen.base_url, chosen.api_key, child_bodies(chosen, asks))
+    }
+
     fn summarise(transcript: str) -> Reply {
         let chosen = current.with { mut c => c.clone() }
         if chosen.kind != .OpenAi { return not_http(chosen) }
@@ -93,11 +101,14 @@ pub struct Request {
     pub api_key: str
     pub body: str
     pub echo: bool
+    /// Children's requests and how long each may take; `body` is unused when there are any.
+    pub batch: Vec<(str, u64)> = []
 }
 
 pub struct Answered {
     pub id: u64
     pub reply: Reply
+    pub batch: Vec<Reply> = []
 }
 
 /// What a model that answers from another task does while it waits.
@@ -155,6 +166,27 @@ pub layer Model.Worker(
         reply
     }
 
+    fn complete_all(asks: [ChildAsk]) -> Vec<Reply> {
+        let chosen = current.with { mut c => c.clone() }
+        if chosen.kind != .OpenAi { return each(asks.len, not_http(chosen)) }
+        let id = next.fetch_add(1, std.sync.Ordering.SeqCst)
+        let request = Request { id, base_url: chosen.base_url.clone(), api_key: chosen.api_key.clone(), body: "", echo: false, batch: child_bodies(chosen, asks) }
+        let stopped = each(asks.len, Reply { error: "the model worker has stopped" })
+        if requests.send(move request) is .Err(_) { return stopped }
+        let cancelled = false
+        loop {
+            if replies.try_recv() is .Ok(answered) {
+                if answered.id == id { break answered.batch.clone() }
+                continue
+            }
+            if Waiter.interrupted() && !cancelled {
+                let _ = cancels.send(id)
+                cancelled = true
+            }
+            Waiter.pump(100)
+        }
+    }
+
     fn summarise(transcript: str) -> Reply {
         let chosen = current.with { mut c => c.clone() }
         if chosen.kind != .OpenAi { return not_http(chosen) }
@@ -191,11 +223,20 @@ pub fn serve_model(
 ) needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals, terminal.TermWakeSys } {
     while true {
         let request = try { requests.recv()? } catch { std.sync.ChannelClosed { .. } => break }
-        let reply = race {
-            ask(request.base_url, request.api_key, request.body, request.echo, request.echo),
-            wait_cancel(cancels, request.id),
+        let answered = if request.batch.len() > 0 {
+            let batch = race {
+                fan(request.base_url, request.api_key, request.batch),
+                wait_cancel_all(cancels, request.id, request.batch.len()),
+            }
+            Answered { id: request.id, reply: Reply {}, batch }
+        } else {
+            let reply = race {
+                ask(request.base_url, request.api_key, request.body, request.echo, request.echo),
+                wait_cancel(cancels, request.id),
+            }
+            Answered { id: request.id, reply }
         }
-        let _ = replies.send(Answered { id: request.id, reply })
+        let _ = replies.send(move answered)
         if waker is .Some(screen) { let _ = screen.wake() }
     }
 }
@@ -206,6 +247,109 @@ priv fn wait_cancel(cancels: std.sync.Channel<u64>, id: u64) -> Reply {
         if got == id { break }
     }
     Reply { interrupted: true }
+}
+
+priv fn wait_cancel_all(cancels: std.sync.Channel<u64>, id: u64, count: u64) -> Vec<Reply> {
+    each(count, wait_cancel(cancels, id))
+}
+
+fn each(count: u64, reply: Reply) -> Vec<Reply> {
+    let out: Vec<Reply> = []
+    for i in 0..count {
+        out.push(reply.clone())
+    }
+    out
+}
+
+/// A child is offered the four tools and nothing else.
+priv fn child_bodies(choice: Choice, asks: [ChildAsk]) -> Vec<(str, u64)> {
+    let plain = choice.clone()
+    plain.extra_tools = ""
+    let bodies: Vec<(str, u64)> = []
+    for i in 0..asks.len {
+        bodies.push((request_body(plain, asks[i].messages, true), asks[i].wait_ns))
+    }
+    bodies
+}
+
+pub const TIME_UP: str = "no reply within the time limit"
+
+priv fn ask_within(base_url: str, key: str, job: (str, u64)) -> Reply needs { http.Client, std.sys.Stdio, std.tasks.Tasks } {
+    if job.0.is_empty() { return Reply {} }
+    let url = "$base_url/chat/completions"
+    race {
+        ask_retrying(url, key, job.0),
+        time_up(job.1),
+    }
+}
+
+priv fn time_up(wait_ns: u64) -> Reply needs { std.tasks.Tasks } {
+    try { std.tasks.sleep(std.time.millis((wait_ns / 1_000_000).to_i64()))? } catch {
+        std.tasks.Cancelled { .. } => return Reply { interrupted: true },
+    }
+    Reply { error: TIME_UP }
+}
+
+priv fn ask_retrying(url: str, key: str, body: str) -> Reply needs { http.Client, std.sys.Stdio, std.tasks.Tasks } {
+    let reply = send(url, key, body, false, false, 0)
+    let waits: [u64; 3] = [2, 5, 15]
+    for wait in waits {
+        if !reply.retryable { break }
+        reply = send(url, key, body, false, false, wait)
+    }
+    reply
+}
+
+priv fn job_at(jobs: Vec<(str, u64)>, i: u64) -> (str, u64) {
+    if i < jobs.len() { (jobs[i].0.clone(), jobs[i].1) } else { ("", 0) }
+}
+
+/// Four requests at once, from `at`. Fixed forks: a recursive one does not link.
+priv fn four(base_url: str, key: str, jobs: Vec<(str, u64)>, at: u64) -> Vec<Reply> needs { http.Client, std.sys.Stdio, std.tasks.Tasks } {
+    if at >= jobs.len() { return [] }
+    scope {
+        let second = fork { ask_within(base_url, key, job_at(jobs, at + 1)) }
+        let third = fork { ask_within(base_url, key, job_at(jobs, at + 2)) }
+        let fourth = fork { ask_within(base_url, key, job_at(jobs, at + 3)) }
+        let out: Vec<Reply> = [ask_within(base_url, key, job_at(jobs, at))]
+        out.push(std.tasks.Task.join_ok(move second))
+        out.push(std.tasks.Task.join_ok(move third))
+        out.push(std.tasks.Task.join_ok(move fourth))
+        out
+    }
+}
+
+/// Up to sixteen requests at once, answered in order.
+priv fn fan(base_url: str, key: str, jobs: Vec<(str, u64)>) -> Vec<Reply> needs { http.Client, std.sys.Stdio, std.tasks.Tasks } {
+    let all: Vec<Reply> = scope {
+        let second = fork { four(base_url, key, jobs, 4) }
+        let third = fork { four(base_url, key, jobs, 8) }
+        let fourth = fork { four(base_url, key, jobs, 12) }
+        let out = four(base_url, key, jobs, 0)
+        for reply in std.tasks.Task.join_ok(move second) {
+            out.push(reply.clone())
+        }
+        for reply in std.tasks.Task.join_ok(move third) {
+            out.push(reply.clone())
+        }
+        for reply in std.tasks.Task.join_ok(move fourth) {
+            out.push(reply.clone())
+        }
+        out
+    }
+    let kept: Vec<Reply> = []
+    for i in 0..jobs.len() {
+        kept.push(all[i].clone())
+    }
+    kept
+}
+
+/// `fan` beside one Ctrl+C watcher.
+priv fn ask_all(base_url: str, key: str, jobs: Vec<(str, u64)>) -> Vec<Reply> needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
+    race {
+        fan(base_url, key, jobs),
+        each(jobs.len(), watch_interrupt()),
+    }
 }
 
 /// The gateway is on this machine over plain HTTP, which the client refuses by default.

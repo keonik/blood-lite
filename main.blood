@@ -33,6 +33,9 @@ const USAGE: str = """
       --allow-path DIR     allow writes under DIR, even outside the working directory
       --thinking L    off, minimal, low, medium, high or xhigh, for models that take it
       --skills WHAT   off, names, full, or names and globs to offer (comma-separated)
+      --subagents WHAT
+                      off, or limits for child agents: at_once=4,total=8,turns=10,
+                      tokens=200000,seconds=300
 
     themes: /theme blood (red, the default), plain, light, mono, or a JSON file in
             ~/.blood-lite/themes/; "theme" in settings.json sets it for good
@@ -77,6 +80,7 @@ pub struct Args {
     /// The method of `call`, which talks to a running server.
     pub call: str = ""
     pub socket: str = ""
+    pub subagents: str = ""
 }
 
 pub struct UsageError {
@@ -123,7 +127,7 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             i += 1
             continue
         }
-        let known: [str; 12] = ["--socket", "--worktree", "--mode", "--thinking", "-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills"]
+        let known: [str; 13] = ["--subagents", "--socket", "--worktree", "--mode", "--thinking", "-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills"]
         let found = false
         for k in known {
             if flag == k { found = true }
@@ -149,6 +153,10 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
         } else if flag == "--thinking" {
             if !is_level(value) { fail UsageError { reason: "--thinking is off, minimal, low, medium, high or xhigh" } }
             args.thinking = value
+        } else if flag == "--subagents" {
+            let probe = Limits {}
+            if !apply_agents_flag(mut probe, value) { fail UsageError { reason: "--subagents is off, or at_once=, total=, turns=, tokens= and seconds= separated by commas" } }
+            args.subagents = value
         } else if flag == "--skills" {
             args.skills = value
         } else if flag == "--model" {
@@ -347,7 +355,11 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     choice.thinking = level
     let extensions = load_extensions(home)
     let servers = load_mcp(home)
-    choice.extra_tools = "${extension_specs(extensions)}${mcp_spec(servers)}"
+    let limits = load_settings(home, project_root(cwd)).agents
+    let _ = apply_agents_flag(mut limits, args.subagents)
+    // An extension with a tool of that name keeps it.
+    if tool_owner(extensions, "agent").is_some() { limits.total = 0 }
+    choice.extra_tools = "${extension_specs(extensions)}${mcp_spec(servers)}${agent_spec(limits)}"
     Model.choose(choice)
     let system = system_prompt(cwd)
     std.sys.Stdio.eprintln("blood-lite: session ${session.id}")
@@ -387,6 +399,7 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     system.push(skill_section(offered, prefs.prompt))
     base.extensions = extensions.clone()
     base.mcp = servers.clone()
+    base.agents = limits
     if skills.len() > 0 || templates.len() > 0 {
         std.sys.Stdio.eprintln("blood-lite: ${offered.len()} of ${skills.len()} skills (${prefs.prompt.label()}), ${templates.len()} prompt templates")
     }
@@ -885,7 +898,8 @@ pub fn sessions(dir: str, most: u64) -> Vec<(str, str)> needs { std.sys.Fs } {
     let ids: Vec<str> = []
     try {
         for entry in std.sys.Fs.list(dir)? {
-            if entry.name.ends_with(".jsonl") { ids.push(entry.name[0..entry.name.len() - 6].clone()) }
+            // A child's session, `<parent>-aN`, is opened by its id and not offered.
+            if entry.name.ends_with(".jsonl") && !entry.name.contains("-a") { ids.push(entry.name[0..entry.name.len() - 6].clone()) }
         }
     } catch {
         std.sys.IoError { .. } => return [],
