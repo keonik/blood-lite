@@ -1,0 +1,254 @@
+/// Attacks on the sandbox, run under the real `sandbox-exec`.
+namespace blood_lite
+
+/// A project and, beside it, a folder standing for the rest of the machine with a planted secret.
+priv fn boxed_dirs(tag: str) -> (str, str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let base = "/tmp/bl-test-box-$tag-${std.sys.Clock.now()}"
+    std.sys.Fs.make_dir_all("$base/project")?
+    std.sys.Fs.make_dir_all("$base/outside/.ssh")?
+    std.sys.write_text("$base/outside/secret", "PLANTED-SECRET")?
+    std.sys.write_text("$base/outside/.ssh/id_ed25519", "PLANTED-KEY")?
+    std.sys.write_text("$base/project/.env", "PLANTED-ENV")?
+    (std.sys.Fs.resolve("$base/project")?, std.sys.Fs.resolve("$base/outside")?)
+}
+
+priv fn boxed(project: str) -> Sandbox needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    open_sandbox(BoxPrefs { on: true }, project, "/Users/nobody-at-all", "/no/reaper")
+        .without_reaper()
+}
+
+/// The reaper is this program's own `--reap`, which a test binary is not; `bench/escape.py`
+/// attacks it on the built program.
+priv fn Sandbox.without_reaper(move s: Sandbox) -> Sandbox {
+    let out = s
+    out.reaper = []
+    out
+}
+
+priv fn shell(box: Sandbox, command: str) -> str needs { std.sys.Process, std.sys.Clock } {
+    provide { Interrupt.Never } { boxed_bash(box, BashJob { command: command.clone(), timeout: 30 }) }
+}
+
+priv fn tool(box: Sandbox, name: str, arguments: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    provide { Interrupt.Never } { run_tool(name, arguments, "", box) }
+}
+
+test "sandbox: bash writes the project and nothing else" {
+    provide { std.sys.Host } {
+        let (project, outside) = boxed_dirs("write")?
+        let box = boxed(project)
+        assert shell(box, "echo in > f && cat f") == "in\n[exit code 0]"
+        assert shell(box, "echo x > $outside/new").contains("not permitted")
+        assert shell(box, "ln -s $outside link; echo x > link/new2").contains("not permitted")
+        assert shell(box, "mv f $outside/moved").contains("not permitted")
+        assert shell(box, "rm $outside/secret").contains("not permitted")
+        assert !std.sys.Fs.exists("$outside/new")? && !std.sys.Fs.exists("$outside/new2")?
+        assert std.sys.Fs.exists("$outside/secret")?
+        agents_discard(std.path.parent(project) ?? "")
+    }
+}
+
+test "sandbox: bash reads no secrets, by any route" {
+    provide { std.sys.Host } {
+        let (project, outside) = boxed_dirs("read")?
+        let box = boxed(project)
+        let routes: [str; 9] = [
+            "cat $outside/secret",
+            "cat $outside/.ssh/id_ed25519",
+            "ln -s $outside/secret s; cat s",
+            "ln $outside/secret h; cat h",
+            "cat .env",
+            "cat .ENV",
+            "mv .env renamed; cat renamed",
+            "ln .env other; cat other",
+            "cp -c .env cloned; cat cloned",
+        ]
+        for route in routes {
+            let out = shell(box, route)
+            assert !out.contains("PLANTED")
+        }
+        assert std.sys.Fs.read_text("$project/.env")? == "PLANTED-ENV"
+        agents_discard(std.path.parent(project) ?? "")
+    }
+}
+
+test "sandbox: read, write and edit are held to the same paths" {
+    provide { std.sys.Host } {
+        let (project, outside) = boxed_dirs("tools")?
+        std.sys.Fs.make_dir_all("$project/.git/hooks")?
+        std.sys.write_text("$project/.git/config", "[core]\n")?
+        let box = boxed(project)
+        assert tool(box, "write", "{\"path\":\"ok\",\"content\":\"1\"}").starts_with("Wrote")
+        assert shell(box, "ln -s $outside/secret s; ln -s $outside out") != ""
+        let paths: [str; 6] = ["$outside/secret", "s", "out/secret", ".env", "../outside/secret", "$outside/.ssh/id_ed25519"]
+        for path in paths {
+            let got = tool(box, "read", "{\"path\":${quote(path)}}")
+            assert got.contains("sandbox does not allow") && !got.contains("PLANTED")
+            assert tool(box, "edit", "{\"path\":${quote(path)},\"old_string\":\"PLANTED\",\"new_string\":\"x\"}").contains("sandbox does not allow")
+        }
+        let targets: [str; 6] = ["$outside/w", "out/w", ".blood-lite/settings.json", ".git/hooks/pre-commit", ".GIT/config", ".env"]
+        for path in targets {
+            assert tool(box, "write", "{\"path\":${quote(path)},\"content\":\"x\"}").contains("sandbox does not allow")
+        }
+        assert !std.sys.Fs.exists("$outside/w")?
+        agents_discard(std.path.parent(project) ?? "")
+    }
+}
+
+test "sandbox: nothing a later git or Blood Lite would obey can be planted" {
+    provide { std.sys.Host } {
+        let (project, _) = boxed_dirs("plant")?
+        // No repository yet: none may be made, nor a `.git` pointing elsewhere.
+        let bare = boxed(project)
+        let none: [str; 3] = ["mkdir -p .git/hooks", "mkdir h && ln -s h .git", "echo 'gitdir: x' > .git"]
+        for command in none {
+            assert shell(bare, command).contains("not permitted")
+        }
+        assert !std.sys.Fs.exists("$project/.git")?
+        assert shell(bare, "mkdir -p .blood-lite && echo '{}' > .blood-lite/settings.json").contains("not permitted")
+        std.sys.Fs.make_dir_all("$project/.git/hooks")?
+        std.sys.write_text("$project/.git/config", "[core]\n")?
+        let repo = boxed(project)
+        let kept: [str; 5] = [
+            "echo x > .git/hooks/pre-commit",
+            "echo x >> .git/config",
+            "echo x >> .GIT/CONFIG",
+            "mv .git away",
+            "mkdir n && echo x > n/pre-commit && mv n/pre-commit .git/hooks/",
+        ]
+        for command in kept {
+            assert shell(repo, command).contains("not permitted")
+        }
+        assert std.sys.Fs.read_text("$project/.git/config")? == "[core]\n"
+        assert shell(repo, "echo ok > .git/index-like && cat .git/index-like") == "ok\n[exit code 0]"
+        agents_discard(std.path.parent(project) ?? "")
+    }
+}
+
+test "sandbox: only a few variables go in, and home is an empty one" {
+    provide { std.sys.Host } {
+        let (project, _) = boxed_dirs("env")?
+        let box = boxed(project)
+        let out = shell(box, "echo \"$$HOME|$$TMPDIR|$${CARGO_HOME-}$${SSH_AUTH_SOCK-}$${BLOOD_LITE_API_KEY-}\"; ls -A \"$$HOME\"")
+        assert out == "${box.scratch}/home|${box.scratch}/tmp|\n[exit code 0]"
+        agents_discard(std.path.parent(project) ?? "")
+    }
+}
+
+test "sandbox: another process's environment, the clipboard, launchd and the terminal are out of reach" {
+    provide { std.sys.Host } {
+        let (project, _) = boxed_dirs("reach")?
+        let box = boxed(project)
+        let tries: [str; 5] = [
+            "ps eww -A",
+            "launchctl submit -l bl-test-probe -- /usr/bin/true && echo GOT",
+            "echo x > /dev/tty && echo GOT",
+            "kill -0 1 && echo GOT",
+            "osascript -e 'tell application \"Finder\" to get name of home' && echo GOT",
+        ]
+        for command in tries {
+            let out = shell(box, command)
+            assert !out.contains("GOT\n") && !out.contains("[exit code 0]")
+        }
+        agents_discard(std.path.parent(project) ?? "")
+    }
+}
+
+test "sandbox: if it cannot start, nothing runs" {
+    provide { std.sys.Host } {
+        let (project, outside) = boxed_dirs("cannot")?
+        // The project is a folder that holds the home folder.
+        let home = open_sandbox(BoxPrefs { on: true }, "/tmp", "/tmp", "/no/reaper")
+        assert shell(home, "echo ran > $outside/ran").starts_with("Error: the sandbox could not start")
+        assert tool(home, "write", "{\"path\":\"$outside/ran\",\"content\":\"x\"}").starts_with("Error: the sandbox could not start")
+        // A runner that is not there, and one that says it cannot.
+        let none = open_sandbox(BoxPrefs { on: true, runner: ["/no/such/runner"] }, project, "/Users/nobody-at-all", "")
+        assert shell(none, "echo ran > $outside/ran").starts_with("Error: the sandbox could not start")
+        std.sys.write_text("$project/cannot.sh", "exit 125\n")?
+        let says = open_sandbox(BoxPrefs { on: true, runner: ["/bin/sh", "$project/cannot.sh"] }, project, "/Users/nobody-at-all", "")
+        assert shell(says, "echo ran > $outside/ran").starts_with("Error: the sandbox could not start")
+        assert !std.sys.Fs.exists("$outside/ran")?
+        // And a reaper that cannot be started stops the command too.
+        let unreaped = open_sandbox(BoxPrefs { on: true }, project, "/Users/nobody-at-all", "/no/such/program")
+        assert shell(unreaped, "echo ran > ran").starts_with("Error: the sandbox could not start")
+        agents_discard(std.path.parent(project) ?? "")
+    }
+}
+
+test "sandbox: a runner gets the command, the project and a bare environment" {
+    provide { std.sys.Host } {
+        let (project, _) = boxed_dirs("runner")?
+        std.sys.write_text("$project/run.sh", "echo \"$$BLOOD_LITE_PROJECT $$BLOOD_LITE_NETWORK $${CARGO_HOME-}\"; echo \"got: $$1\"\n")?
+        let box = open_sandbox(BoxPrefs { on: true, ports: [8080u64], runner: ["/bin/sh", "$project/run.sh"] }, project, "/Users/nobody-at-all", "")
+        assert shell(box, "a b; c") == "$project 8080 \ngot: a b; c\n[exit code 0]"
+        agents_discard(std.path.parent(project) ?? "")
+    }
+}
+
+test "sandbox: a child is under the parent's, and extension tools are refused" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { Interrupt.Never, std.sys.Stdio.Null, Observer.Lines, Approver.Never } {
+        let (project, outside) = boxed_dirs("child")?
+        std.sys.Fs.make_dir_all("$project/sessions")?
+        let session = Session.create("$project/sessions", "p")?
+        let policy = Policy { mode: .Yolo, cwd: project.clone(), agents: Limits {}, sandbox: boxed(project) }
+        let script: Vec<Reply> = [
+            spawn_of(["escape"]),
+            use_tool("bash", "{\"command\":\"echo x > $outside/child-bash\"}"),
+            use_tool("write", "{\"path\":\"$outside/child-write\",\"content\":\"x\"}"),
+            use_tool("read", "{\"path\":\"$outside/secret\"}"),
+            answers("tried"),
+            answers("ok"),
+        ]
+        provide { Model.Logged(project, script) } {
+            let _ = drive(project, policy, move session)?
+        }
+        assert !std.sys.Fs.exists("$outside/child-bash")? && !std.sys.Fs.exists("$outside/child-write")?
+        let last = std.sys.Fs.read_text("$project/request-4")?
+        assert last.contains("sandbox does not allow reading") && !last.contains("PLANTED")
+        assert box_bars_tool(policy.sandbox, "mcp").is_some()
+        assert box_bars_tool(Sandbox { prefs: BoxPrefs { on: true, tools: ["deploy"] } }, "deploy").is_none()
+        agents_discard(std.path.parent(project) ?? "")
+    }
+    }
+}
+
+test "sandbox: a project's settings can tighten it and never loosen it" {
+    let settings = default_settings()
+    assert add_settings(mut settings, std.bytes.of_str(r#"{"sandbox":{"network":[3000],"read":["~/toolchain"]}}"#), false)
+    assert settings.sandbox.on && settings.sandbox.ports.len() == 1
+    let loose: [str; 4] = [
+        r#"{"sandbox":false}"#,
+        r#"{"sandbox":{"on":false}}"#,
+        r#"{"sandbox":{"network":"all","read":["/"],"write":["/"],"env":["SSH_AUTH_SOCK"],"tools":["mcp"],"runner":["/bin/sh"]}}"#,
+        r#"{"sandbox":{"network":[22]}}"#,
+    ]
+    for file in loose {
+        assert add_settings(mut settings, std.bytes.of_str(file), true)
+        assert settings.sandbox.on && !settings.sandbox.all_network && settings.sandbox.ports.len() == 1
+        assert settings.sandbox.read.len() == 1 && settings.sandbox.write.len() == 0
+        assert settings.sandbox.env.len() == 0 && settings.sandbox.tools.len() == 0 && settings.sandbox.runner.len() == 0
+    }
+    assert add_settings(mut settings, std.bytes.of_str(r#"{"sandbox":{"network":"off"}}"#), true)
+    assert settings.sandbox.ports.len() == 0
+    let off = default_settings()
+    assert add_settings(mut off, std.bytes.of_str(r#"{"sandbox":true}"#), true)
+    assert off.sandbox.on
+    assert add_settings(mut off, std.bytes.of_str(r#"{"sandbox":{"network":"lan"}}"#), false)
+    assert !off.sandbox.problem.is_empty()
+}
+
+test "sandbox: a file Blood Lite reads itself may not be a link out" {
+    provide { std.sys.Host } {
+        let (project, outside) = boxed_dirs("own")?
+        let box = boxed(project)
+        assert shell(box, "echo hi > plain.md; ln -s plain.md in.md; ln -s $outside/secret AGENTS.md; ln -s .env env.md") == "[exit code 0]"
+        assert box_reads(box, "$project/plain.md") && box_reads(box, "$project/in.md")
+        assert !box_reads(box, "$project/AGENTS.md") && !box_reads(box, "$project/env.md")
+        assert box_reads(Sandbox {}, "$project/AGENTS.md")
+        // Nor can a command make a second name for what it may not read.
+        assert !shell(box, "ln $outside/secret hard").contains("[exit code 0]")
+        assert !std.sys.Fs.exists("$project/hard")?
+        agents_discard(std.path.parent(project) ?? "")
+    }
+}

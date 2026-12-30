@@ -37,6 +37,8 @@ pub struct Policy {
     pub agents: Limits = Limits { total: 0 }
     /// The child a prompt is being asked for; empty for the agent itself.
     pub asker: str = ""
+    /// Where tool calls run. A child's policy is this same one.
+    pub sandbox: Sandbox = Sandbox {}
 }
 
 pub enum Verdict {

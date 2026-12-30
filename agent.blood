@@ -63,6 +63,9 @@ pub fn run_turn(
     window: u64,
 ) -> Outcome needs { Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let choice = Model.choice()
+    if choice.kind == .ClaudeCli && policy.sandbox.prefs.on {
+        return .Failed("the sandbox does not reach Claude Code's own tools; pick another model or turn it off with --sandbox off")
+    }
     if choice.kind == .ClaudeCli {
         // Claude Code has its own instructions for its own tools; it gets only what we add to ours.
         let base = system_prompt(policy.cwd)

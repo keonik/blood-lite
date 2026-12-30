@@ -31,6 +31,8 @@ const USAGE: str = """
                       yolo: allow everything
       --allow-bash PREFIX  run commands starting with PREFIX without asking
       --allow-path DIR     allow writes under DIR, even outside the working directory
+      --sandbox on|off    run tool calls where they cannot write outside the project,
+                      read your secrets or use the network (macOS; off by default)
       --thinking L    off, minimal, low, medium, high or xhigh, for models that take it
       --skills WHAT   off, names, full, or names and globs to offer (comma-separated)
       --subagents WHAT
@@ -81,6 +83,10 @@ pub struct Args {
     pub call: str = ""
     pub socket: str = ""
     pub subagents: str = ""
+    /// `on`, `off` or empty for what the settings say.
+    pub sandbox: str = ""
+    /// This program's own file.
+    pub me: str = ""
 }
 
 pub struct UsageError {
@@ -127,7 +133,7 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             i += 1
             continue
         }
-        let known: [str; 13] = ["--subagents", "--socket", "--worktree", "--mode", "--thinking", "-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills"]
+        let known: [str; 14] = ["--sandbox", "--subagents", "--socket", "--worktree", "--mode", "--thinking", "-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills"]
         let found = false
         for k in known {
             if flag == k { found = true }
@@ -153,6 +159,9 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
         } else if flag == "--thinking" {
             if !is_level(value) { fail UsageError { reason: "--thinking is off, minimal, low, medium, high or xhigh" } }
             args.thinking = value
+        } else if flag == "--sandbox" {
+            if value != "on" && value != "off" { fail UsageError { reason: "--sandbox is on or off" } }
+            args.sandbox = value
         } else if flag == "--subagents" {
             let probe = Limits {}
             if !apply_agents_flag(mut probe, value) { fail UsageError { reason: "--subagents is off, or at_once=, total=, turns=, tokens= and seconds= separated by commas" } }
@@ -188,8 +197,11 @@ priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Signals } {
-    provide { TreeSys } {
-        let args: Args = try { parse_args(std.os.args())? } catch {
+    let argv = std.os.args()
+    // Not a mode for people: see `reap_main`.
+    if argv.len() == 3 && argv[0] == "--reap" { return provide { BoxSys } { reap_main(argv[1], argv[2]) } }
+    provide { TreeSys, BoxSys } {
+        let args: Args = try { parse_args(argv)? } catch {
             UsageError { reason } => {
                 std.sys.Stdio.eprintln("blood-lite: $reason\n\n$USAGE")
                 return 2
@@ -200,6 +212,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
             return 0
         }
         let home = env_or("HOME", ".")
+        args.me = this_program()
         migrate_home(home)
         if !args.call.is_empty() {
             return provide { std.os.Libc, std.sys.Unix.Live } { call_server(args, home) }
@@ -338,7 +351,7 @@ priv fn project_root(cwd: str) -> str needs { std.sys.Fs } {
     dirs[dirs.len() - 1].clone()
 }
 
-priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approver, Model, Interrupt, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
+priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approver, Model, Interrupt, std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
     let cwd = std.sys.Fs.resolve(".")?
     let dir = std.path.join(home, ".blood-lite/sessions")
     let session = if args.resume is .Some(id) {
@@ -366,9 +379,31 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     let base = build_policy(args, cwd, home)?
     let dirs = project_dirs(cwd)
     let root = dirs[dirs.len() - 1].clone()
+    let prefs_box = load_settings(home, root).sandbox.clone()
+    if !args.sandbox.is_empty() { prefs_box.on = args.sandbox == "on" }
+    let opened = open_sandbox(prefs_box, cwd, home, args.me)
+    if opened.prefs.on {
+        let how: str = if !opened.prefs.problem.is_empty() {
+            "cannot start, so every tool call is refused: ${opened.prefs.problem}"
+        } else if opened.prefs.runner.len() > 0 {
+            "commands run under ${opened.prefs.runner[0]}"
+        } else {
+            "on"
+        }
+        std.sys.Stdio.eprintln("blood-lite: sandbox $how")
+    }
+    base.sandbox = opened.clone()
     let window = Model.choice().window
     if args.context_files {
-        let files = find_context_files(cwd, home)
+        let global = std.path.join(home, ".blood-lite/AGENTS.md")
+        let files: Vec<ContextFile> = []
+        for file in find_context_files(cwd, home) {
+            if file.path == global || box_reads(base.sandbox, file.path) {
+                files.push(file.clone())
+            } else {
+                std.sys.Stdio.eprintln("blood-lite: ${file.path} left unread: it leads where the sandbox does not go")
+            }
+        }
         // At most about a quarter of a small window.
         let cap = std.num.min(CONTEXT_FILES_CAP, window)
         let total: u64 = 0
@@ -382,7 +417,10 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     let settings = load_settings(home, root)
     let prefs = settings.skills.clone()
     apply_skills_flag(mut prefs, args.skills)
-    let skills = load_skills(home, dirs, prefs.sources)
+    let skills: Vec<Skill> = []
+    for skill in load_skills(home, dirs, prefs.sources) {
+        if !skill.project || box_reads(base.sandbox, skill.path) { skills.push(skill.clone()) }
+    }
     let templates = load_templates(home, root)
     if extensions.len() > 0 {
         std.sys.Stdio.eprintln("blood-lite: ${extensions.len()} extensions")
@@ -394,6 +432,7 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     if prefs.prompt != .Off {
         for grant in skill_grants(offered, home, root) {
             base.allow_read.push(grant.clone())
+            base.sandbox.prefs.read.push(grant.clone())
         }
     }
     system.push(skill_section(offered, prefs.prompt))
@@ -433,7 +472,11 @@ priv fn prepare(work: Workspace, mut session: Session, typed: str) -> str needs 
     if parse_command(typed) is .Some(c) {
         if extension_command(work.extensions, c.name, c.arg, work.cwd) is .Some(made) { return made.clone() }
     }
-    if expand_command(typed, work.templates, work.skills) is .Some(expanded) {
+    let skills: Vec<Skill> = []
+    for skill in work.skills {
+        if !skill.project || box_reads(work.base.sandbox, skill.path) { skills.push(skill.clone()) }
+    }
+    if expand_command(typed, work.templates, skills) is .Some(expanded) {
         prompt = expanded.clone()
         std.sys.Stdio.eprintln("blood-lite: ${split_args(typed)[0]} stands for:\n${preview(expanded)}")
     }
@@ -840,6 +883,8 @@ priv fn skills_command(mut work: Workspace, mut policy: Policy, arg: str) -> str
         for grant in skill_grants(offered, work.home, dirs[dirs.len() - 1]) {
             if !work.base.allow_read.contains(grant.clone()) { work.base.allow_read.push(grant.clone()) }
             if !policy.allow_read.contains(grant.clone()) { policy.allow_read.push(grant.clone()) }
+            if !work.base.sandbox.prefs.read.contains(grant.clone()) { work.base.sandbox.prefs.read.push(grant.clone()) }
+            if !policy.sandbox.prefs.read.contains(grant.clone()) { policy.sandbox.prefs.read.push(grant.clone()) }
         }
         work.system = "${work.preamble}${skill_section(offered, work.prefs.prompt)}"
     }

@@ -21,17 +21,23 @@ pub struct BadArgs {
 }
 
 /// `judged` overrides the `read`, `write` or `edit` path with the one the permission gate judged.
-pub fn run_tool(name: str, arguments: str, judged: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Interrupt } {
+pub fn run_tool(name: str, arguments: str, judged: str, box: Sandbox) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Interrupt } {
     try {
         let args = std.json.Cursor.new(std.bytes.of_str(arguments))
         if name == "read" {
-            read_tool(target(args, judged)?, number(args, "offset", 1), number(args, "limit", READ_MAX_LINES))?
+            let path = held_to(box, target(args, judged)?, false)
+            if path.1 is .Some(no) { return no.clone() }
+            read_tool(path.0, number(args, "offset", 1), number(args, "limit", READ_MAX_LINES))?
         } else if name == "write" {
-            write_tool(target(args, judged)?, want(args, "content")?)?
+            let path = held_to(box, target(args, judged)?, true)
+            if path.1 is .Some(no) { return no.clone() }
+            write_tool(path.0, want(args, "content")?)?
         } else if name == "edit" {
-            edit_tool(target(args, judged)?, want(args, "old_string")?, want(args, "new_string")?)?
+            let path = held_to(box, target(args, judged)?, true)
+            if path.1 is .Some(no) { return no.clone() }
+            edit_tool(path.0, want(args, "old_string")?, want(args, "new_string")?)?
         } else if name == "bash" {
-            bash_tool(want(args, "command")?, number(args, "timeout", BASH_TIMEOUT_S))
+            boxed_bash(box, BashJob { command: want(args, "command")?, timeout: number(args, "timeout", BASH_TIMEOUT_S) })
         } else {
             "Error: there is no tool named '$name'. The tools are read, write, edit and bash."
         }
@@ -41,24 +47,34 @@ pub fn run_tool(name: str, arguments: str, judged: str) -> str needs { std.sys.F
     }
 }
 
+/// The path to use and why not, if the sandbox says so: the same limits `bash` runs under.
+priv fn held_to(box: Sandbox, path: str, writing: bool) -> (str, Option<str>) needs { std.sys.Fs } {
+    if !box.prefs.on { return (path.clone(), .None) }
+    let full = canonical(box.project, path)
+    let no = box_refusal(box, full, writing)
+    (full, no)
+}
+
 /// `read` on its own: it needs only the file system, so several can run at once.
-pub fn run_read(arguments: str, judged: str) -> str needs { std.sys.Fs } {
+pub fn run_read(arguments: str, judged: str, box: Sandbox) -> str needs { std.sys.Fs } {
     try {
         let args = std.json.Cursor.new(std.bytes.of_str(arguments))
-        read_tool(target(args, judged)?, number(args, "offset", 1), number(args, "limit", READ_MAX_LINES))?
+        let path = held_to(box, target(args, judged)?, false)
+        if path.1 is .Some(no) { return no.clone() }
+        read_tool(path.0, number(args, "offset", 1), number(args, "limit", READ_MAX_LINES))?
     } catch {
         BadArgs { reason } => "Error: $reason",
         std.sys.IoError { path, kind } => "Error: $path: ${kind.message()}",
     }
 }
 
-priv fn one_job(arguments: str, judged: str) -> str needs { std.sys.Fs } {
-    if arguments.is_empty() { "" } else { run_read(arguments, judged) }
+priv fn one_job(arguments: str, judged: str, box: Sandbox) -> str needs { std.sys.Fs } {
+    if arguments.is_empty() { "" } else { run_read(arguments, judged, box) }
 }
 
 /// The reads of `jobs`, `(arguments, judged path)`, four at a time, answered in order. Empty
 /// arguments are a call already refused, and yield nothing. (A recursive `fork` does not link.)
-pub fn read_all(jobs: Vec<(str, str)>) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } {
+pub fn read_all(jobs: Vec<(str, str)>, box: Sandbox) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } {
     let out: Vec<str> = []
     let at: u64 = 0
     while at < jobs.len() {
@@ -67,10 +83,10 @@ pub fn read_all(jobs: Vec<(str, str)>) -> Vec<str> needs { std.sys.Fs, std.tasks
             four.push(if i < jobs.len() { (jobs[i].0.clone(), jobs[i].1.clone()) } else { ("", "") })
         }
         let done: Vec<str> = scope {
-            let second = fork { one_job(four[1].0, four[1].1) }
-            let third = fork { one_job(four[2].0, four[2].1) }
-            let fourth = fork { one_job(four[3].0, four[3].1) }
-            let texts: Vec<str> = [one_job(four[0].0, four[0].1)]
+            let second = fork { one_job(four[1].0, four[1].1, box) }
+            let third = fork { one_job(four[2].0, four[2].1, box) }
+            let fourth = fork { one_job(four[3].0, four[3].1, box) }
+            let texts: Vec<str> = [one_job(four[0].0, four[0].1, box)]
             texts.push(std.tasks.Task.join_ok(move second))
             texts.push(std.tasks.Task.join_ok(move third))
             texts.push(std.tasks.Task.join_ok(move fourth))
@@ -244,6 +260,22 @@ priv fn drain(mut child: std.sys.IoChild, mut out: Capture, mut err: Capture, wa
 pub struct BashJob {
     pub command: str
     pub timeout: u64
+    /// What to run the shell under; empty for no sandbox. `confine` sets this and what follows.
+    pub wrap: Vec<str> = []
+    /// Replaces the whole environment.
+    pub environment: Option<Vec<str>> = .None
+    pub cwd: str = ""
+    /// `wrap` takes the command itself rather than a shell to run it.
+    pub own_shell: bool = false
+    /// Starts the process that clears up after this command.
+    pub reaper: Vec<str> = []
+    /// Why it must not run.
+    pub refused: str = ""
+}
+
+/// One command, inside the sandbox if there is one.
+pub fn boxed_bash(box: Sandbox, job: BashJob) -> str needs { std.sys.Process, std.sys.Clock, Interrupt } {
+    bash_wave([confine(box, job)], 1)[0].clone()
 }
 
 /// The most that run at once; the rest wait their turn.
@@ -263,10 +295,13 @@ linear struct Running {
     err: Capture
     started: u64
     limit: u64
+    /// How a failure to set up the sandbox shows: see `sandbox_failed`.
+    wrapped: u64
+    reaper: Vec<std.sys.IoChild>
 }
 
 pub fn bash_tool(command: str, timeout_s: u64) -> str needs { std.sys.Process, std.sys.Clock, Interrupt } {
-    bash_wave([BashJob { command: command.clone(), timeout: timeout_s }], 1)[0].clone()
+    boxed_bash(Sandbox {}, BashJob { command: command.clone(), timeout: timeout_s })
 }
 
 /// Runs `jobs`, at most `at_once` together, and answers in their order. One thread watches them
@@ -287,10 +322,14 @@ pub fn bash_wave(jobs: Vec<BashJob>, at_once: u64) -> Vec<str> needs { std.sys.P
     while true {
         if !stopped && Interrupt.pending() { stopped = true }
         while !stopped && next < jobs.len() && running.len_linear() < std.num.max(at_once, 1) {
-            try {
-                running.push_linear(start_bash(next, jobs[next].command, jobs[next].timeout)?)
-            } catch {
-                std.sys.IoError { path, kind } => results[next] = "Error: $path: ${kind.message()}",
+            if !jobs[next].refused.is_empty() {
+                results[next] = refused_start(jobs[next].refused)
+            } else {
+                try {
+                    running.push_linear(start_bash(next, jobs[next])?)
+                } catch {
+                    std.sys.IoError { path, kind } => results[next] = if jobs[next].wrap.len() > 0 { refused_start("$path: ${kind.message()}") } else { "Error: $path: ${kind.message()}" },
+                }
             }
             next += 1
         }
@@ -309,7 +348,9 @@ pub fn bash_wave(jobs: Vec<BashJob>, at_once: u64) -> Vec<str> needs { std.sys.P
                     let ended: Option<std.sys.Exit> = try { job.child.try_wait()? } catch { std.sys.IoError { .. } => .None }
                     let at = job.at
                     if ended is .Some(exit) {
-                        results[at] = finish_bash(move job, describe_exit(exit), true)
+                        let wrapped = job.wrapped
+                        let text = finish_bash(move job, describe_exit(exit), true)
+                        results[at] = if sandbox_failed(wrapped, exit, text) { refused_start(text.replace("[stderr]\n", "").trim()) } else { text }
                     } else if stopped {
                         results[at] = finish_bash(move job, "interrupted by the user", false)
                     } else if std.sys.Clock.now() - job.started > job.limit * 1_000_000_000 {
@@ -397,29 +438,83 @@ priv fn stand_down(move watcher: std.sys.IoChild) needs { std.sys.Process } {
     let _ = try std.sys.IoChild.wait(move watcher)
 }
 
-priv fn start_bash(at: u64, command: str, timeout_s: u64) -> Running needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+/// `wrapped` is 1 for `sandbox-exec`, which says so itself, and 2 for a runner of the user's, which
+/// exits 125 when it cannot confine the command.
+priv fn sandbox_failed(wrapped: u64, exit: std.sys.Exit, output: str) -> bool {
+    let code: i64 = match exit { .Code { code } => code.to_i64(), _ => -1 }
+    if wrapped == 2 { return code == 125 }
+    wrapped == 1 && (code == 65 || code == 71) && output.starts_with("[stderr]\nsandbox-exec: ")
+}
+
+priv fn start_bash(at: u64, job: BashJob) -> Running needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
     let cmd = std.sys.command("env")
-    // The model's commands have no use for the harness's own key.
-    cmd.args = ["-u", "BLOOD_LITE_API_KEY", "-u", "BLOOD_LIGHT_API_KEY", "-u", "BLOOD_AGENT_API_KEY", "bash", "-c", command.clone()]
+    let id = "${std.sys.Clock.now()}-$at"
+    let wrapped: u64 = 0
+    if job.wrap.len() == 0 {
+        // The model's commands have no use for the harness's own key.
+        cmd.args = ["-u", "BLOOD_LITE_API_KEY", "-u", "BLOOD_LIGHT_API_KEY", "-u", "BLOOD_AGENT_API_KEY", "bash", "-c", job.command.clone()]
+    } else {
+        cmd = std.sys.command(job.wrap[0])
+        if job.own_shell {
+            wrapped = 2
+        } else {
+            wrapped = 1
+            let (here, gone) = marks(id)
+            cmd.args = ["-D", "HERE=$here", "-D", "GONE=$gone"]
+        }
+        for i in 1..job.wrap.len() {
+            cmd.args.push(job.wrap[i].clone())
+        }
+        if !job.own_shell {
+            cmd.args.push("/bin/bash")
+            cmd.args.push("-c")
+        }
+        cmd.args.push(job.command.clone())
+    }
+    cmd.env = job.environment.clone()
+    cmd.cwd = job.cwd.clone()
     let options = std.sys.SpawnOptions.piped()
     options.stdin = std.sys.StdinMode.Null
     options.own_group = true
-    let limit = std.num.min(if timeout_s == 0 { BASH_TIMEOUT_S } else { timeout_s }, 3600)
+    let limit = std.num.min(if job.timeout == 0 { BASH_TIMEOUT_S } else { job.timeout }, 3600)
     let started = std.sys.Clock.now()
     let child = std.sys.spawn_io(cmd, options)?
-    Running { at, child, out: capture_new(), err: capture_new(), started, limit }
+    let reaper = Vec.new_linear<std.sys.IoChild>()
+    if job.reaper.len() > 0 {
+        let watch = std.sys.command(job.reaper[0])
+        for i in 1..job.reaper.len() {
+            watch.args.push(job.reaper[i].clone())
+        }
+        watch.args.push("${child.pid()}")
+        watch.args.push(id)
+        let apart = std.sys.SpawnOptions.piped()
+        apart.own_group = true
+        try {
+            reaper.push_linear(std.sys.spawn_io(watch, apart)?)
+        } catch {
+            std.sys.IoError { path, kind } => {
+                // Nothing may run that could not be cleared up.
+                std.sys.IoChild.abort(move child)
+                std.Vec.drain_with(move reaper) { move r => stand_down(move r) }
+                fail std.sys.IoError { path: path.clone(), kind }
+            },
+        }
+    }
+    Running { at, child, out: capture_new(), err: capture_new(), started, limit, wrapped, reaper }
 }
 
 priv fn finish_bash(move job: Running, status: str, exited: bool) -> str needs { std.sys.Process } {
-    let Running { child, out, err, .. } = move job
+    let Running { child, out, err, reaper, .. } = move job
     if exited {
         // Collect what is left, without waiting on a background process that holds the pipe.
         for i in 0..50 {
             if !drain(mut child, mut out, mut err, 2_000_000) { break }
         }
     }
-    // Kills the whole process group, so nothing the command started outlives it.
+    // Kills the whole process group, so nothing the command started outlives it. In a sandbox the
+    // reaper then finds what left the group.
     std.sys.IoChild.abort(move child)
+    std.Vec.drain_with(move reaper) { move r => stand_down(move r) }
 
     let result: str = ""
     let stdout = capture_text(mut out)
