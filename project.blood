@@ -1,8 +1,5 @@
-/// Project instructions: `AGENTS.md` (or `CLAUDE.md`) files added to the system prompt.
 namespace blood_lite
 
-/// Blood Lite was Blood Light: moves what that left in the home directory, once. Nothing is
-/// touched if the new directory is already there.
 pub fn migrate_home(home: str) needs { std.sys.Fs, std.sys.Stdio } {
     if home.is_empty() { return }
     let old = std.path.join(home, ".blood-light")
@@ -42,8 +39,6 @@ priv fn in_dir(dir: str) -> Option<ContextFile> needs { std.sys.Fs } {
     read_context(std.path.join(dir, "CLAUDE.md"))
 }
 
-/// The working directory and its parents up to the git root, nearest first. Outside a git
-/// repository, only the working directory: parents there belong to no project.
 pub fn project_dirs(cwd: str) -> Vec<str> needs { std.sys.Fs } {
     let dirs: Vec<str> = []
     let dir = cwd.clone()
@@ -58,7 +53,6 @@ pub fn project_dirs(cwd: str) -> Vec<str> needs { std.sys.Fs } {
     [cwd.clone()]
 }
 
-/// The files that apply in `cwd`, the global one first and the nearest last.
 pub fn find_context_files(cwd: str, home: str) -> Vec<ContextFile> needs { std.sys.Fs } {
     let files: Vec<ContextFile> = []
     let global = std.path.join(home, ".blood-lite/AGENTS.md")
@@ -74,8 +68,6 @@ pub fn find_context_files(cwd: str, home: str) -> Vec<ContextFile> needs { std.s
     files
 }
 
-/// The system prompt section for `files`, at most `cap` bytes of file text. The nearest files
-/// get the budget first; anything cut or dropped is said.
 pub fn context_section(files: [ContextFile], cap: u64) -> str {
     if files.len == 0 { return "" }
     let parts: Vec<str> = []

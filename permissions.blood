@@ -1,37 +1,23 @@
-/// What the model may run and write without the user. The judging is pure; `gate` adds the
-/// prompt and the record.
-///
-/// `bash` cannot be confined once it runs: the gate decides whether a command starts, not what
-/// it touches.
 namespace blood_lite
 
 @derive(Copy, Eq)
 pub enum Mode {
-    /// Ask before every command and write.
     Ask
-    /// Writes inside the project and read-only commands run; the rest asks.
     Auto
     Yolo
 }
 
 pub struct Policy {
     pub mode: Mode
-    /// The working directory, fully resolved.
     pub cwd: str
-    /// Whether anyone can answer a prompt. One-shot mode cannot.
     pub can_prompt: bool = false
-    /// The working directory is inside a git repository, so `git` finds that one.
     pub in_git: bool = false
     pub allow_bash: Vec<str> = []
-    /// Resolved files or directories that may be written without asking.
     pub allow_paths: Vec<str> = []
-    /// Resolved paths the user said may be read, not written.
     pub allow_read: Vec<str> = []
-    /// Where `~` leads.
     pub home: str = ""
     pub extensions: Vec<Extension> = []
     pub mcp: Vec<McpServer> = []
-    /// Extension and MCP tools the user said may always run.
     pub allow_tools: Vec<str> = []
     pub agents: Limits = Limits { total: 0 }
     pub asker: str = ""
@@ -56,8 +42,6 @@ pub fn parse_mode(name: str) -> Option<Mode> {
     }
 }
 
-/// Anything that lets one command line run more than the command it starts with, or write
-/// through a redirection. Checked anywhere, quoted or not: a wrong "ask" costs little.
 pub fn has_shell_syntax(command: str) -> bool {
     let marks: [str; 10] = [";", "&", "|", "<", ">", "`", "$", "\n", "\r", "\\"]
     for mark in marks {
@@ -68,14 +52,11 @@ pub fn has_shell_syntax(command: str) -> bool {
 
 pub struct Words {
     pub list: Vec<str> = []
-    /// An unquoted `*`, `?`, `[` or `{`, which the shell could expand into a flag.
     pub expands: bool = false
-    /// The words that hold one of those.
     pub globbed: Vec<str> = []
     pub unbalanced: bool = false
 }
 
-/// Splits as the shell would for a command without `has_shell_syntax`, removing quotes.
 pub fn split_words(command: str) -> Words {
     let out = Words {}
     let word = std.bytes.Bytes.new()
@@ -110,8 +91,6 @@ pub fn split_words(command: str) -> Words {
     out
 }
 
-/// Whether the command starts with the words of `rule`: `ls` covers `ls -la`, not `lsof`, and
-/// nothing with shell syntax in it. A rule equal to the whole command always matches.
 pub fn matches_rule(command: str, rule: str) -> bool {
     let want = rule.trim()
     if want.is_empty() { return false }
@@ -127,8 +106,6 @@ pub fn matches_rule(command: str, rule: str) -> bool {
     true
 }
 
-/// Commands that only read, with the flags that make them do more left out. No test runners:
-/// auto mode lets the model write project files, so running them would run whatever it wrote.
 pub fn is_read_only(command: str, in_git: bool) -> bool {
     if has_shell_syntax(command) { return false }
     let words = split_words(command)
@@ -138,7 +115,6 @@ pub fn is_read_only(command: str, in_git: bool) -> bool {
     for p in plain {
         if name == p { return true }
     }
-    // A glob can expand to a file named like a flag, and these three have flags that execute.
     if words.expands { return false }
     if name == "find" {
         for w in words.list {
@@ -159,7 +135,6 @@ pub fn is_read_only(command: str, in_git: bool) -> bool {
             if !w.starts_with("--") || w.len() <= 2 { continue }
             let eq: u64 = try { w.find("=")? } catch { NotFound { .. } => w.len() }
             let flag: str = w[0..eq].clone()
-            // git accepts abbreviated long options.
             let risky: [str; 3] = ["--output", "--ext-diff", "--textconv"]
             for r in risky {
                 if r.starts_with(flag) || flag.starts_with(r) { return false }
@@ -170,8 +145,6 @@ pub fn is_read_only(command: str, in_git: bool) -> bool {
     false
 }
 
-/// What "always" remembers: the program, or its subcommand. Programs that run or destroy
-/// whatever they are given are remembered only as the exact command.
 pub fn remember_rule(command: str) -> str {
     let exact = command.trim().clone()
     if has_shell_syntax(command) { return exact }
@@ -194,8 +167,6 @@ pub fn remember_rule(command: str) -> str {
     name
 }
 
-/// `path` as the filesystem would reach it from `base`: absolute, with `.`, `..` and every
-/// symlink followed, including links that point at nothing yet. Empty if links loop.
 pub fn canonical(base: str, path: str) -> str needs { std.sys.Fs } {
     follow(base, path, 0)
 }
@@ -236,11 +207,9 @@ priv fn link_target(path: str) -> Option<str> needs { std.sys.Fs } {
     }
 }
 
-/// Writing these changes what later runs may do, or makes `git` run a program.
 priv fn protected(relative: str) -> bool {
     let parts = relative.split("/")
     for part in parts {
-        // The default macOS filesystem ignores case.
         let lower = std.bytes.Bytes.new()
         for i in 0..part.len() {
             let c = part.byte(i)
@@ -266,7 +235,6 @@ pub fn judge_bash(policy: Policy, command: str) -> Verdict {
     }
 }
 
-/// `path` must already be `canonical`.
 pub fn judge_write(policy: Policy, path: str) -> Verdict {
     if policy.mode == Mode.Yolo { return .Allow("yolo mode") }
     if path.is_empty() { return .Deny("the path runs through a loop of symbolic links") }
@@ -301,8 +269,6 @@ pub service Approver {
     fn ask(question: str) -> Answer;
 }
 
-/// Reads the answer through a child `bash`, which shares the terminal: Ctrl+C then kills the
-/// child and ends the wait, where a read in this process would sit until Enter.
 pub layer Approver.Tty: Approver needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } {
     fn ask(question: str) -> Answer {
         std.sys.Stdio.eprintln(question)
@@ -340,9 +306,7 @@ pub layer Approver.Tty: Approver needs { std.sys.Process, std.sys.Stdio, std.sys
 
 pub struct Gated {
     pub allowed: bool
-    /// The tool result when refused.
     pub refusal: str = ""
-    /// For `write` and `edit`, the resolved path to use: the one that was judged.
     pub path: str = ""
 }
 
@@ -371,7 +335,6 @@ priv fn remember_grant(mut policy: Policy, kind: str, value: str) {
     }
 }
 
-/// The policy a session runs under: the base one and what was answered "always" in it, here.
 pub fn with_session_grants(base: Policy, session: Session) -> Policy {
     let policy = base.clone()
     for grant in session.grants {
@@ -380,8 +343,6 @@ pub fn with_session_grants(base: Policy, session: Session) -> Policy {
     policy
 }
 
-/// The gate for a tool this program does not know the insides of: it asks, unless the mode is
-/// yolo, the user said "always", or in auto mode its owner marked it safe.
 pub fn gate_extra(
     mut policy: Policy,
     mut session: Session,
@@ -402,7 +363,6 @@ pub fn gate_extra(
     Gated { allowed: true }
 }
 
-/// Decides one tool call, asking if need be, and records the decision in the session.
 pub fn gate(
     mut policy: Policy,
     mut session: Session,
@@ -413,7 +373,6 @@ pub fn gate(
     let reading = name == "read"
     if !bash && !reading && name != "write" && name != "edit" { return Gated { allowed: true } }
     let subject = argument(arguments, if bash { "command" } else { "path" })
-    // Missing arguments: let the tool explain; it can do nothing without them.
     if subject.is_empty() { return Gated { allowed: true } }
     let path: str = if bash { "" } else { canonical(policy.cwd, subject) }
     let verdict = if bash {
@@ -423,10 +382,8 @@ pub fn gate(
     } else {
         judge_write(policy, path)
     }
-    // What "always" would grant: a command rule, or a path to write or only to read.
     let remember: str = if bash { remember_rule(subject) } else { path.clone() }
     let reads = reading
-    // A rule that lets `cat` run does not let it read just anything. Typing the whole command does.
     if bash && policy.mode != Mode.Yolo && !policy.allow_bash.contains(subject.trim().clone()) {
         if bash_problem(policy, subject) is .Some(problem) {
             verdict = Verdict.Ask(problem.why.clone())
@@ -479,7 +436,6 @@ pub fn gate(
     Gated { allowed: true, path }
 }
 
-/// Adds the grants in `file`, relative paths taken from `base`. A missing file grants nothing.
 pub fn load_grants(mut policy: Policy, file: str, base: str) -> bool needs { std.sys.Fs } fails { SessionError, std.sys.IoError } {
     if !std.sys.Fs.exists(file)? { return false }
     let raw = std.sys.Fs.read(file)?

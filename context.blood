@@ -1,42 +1,30 @@
-/// Keeping the conversation inside the model's context window: first cut old tool outputs to
-/// stubs, then have the model summarise the older history. Messages are only ever rewritten in
-/// place or replaced from the front up to a boundary, so a tool call never loses its result.
 namespace blood_lite
 
 pub const DEFAULT_WINDOW: u64 = 131072
-/// Model requests (with their tool results) that are never cut.
 const KEEP_STEPS: u64 = 3
-/// Outputs this short cost about as much as a stub would.
 const SMALL_OUTPUT: u64 = 240
 const STUB_PREFIX: str = "[cut to save context:"
 pub const SUMMARY_PREFIX: str = "[Summary of the earlier conversation, written to free context]"
 const RENDER_CAP: u64 = 2000
-/// An image counts as this many bytes of request, about a thousand tokens.
 const IMAGE_BYTES: u64 = 4000
 
 pub const SUMMARY_PROMPT: str = "You compress the history of a coding session so the work can continue without it. Write a factual summary, under 400 words: the user's goal and any constraints or preferences they stated, files created or changed (with paths), commands run and what they showed, facts learned (names, values, decisions), and what remains to be done. Do not address the user and do not continue the task."
 
-/// What the last request really cost, to turn bytes into tokens.
 @derive(Copy)
 pub struct Meter {
     pub tokens: u64 = 0
     pub bytes: u64 = 0
 }
 
-/// Tokens in `bytes` of request, at the measured rate, else 4 bytes to a token. The rate is held
-/// between 2 and 6 bytes: a tiny request is mostly the chat template, which skews it.
 pub fn Meter.estimate(m: Meter, bytes: u64) -> u64 {
     if m.tokens == 0 || m.bytes == 0 { return bytes / 4 }
     std.num.min(std.num.max(bytes * m.tokens / m.bytes, bytes / 6), bytes / 2)
 }
 
-/// What a cut aims for. Rewriting history throws away the model server's prompt cache from that
-/// point on, so it happens in large, rare batches: at three quarters full, down to half.
 pub fn trim_to(window: u64) -> u64 {
     window / 2
 }
 
-/// The size at which history is cut: three quarters of the window.
 pub fn trim_at(window: u64) -> u64 {
     window / 4 * 3
 }
@@ -45,7 +33,6 @@ pub fn request_bytes(system: str, messages: [Message]) -> u64 {
     let total = system.len() + TOOL_SPECS.len()
     for i in 0..messages.len {
         total += encode_message(messages[i]).len() + 1
-        // A picture costs what its pixels cost, not what its base64 weighs.
         for url in messages[i].images {
             total = total + IMAGE_BYTES - std.num.min(url.len(), total)
         }
@@ -57,8 +44,6 @@ priv fn size_of(session: Session, system: str) -> u64 {
     session.meter.estimate(request_bytes(system, session.messages))
 }
 
-/// Where the last `steps` model requests begin: the index of that assistant message, or 0 when
-/// there are not that many. Never a tool result, so a cut here splits no pair.
 pub fn tail_start(messages: [Message], steps: u64) -> u64 {
     let seen: u64 = 0
     let i = messages.len
@@ -83,13 +68,11 @@ priv fn tool_name(messages: [Message], at: u64) -> str {
     "tool"
 }
 
-/// Up to 80 bytes of a line.
 priv fn glimpse(line: str) -> str {
     if line.len() <= 80 { return line.clone() }
     line[0..line.floor_char_boundary(80)].clone()
 }
 
-/// What is left of a cut output. Its ends stay: totals, errors and exit codes come last.
 pub fn stub_text(name: str, output: str) -> str {
     let lines = output.split("\n")
     let count = lines.len()
@@ -104,7 +87,6 @@ pub fn stub_text(name: str, output: str) -> str {
     "$STUB_PREFIX $name output, ${output.len()} bytes in $count lines, starting \"$first\", ending \"$last\". The rest is gone; run the tool again if you need it, and do not guess.]"
 }
 
-/// Replaces the tool results before the protected tail with stubs. Returns how many.
 priv fn stub_old_outputs(mut session: Session) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
     let upto = tail_start(session.messages, KEEP_STEPS)
     let cut: u64 = 0
@@ -125,8 +107,6 @@ priv fn clip(text: str, cap: u64) -> str {
     "$head [... ${text.len() - head.len()} more bytes]"
 }
 
-/// The older messages as plain text for the summariser, long parts clipped. Over `cap` bytes the
-/// middle goes: the first request and the latest work matter most.
 pub fn render_transcript(messages: [Message], cap: u64) -> str {
     let out: str = ""
     for i in 0..messages.len {
@@ -144,7 +124,6 @@ pub fn render_transcript(messages: [Message], cap: u64) -> str {
     "$head\n[... middle of the history omitted ...]\n$tail"
 }
 
-/// The last thing the user typed, if it is about to be summarised away.
 priv fn lost_request(messages: [Message], cut: u64) -> str {
     let i = messages.len
     while i > 0 {
@@ -153,7 +132,6 @@ priv fn lost_request(messages: [Message], cut: u64) -> str {
         if i >= cut { return "" }
         let text = messages[i].content.clone()
         if !text.starts_with(SUMMARY_PREFIX) { return text }
-        // An earlier summary carries the request it replaced; hand it on.
         let marker = "\n\n[The user's current request, verbatim]\n"
         let at: u64 = try { text.find(marker)? } catch { NotFound { .. } => return "" }
         return text[at + marker.len()..text.len()].clone()
@@ -161,7 +139,6 @@ priv fn lost_request(messages: [Message], cut: u64) -> str {
     ""
 }
 
-/// Where compaction cuts: keep as many recent steps as fit in half the trim size, at least one.
 priv fn compaction_cut(session: Session, system: str, window: u64) -> u64 {
     let steps: [u64; 3] = [3, 2, 1]
     let cut: u64 = 0
@@ -172,12 +149,10 @@ priv fn compaction_cut(session: Session, system: str, window: u64) -> u64 {
         let tail = request_bytes(system, session.messages.view_of()[at..session.messages.len()])
         if session.meter.estimate(tail) <= trim_at(window) / 2 { break }
     }
-    // Summarising a lone summary again would gain nothing.
     if cut == 1 && session.messages[0].content.starts_with(SUMMARY_PREFIX) { return 0 }
     cut
 }
 
-/// Called before every request. Returns `false` if Ctrl+C arrived while summarising.
 pub fn make_room(
     mut session: Session,
     system: str,
@@ -203,7 +178,6 @@ pub fn make_room(
     summarise_first(mut session, system, window, cut)?
 }
 
-/// `/compact`: summarises the older history now. Keeps the latest exchange.
 pub fn compact_now(
     mut session: Session,
     system: str,

@@ -1,0 +1,24 @@
+---
+status: accepted
+summary: History is cut at three quarters of the window down to half, because every cut throws away the model server's prompt cache.
+governs:
+  - context.blood
+  - settings.blood
+  - cache_tests.blood
+  - context_tests.blood
+---
+
+# Context is cut in large, rare steps
+
+A model server caches the start of a prompt. Each request must extend the one before byte for byte, and rewriting history loses the cache from that point on. So history is cut at three quarters full (`trim_at`), down to half (`trim_to`).
+
+## Rules
+
+- Old tool outputs become stubs first; only then does the model summarise. Messages are rewritten in place or replaced from the front up to a `tail_start`, so no call loses its result.
+- `KEEP_STEPS`: the last three model requests and their results are never made into stubs.
+- `stub_text` keeps both ends of an output, because totals, errors and exit codes come last.
+- `compaction_cut` keeps as many recent steps as fit in half of `trim_at`, and at least one.
+- `Meter.estimate` holds the measured rate between 2 and 6 bytes a token: a tiny request is mostly chat template, which skews it.
+- `IMAGE_BYTES` is about a thousand tokens. A picture costs what its pixels cost, not what its base64 weighs.
+- The size limits in `cache_tests.blood` are a budget for what every request carries, at about four bytes a token. Raise one only on purpose. `SkillPrompt.Names` is the default for the same reason: a few hundred tokens for dozens of skills.
+- The trim test in `cache_tests.blood` uses a 5,000 token window, where stubs alone would stop between half and three quarters.

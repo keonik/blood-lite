@@ -1,11 +1,9 @@
-/// A session as a Markdown or HTML file.
 namespace blood_lite
 
 pub fn escape_html(text: str) -> str {
     text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 }
 
-/// A fence longer than any run of backticks inside.
 priv fn fenced(text: str) -> str {
     let fence: str = "```"
     while text.contains(fence) { fence.push("`") }
@@ -45,7 +43,6 @@ priv fn inline_html(text: str, marks: [Mark]) -> str {
     out
 }
 
-/// Everything from the model is escaped before any tag is added, so it cannot carry markup.
 pub fn markdown_html(text: str) -> str {
     let out: str = ""
     let code = false

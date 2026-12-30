@@ -1,11 +1,8 @@
-/// Conversation types and their OpenAI wire form. A session file holds the same JSON, one
-/// message per line, so there is a single encoder and a single decoder.
 namespace blood_lite
 
 pub struct ToolCall {
     pub id: str
     pub name: str
-    /// The arguments exactly as the model wrote them: a JSON object as text, maybe broken.
     pub arguments: str
 }
 
@@ -14,7 +11,6 @@ pub struct Message {
     pub content: str = ""
     pub tool_calls: Vec<ToolCall> = []
     pub tool_call_id: str = ""
-    /// `data:` URLs sent with a user message.
     pub images: Vec<str> = []
 }
 
@@ -26,7 +22,6 @@ pub fn tool_message(call_id: str, output: str) -> Message {
     Message { role: "tool", content: output.clone(), tool_call_id: call_id.clone() }
 }
 
-/// `text` as a JSON string, quotes included.
 pub fn quote(text: str) -> str {
     std.json.encode(text.clone())
 }
@@ -60,7 +55,6 @@ pub fn encode_message(m: Message) -> str {
     out
 }
 
-/// A string member that may be absent or `null`.
 pub fn text_field(at: std.json.Cursor, key: str) -> str {
     string_member(at, key) ?? ""
 }
@@ -106,7 +100,6 @@ pub fn decode_message(line: str) -> Message fails { std.json.Bad } {
     m
 }
 
-/// The message for a model that takes only text.
 pub fn without_images(m: Message) -> Message {
     let plain = m.clone()
     if plain.images.len() > 0 {
