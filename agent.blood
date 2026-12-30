@@ -1,27 +1,21 @@
-/// The loop: ask the model, run the tools it asks for, feed the results back, until it stops.
 namespace blood_lite
 
 pub enum Outcome {
-    /// The model finished; the text is its final answer.
     Done(str)
     MaxTurns
     Interrupted
     Failed(str)
 }
 
-/// Hears what the loop is doing. `Observer.Lines` prints a line per tool call.
 pub service Observer {
     fn context(used: u64, window: u64);
     fn tool_started(id: str, name: str, arguments: str);
     fn tool_finished(id: str, output: str);
-    /// The prompt, as it joins the conversation.
     fn user(m: Message);
-    /// A model request is about to be answered, and then has been.
     fn reply_start();
     fn reply_end(m: Message);
     fn turn_end();
     fn run_end(aborted: bool, error: str);
-    /// An event of the mode's own, such as the session header.
     fn line(text: str);
 }
 
@@ -41,7 +35,6 @@ pub fn system_prompt(cwd: str) -> str {
     "You are a coding agent working in $cwd. You have four tools: read, write, edit and bash. Use them to do the task yourself rather than describing how. Refer to files in that directory by relative path. bash already starts there, so never prefix a command with cd; some commands, files outside that directory and files that hold secrets need the user's permission, and single plain commands are the most likely to be allowed. Read a file before you edit it, and run code to check that it works. When the task is done, reply with a short plain-text summary and no tool call."
 }
 
-/// Claude Code lists the skills under `~/.claude` itself.
 pub fn without_own_skills(context: str, home: str) -> str {
     if home.is_empty() { return context.clone() }
     let folder = "- $home/.claude/skills:"
@@ -67,7 +60,6 @@ pub fn run_turn(
         return .Failed("the sandbox does not reach Claude Code's own tools; pick another model or turn it off with --sandbox off")
     }
     if choice.kind == .ClaudeCli {
-        // Claude Code has its own instructions for its own tools; it gets only what we add to ours.
         let base = system_prompt(policy.cwd)
         let extra: str = if system.starts_with(base) { system[base.len()..system.len()].trim().clone() } else { system.clone() }
         return claude_turn(mut session, policy, prompt, without_own_skills(extra, policy.home), choice, Model.echo())?
@@ -100,7 +92,6 @@ pub fn run_turn(
         if !reply.error.is_empty() { return .Failed(reply.error.clone()) }
 
         let calls = reply.tool_calls.clone()
-        // A reply cut off by the token limit can hold half a call; don't run those.
         let cut = reply.finish == "length"
         if cut && calls.len() > 0 {
             return .Failed("the reply hit the output token limit in the middle of a tool call")
@@ -144,7 +135,6 @@ pub fn run_turn(
             }
             let call = calls[at].clone()
             Observer.tool_started(call.id, call.name, call.arguments)
-            // Every call gets an answer, even after Ctrl+C, so the history stays valid.
             let output = if Interrupt.pending() {
                 "Error: interrupted by the user before this tool ran."
             } else if call.name == "agent" && policy.agents.total > 0 && tool_owner(policy.extensions, "agent").is_none() {
@@ -167,7 +157,6 @@ pub fn run_turn(
     .MaxTurns
 }
 
-/// One line of a call's arguments, short enough to watch.
 pub fn preview(arguments: str) -> str {
     let flat = arguments.replace("\n", " ")
     if flat.len() <= 120 { return flat }

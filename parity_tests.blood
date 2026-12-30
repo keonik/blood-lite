@@ -1,5 +1,3 @@
-/// Providers, the Claude Code backend, skills, templates, the session tree, export, images and
-/// the screen's new parts.
 namespace blood_lite
 
 priv fn key(mut c: Chat, code: u32, mods: u8) {
@@ -25,12 +23,10 @@ test "providers: config, resolving names and windows" {
         assert c.default_model == "local/model"
         assert c.providers.len() == 3
         assert c.providers[0].base_url == "http://x/v1"
-        // Ids may hold a slash, so a listed id wins over reading it as provider/id.
         let first = c.resolve("local/model")
         assert first.provider == "here"
         assert first.window == 32000
         assert first.images
-        // The same id at two providers: the first, unless the other is named.
         assert c.resolve("small").provider == "here"
         assert c.resolve("small").window == DEFAULT_WINDOW
         assert !c.resolve("small").images
@@ -101,7 +97,6 @@ test "templates: arguments as pi fills them" {
     assert expand_template("$$1|$$2|$$4|$$@|$$ARGUMENTS", args) == "one|two words||one two words three|one two words three"
     assert expand_template("$${4:-none}|$${1:-x}|$${@:2}|$${@:2:1}|$${@:-empty}", args) == "none|one|two words three|two words|one two words three"
     assert expand_template("$${@:-empty} costs $$ 5 and $$x", []) == "empty costs $$ 5 and $$x"
-    // An argument that looks like a placeholder stays text.
     assert expand_template("$$1 $$2", ["$$2", "b"]) == "$$2 b"
 }
 
@@ -133,7 +128,6 @@ test "skills and templates: found, preferred, offered and expanded" {
         let names = skill_section(offered_skills(skills, default_settings().skills), .Names)
         assert names.contains("- /h/.claude/skills: tidy") && names.contains("- /p/.claude/skills: local")
         assert !names.contains("Tidies") && skill_section(skills, .Off).is_empty()
-        // The second load comes from the index, and an edit is noticed.
         assert std.sys.Fs.read_text("/h/.blood-lite/cache/skills.json")?.contains("Tidies")
         assert load_skills("/h", ["/p"], all).len() == 3
         std.sys.write_text("/h/.claude/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: Tidies much more than before.\n---\n")?
@@ -161,7 +155,6 @@ test "session tree: branching keeps both, compaction too, and it all replays" {
             s.add(user_message(text))?
             s.add(Message { role: "assistant", content: "re $text" })?
         }
-        // Back to before "two".
         s.branch(.Some(1))?
         assert s.messages.len() == 2
         s.add(user_message("deux"))?
@@ -180,7 +173,6 @@ test "session tree: branching keeps both, compaction too, and it all replays" {
         let third = Session.load("s", "t")?
         assert third.messages.len() == 4
         assert third.messages[3].content == "four"
-        // The history before the summary is still there.
         assert tree_rows(third).len() == 6
         third.branch(.None)?
         assert Session.load("s", "t")?.messages.len() == 0
@@ -249,7 +241,6 @@ test "claude: a turn with a fake claude, then a resumed one" {
         let outcome = claude_turn(mut session, Policy { mode: .Auto, cwd: "/w" }, "list files", "", choice, false)?
         assert outcome is .Done("One file.")
         assert session.claude_id == "sess-9"
-        // user, user, assistant with the call, its result, the closing text.
         assert session.messages.len() == 5
         assert session.messages[2].content == "Looking."
         assert session.messages[2].tool_calls[0].name == "Bash"
@@ -262,7 +253,6 @@ test "claude: a turn with a fake claude, then a resumed one" {
         let again = Session.load(dir, "s")?
         let _ = claude_turn(mut again, Policy { mode: .Auto, cwd: "/w" }, "and again", "", choice, false)?
         assert std.sys.Fs.read_text(std.path.join(dir, "args"))?.contains("--resume sess-9")
-        // Nothing new happened elsewhere, so only the prompt is sent.
         assert std.sys.Fs.read_text(std.path.join(dir, "stdin"))?.ends_with("list filesand again")
         std.sys.write_text(std.path.join(dir, "fail"), "")?
         let bad = claude_turn(mut again, Policy { mode: .Auto, cwd: "/w" }, "x", "", choice, false)?
@@ -350,7 +340,6 @@ test "skills: settings narrow, a project only further, and a flag or a toggle de
     assert add_settings(mut settings, std.bytes.of_str("{\"skills\":{\"sources\":[\"claude\",\"/etc\"],\"max\":9,\"prompt\":\"names\"}}"), true)
     assert settings.skills.max == 2
     assert settings.skills.prompt == .Names
-    // A project cannot add a place to look.
     assert settings.skills.sources.len() == 1 && settings.skills.sources[0] == "claude"
     let skills: Vec<Skill> = []
     for name in ["a", "seo-x", "b", "c"] {
@@ -462,4 +451,38 @@ test "providers: nothing is assumed about where the model is" {
     assert some.usable("") && some.providers[0].first_model() == ""
     some.providers[0].merge(parse_model_list(std.bytes.of_str("{\"data\":[{\"id\":\"nomic-embed-text\"},{\"id\":\"llama3\"}]}")))
     assert some.providers[0].first_model() == "llama3"
+}
+
+test "a skill's description may use YAML's > or |, and reads as one line" {
+    for mark in [">", "|", ">-", "|-"] {
+        let meta = front_matter("---\nname: a\ndescription: $mark\n  One.\n  Two.\n---\nbody")
+        assert meta.get("description") == "One. Two." && meta.body == "body"
+    }
+}
+
+test "a damaged skill index is read as empty" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/h/.blood-lite/cache")?
+        std.sys.write_text("/h/.blood-lite/cache/skills.json", "[{\"name\":\"a\"")?
+        assert read_index("/h/.blood-lite/cache/skills.json").len() == 0
+        assert read_index("/h/none.json").len() == 0
+    }
+}
+
+test "a project's skill that is a link out of the project may not be read" {
+    let inside = Skill { name: "a", description: "d", path: "/p/.claude/skills/a/SKILL.md", project: true, real: "/p/.claude/skills/a" }
+    let outside = Skill { name: "b", description: "d", path: "/p/.claude/skills/b/SKILL.md", project: true, real: "/etc" }
+    let mine = Skill { name: "c", description: "d", path: "/h/.claude/skills/c/SKILL.md", real: "/elsewhere/c" }
+    let grants = skill_grants([inside, outside, mine], "/h", "/p")
+    assert grants.len() == 2 && !grants.contains("/etc")
+}
+
+test "an image asked for with @ may be named without its folder" {
+    assert image_paths("see @shot.png", "/h").len() == 1
+    assert image_paths("see shot.png", "/h").len() == 0
+}
+
+test "a WebP image's side is unknown, so only its size in bytes can make it shrink" {
+    let webp: [u8; 13] = ['R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P', 'V']
+    assert image_mime(webp) == "image/webp" && image_side(webp) == 0
 }

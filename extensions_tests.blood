@@ -99,3 +99,28 @@ test "consecutive reads run together and answer in order, refusals in place" {
         }
     }
 }
+
+test "a program that exits without reading its input still has an answer to give" {
+    provide { std.sys.Host, Interrupt.Never } {
+        let input: str = "x"
+        while input.len() < 1_000_000 { input.push(input.clone()) }
+        let cmd = std.sys.command("sh")
+        cmd.args = ["-c", "echo answer"]
+        let (output, problem) = ask_process(mut cmd, input, 10)
+        assert output.trim() == "answer" && problem.is_empty()
+    }
+}
+
+test "mcp: arguments sent as a string are read as the object, and a server's chatter does not stall it" {
+    provide { std.sys.Host } {
+        provide { Interrupt.Never, std.sys.Stdio.Null, Approver.Never } {
+            let home = scratch("mcp-string")?
+            std.sys.write_text("$home/server.sh", "head -c 300000 /dev/zero | tr '\\0' x >&2\nwhile read -r line; do\ncase \"$$line\" in\n*'\"initialize\"'*) echo '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}';;\n*'\"arguments\":{\"text\":\"hi\"}'*) echo '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"HI\"}]}}';;\nesac\ndone\n")?
+            let session = Session.create("$home/sessions", "s1")?
+            let policy = Policy { mode: .Yolo, cwd: home.clone(), mcp: [McpServer { name: "demo", command: "sh", args: ["server.sh"] }] }
+            let call = "{\"action\":\"call\",\"server\":\"demo\",\"tool\":\"shout\",\"arguments\":\"{\\\"text\\\":\\\"hi\\\"}\"}"
+            assert perform(mut policy, mut session, "mcp", call)? == "HI"
+            let _ = std.sys.Process.run_status(remove_dir(home))?
+        }
+    }
+}
