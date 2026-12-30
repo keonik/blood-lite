@@ -62,8 +62,10 @@ A token is roughly four bytes.
 | opencode | 32 ms | 1.1 s |
 | Codex | 31 ms | 1.0 s |
 
-**Blood Lite loses the second column by ten times.** It runs `bash` calls one at a time on purpose,
-and pi, opencode and Codex do not. Codex has no read tool, so its "reads" are `cat`.
+**Blood Lite lost the second column by ten times** at this commit: it ran `bash` calls one at a
+time. It now runs neighbouring calls together and takes 1.03 s, as does pi (2026-12-29, the
+`parallel` block only; every other row here is still the old build). Codex has no read tool, so its
+"reads" are `cat`.
 
 ### Memory
 

@@ -19,6 +19,8 @@ linear struct Ui {
     dirty: bool = true
     /// When an armed Ctrl+C stops counting.
     disarm_at: u64 = 0
+    /// The sequence last sent, to send again after a question.
+    status: str = ""
 }
 
 pub service Screen {
@@ -35,6 +37,8 @@ pub service Screen {
     fn pump(millis: u64);
     fn interrupted() -> bool;
     fn ask(question: str) -> Answer;
+    /// Tells the terminal what the agent is doing.
+    fn status(status: Status);
     fn note(text: str);
     fn tool_started(id: str, name: str, arguments: str);
     fn tool_finished(id: str, output: str);
@@ -109,12 +113,23 @@ pub layer Screen.Terminal(move inbox: std.sync.Channel<UiEvent>): Screen needs {
             u.chat.question = question.clone()
             u.chat.answer = .None
             u.dirty = true
+            tell(mut u, status_sequence(.Blocked(asked_about(question))))
             while u.chat.answer.is_none() && !u.chat.interrupted && !u.chat.quit {
                 step(mut u, 0)
             }
+            let before: str = if u.status.is_empty() { status_sequence(.Clear) } else { u.status.clone() }
+            tell(mut u, before)
             u.chat.question = ""
             u.dirty = true
             u.chat.answer ?? Answer.No
+        }
+    }
+
+    fn status(status: Status) {
+        ui.with { mut u =>
+            u.status = status_sequence(status)
+            let now = u.status.clone()
+            tell(mut u, now)
         }
     }
 
@@ -303,6 +318,11 @@ priv fn step(mut u: Ui, millis: u64) needs { std.sys.Fs, terminal.HostSys, termi
         u.dirty = true
     }
     receive_events(mut u)
+}
+
+/// Writes to the terminal between frames.
+priv fn tell(mut u: Ui, sequence: str) needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {
+    let _ = u.host.write(std.bytes.of_str(sequence).view_of())
 }
 
 priv fn paint(mut u: Ui) needs { terminal.HostSys, std.os.Libc, std.os.ExitCleanup } {

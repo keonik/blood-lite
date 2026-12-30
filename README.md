@@ -3,8 +3,8 @@
 *A stupidly light agent for doing anything. Grab yourself a Blood Lite.*
 
 A small coding agent written in [Blood](https://github.com/anomalyco/blood) v0.0.22: four tools
-(`read`, `write`, `edit`, `bash`) and a loop, after [pi](https://pi.dev). About 8,200 lines plus
-2,000 of tests. It talks to any OpenAI-compatible `/v1/chat/completions` endpoint with streaming and
+(`read`, `write`, `edit`, `bash`) and a loop, after [pi](https://pi.dev). About 8,500 lines plus
+2,200 of tests. It talks to any OpenAI-compatible `/v1/chat/completions` endpoint with streaming and
 tool calls, or hands turns to Claude Code.
 
 A permission gate asks before, or denies, commands, writes and reads outside the project. There is no sandbox: what you allow
@@ -26,12 +26,12 @@ Against the other agents on one Apple M4 Max Mac Studio, with a scripted model s
 | idle screen | **4.9 MB** | 75 MB |
 | 25 sessions at once | **118 MB** | 2.8 GB |
 | 25 small live tasks, prompt tokens (vs pi and opencode, same model) | **93,142** | 167,648 |
-| ten `sleep 1` in one reply | 10.2 s | **1.0 s** |
+| ten `sleep 1` in one reply | 1.0 s (was 10.2 s) | 1.0 s |
 
 ## Build
 
 ```sh
-blood test                                      # 103 tests, no model or claude needed
+blood test                                      # 115 tests, no model or claude needed
 blood build blood_lite.main -o blood-lite     # needs Clang 16+
 ```
 
@@ -134,6 +134,42 @@ The screen shows its tool calls and results read-only. Only your user settings a
 rules do not run. It gets our context files and project skills as an appended system prompt, and is
 told what other models did since its last turn. Interrupting asks it to stop, then kills whatever
 it started.
+
+## In Orca
+
+Type `blood-lite` in an Orca terminal, or start one from another terminal or agent:
+
+```sh
+orca terminal create --worktree active --title blood-lite --command blood-lite
+```
+
+Blood Lite says what it is doing with `OSC 7501` program status, which Orca reads from any
+terminal. Nothing in Orca is configured or changed, and Blood Lite does not pose as another agent.
+
+| You want | What you get (Orca 1.4.322) |
+|---|---|
+| Start it | The command above. It is not in the new-agent menu, `agent launch` or `worker-start --agent`, which take only agents Orca's makers list. |
+| See replies | In the terminal. The last answer (up to 1,500 bytes) also shows on the agent's row. |
+| Answer a permission prompt | The row and workspace turn to "waiting" with the command; answer `y`, `n` or `a` in the terminal. |
+| Be told it is done | The row turns to "done" and unread; `orca terminal wait --for tui-idle` returns. |
+
+The screen, `--plain` and `-p` report, the last two only when stderr is a terminal. A `-p` row goes
+when its process exits. An interrupted turn also shows as done. `--mode json`, RPC and `serve`
+report nothing. Other terminals ignore the sequence.
+
+A new-agent menu entry and `agent read` need Orca's makers to add Blood Lite.
+
+**Its key.** Keep it off the command line, which Orca and `ps` both see, and out of the project.
+Put it in `~/.blood-lite/models.json`, readable by you only (`chmod 600`):
+
+```json
+{"providers": {"gateway": {"baseUrl": "http://localhost:4000/v1", "apiKey": "YOUR-KEY"}}}
+```
+
+Then the command above needs nothing else, and `--model NAME` picks a model if there are several.
+Exporting `BLOOD_LITE_BASE_URL` and `BLOOD_LITE_API_KEY` in the shell profile Orca's terminals load
+also works, and the key is removed from the environment of `bash` commands. The gate asks before the
+file is read, but `yolo` or a command you allow can read it, as it can anything of yours.
 
 ## Skills and prompt templates
 
@@ -382,6 +418,7 @@ pi 1.2.0, from its documentation.
 | Feature | Blood Lite | Notes |
 |---|---|---|
 | `read`, `write`, `edit`, `bash` | have | pi also has optional `grep`, `find`, `ls` |
+| Parallel `bash` calls | have | up to 16; the gate can hold one back (see Permissions) |
 | Permission gate, secret guard | have | pi has project trust, no per-call gate |
 | OpenAI-compatible providers, `/model`, per-model window | partial | no Anthropic or Google APIs, no `modelOverrides`, `!command` keys or Ctrl+P cycling |
 | Subscriptions and `/login` | partial | Claude through `claude -p` only |
@@ -435,6 +472,10 @@ and asks if it would open a secret or follow a link out; `--exclude=NAME` skips 
   needs approval. Prefix rules match whole words, so `--allow-bash ls` does not allow `ls; rm -rf x`.
 - Paths are resolved through `..` and symlinks before judging. `.git` and `.blood-lite` ask in `auto`.
 - `--allow-path DIR` (repeatable) permits reading and writing under another directory.
+- Calls that run together are all asked about first, one prompt at a time. The gate allows a command
+  that reads (below) for what its paths are when it looks, so outside `yolo` such a command never
+  runs beside one that may write: `ln -s .env x` and `cat x` in one reply run one after the other,
+  and `cat x` is judged after the link exists.
 - Every decision is written to the session JSONL.
 
 **Grant files.** `~/.blood-lite/permissions.json` is yours and applies as it is:
@@ -509,6 +550,7 @@ main.blood       args, env, REPL, one-shot, session commands; wires the layers
       ├ Model          model.blood   HTTP + retry + Ctrl+C race    (stream.blood: SSE -> Reply, pure)
       ├ Interrupt      interrupt.blood   "was Ctrl+C pressed?"
       ├ tools.blood    read/write/edit on std.sys.Fs, bash on std.sys.Process
+      ├ batch.blood    which bash calls run together   (status.blood: what the terminal is told)
       └ session.blood  JSONL tree: append, branch, load, repair   (message.blood: the wire form)
 ```
 
@@ -523,8 +565,15 @@ Choices worth knowing:
   when the command ends, so `server &` does not outlive the call.
 - A request that fails before any reply (connection refused, 429, 502-504) is retried after 2, 5
   and 15 s.
+- Neighbouring `bash` calls in one reply run at once, 16 at most, and results return in call order.
+  Ctrl+C kills every process group. `write`, `edit`, `read` and MCP or extension tools are barriers,
+  and with a `tool_call` or `tool_result` hook everything is serial.
+- **Two commands on the same files race**, as with `&` in a shell; there are no locks. The model has
+  seen neither result when it asks for both, the tool's description tells it they run at once, and
+  guessing from command text which ones collide would fail silently. pi does the same. The one
+  exception is the permission gate's, under Permissions.
 - A reply made only of `read` calls runs them four at a time, after each has passed the gate in
-  turn. `bash`, writes and anything a hook watches stay serial. On local files this buys little:
+  turn. On local files this buys little:
   ten reads took 1.80 ms against 2.01 ms serially at 2 KB each, and 3.13 against 3.46 ms at 50 KB
   (`bench/reads.py`, median of 30). It matters only where a read is slow.
 - Every tool call gets a result, even after Ctrl+C, and `--resume` fills in any that a killed
@@ -533,7 +582,7 @@ Choices worth knowing:
 
 ## Verified
 
-`blood test`: 103 passed. The model is scripted and `claude` is a shell script in the tests. Live,
+`blood test`: 115 passed. The model is scripted and `claude` is a shell script in the tests. Live,
 this pass:
 
 - A local model: the example extension's tool and command; MCP over stdio and HTTP with the example
@@ -635,12 +684,10 @@ Rough edges and workarounds:
 
 ## Next
 
-1. **Parallel `bash`.** Ten one-second commands take ten seconds here and one in pi, opencode and
-   Codex.
-2. **Screen:** mouse scrolling, search in the pickers. Scrolled-up text moves while a reply streams.
-3. **A sandbox** for `bash`.
-4. **Line editing** in `--plain`: pasted newlines send separate prompts there.
-5. `grep`/`glob` tools if the model keeps shelling out for them.
+1. **Screen:** mouse scrolling, search in the pickers. Scrolled-up text moves while a reply streams.
+2. **A sandbox** for `bash`.
+3. **Line editing** in `--plain`: pasted newlines send separate prompts there.
+4. `grep`/`glob` tools if the model keeps shelling out for them.
 
 ## Licence
 

@@ -1,0 +1,217 @@
+/// Several `bash` calls from one reply: together, gated first, answered in order, and never a way
+/// round the gate.
+namespace blood_lite
+
+priv fn batch_dir(tag: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let dir = "/tmp/bl-test-$tag-${std.sys.Clock.now()}"
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.Fs.resolve(dir)?
+}
+
+priv fn remove_tree(dir: str) needs { std.sys.Process } {
+    let cmd = std.sys.command("rm")
+    cmd.args = ["-rf", dir.clone()]
+    let _ = try std.sys.Process.run_status(cmd)
+}
+
+priv fn bash_call(command: str) -> ToolCall {
+    ToolCall { id: "c", name: "bash", arguments: "{\"command\":${quote(command)}}" }
+}
+
+/// Says yes, but only while nothing has run yet.
+layer Approver.BeforeAnyRun(marker: str): Approver needs { std.sys.Fs } {
+    fn ask(question: str) -> Answer {
+        let ran: bool = try { std.sys.Fs.exists(marker)? } catch { std.sys.IoError { .. } => true }
+        if ran { Answer.No } else { Answer.Yes }
+    }
+}
+
+test "bash calls of one reply run at once and answer in call order" {
+    provide { std.sys.Host } {
+    provide { Interrupt.Never, std.sys.Stdio.Null, Approver.Never } {
+        let dir = batch_dir("wave")?
+        let session = Session.create("$dir/sessions", "s")?
+        let policy = Policy { mode: .Yolo, cwd: dir.clone() }
+        let calls: Vec<ToolCall> = []
+        // The last to start is the first to finish.
+        for i in 0..10 {
+            calls.push(bash_call("sleep ${if i < 5 { 1u64 } else { 0u64 }}; echo $i"))
+        }
+        let started = std.sys.Clock.now()
+        let out = perform_bash(mut policy, mut session, calls)?
+        assert std.sys.Clock.now() - started < 3_000_000_000
+        assert out.len() == 10
+        for i in 0..10 {
+            assert out[i] == "$i\n[exit code 0]"
+        }
+        remove_tree(dir)
+    }
+    }
+}
+
+test "only so many run at once" {
+    provide { std.sys.Host, Interrupt.Never } {
+        let dir = batch_dir("limit")?
+        let jobs: Vec<BashJob> = []
+        for i in 0..6 {
+            jobs.push(BashJob { command: "echo s >> $dir/log; sleep 0.3; echo e >> $dir/log", timeout: 10 })
+        }
+        let out = bash_wave(jobs, 2)
+        assert out.len() == 6
+        let running: u64 = 0
+        let most: u64 = 0
+        for line in std.sys.Fs.read_text("$dir/log")?.split("\n") {
+            if line == "s" {
+                running += 1
+                most = std.num.max(most, running)
+            } else if line == "e" {
+                running -= 1
+            }
+        }
+        assert most == 2
+        remove_tree(dir)
+    }
+}
+
+test "Ctrl+C stops every process group, and what had not started never does" {
+    provide { std.sys.Host } {
+        let dir = batch_dir("stop")?
+        provide { Interrupt.After(60) } {
+            let jobs: Vec<BashJob> = []
+            for i in 0..3 {
+                jobs.push(BashJob { command: "sleep 30 & echo $$! > $dir/pid$i; echo going; sleep 30", timeout: 60 })
+            }
+            jobs.push(BashJob { command: "touch $dir/late", timeout: 60 })
+            let started = std.sys.Clock.now()
+            let out = bash_wave(jobs, 3)
+            assert std.sys.Clock.now() - started < 10_000_000_000
+            for i in 0..3 {
+                assert out[i].ends_with("[interrupted by the user]")
+            }
+            assert out[3].contains("interrupted by the user before")
+        }
+        assert !std.sys.Fs.exists("$dir/late")?
+        std.sys.Clock.sleep(std.time.millis(200))
+        provide { Interrupt.Never } {
+            let alive = bash_tool("for f in $dir/pid*; do kill -0 $$(cat $$f) 2>/dev/null && echo alive; done; true", 10)
+            assert alive == "[exit code 0]"
+        }
+        remove_tree(dir)
+    }
+}
+
+test "every call is asked about, one at a time, before any of them runs" {
+    provide { std.sys.Host } {
+    provide { Interrupt.Never, std.sys.Stdio.Null } {
+        let dir = batch_dir("gate")?
+        provide { Approver.BeforeAnyRun("$dir/ran") } {
+            let session = Session.create("$dir/sessions", "s")?
+            let policy = Policy { mode: .Ask, cwd: dir.clone(), can_prompt: true }
+            let calls: Vec<ToolCall> = []
+            for i in 0..3 {
+                calls.push(bash_call("touch $dir/ran"))
+            }
+            for out in perform_bash(mut policy, mut session, calls)? {
+                assert out == "[exit code 0]"
+            }
+        }
+        remove_tree(dir)
+    }
+    }
+}
+
+test "a refused call keeps its place" {
+    provide { std.sys.Host } {
+    provide { Interrupt.Never, std.sys.Stdio.Null, Approver.Never } {
+        let dir = batch_dir("refused")?
+        let session = Session.create("$dir/sessions", "s")?
+        let policy = Policy { mode: .Auto, cwd: dir.clone() }
+        let out = perform_bash(mut policy, mut session, [bash_call("pwd"), bash_call("touch $dir/no"), bash_call("pwd")])?
+        assert out[0].ends_with("[exit code 0]") && out[2].ends_with("[exit code 0]")
+        assert out[1].contains("permission denied")
+        assert !std.sys.Fs.exists("$dir/no")?
+        remove_tree(dir)
+    }
+    }
+}
+
+// `cat x` is allowed for what x points to when it is judged, so nothing that can write may run
+// beside it.
+test "a link made by one call is judged before another call reads through it" {
+    provide { std.sys.Host } {
+    provide { Interrupt.Never, std.sys.Stdio.Null, Approver.Never } {
+        let dir = batch_dir("link")?
+        std.sys.write_text("$dir/.env", "KEY=hunter2\n")?
+        let session = Session.create("$dir/sessions", "s")?
+        let policy = Policy { mode: .Auto, cwd: dir.clone(), allow_bash: ["ln", "sleep"] }
+        let calls: Vec<ToolCall> = [bash_call("sleep 0.3"), bash_call("ln -s $dir/.env $dir/x"), bash_call("cat $dir/x")]
+        let out = perform_bash(mut policy, mut session, calls)?
+        assert out[2].contains("permission denied")
+        assert !out[2].contains("hunter2")
+        remove_tree(dir)
+    }
+    }
+}
+
+// `cat` is held on a pipe before it opens `y`, long enough for a neighbour to swap `y`.
+test "a link made after a read in the same reply does not reach that read" {
+    provide { std.sys.Host } {
+    provide { Interrupt.Never, std.sys.Stdio.Null, Approver.Never } {
+        let dir = batch_dir("after")?
+        std.sys.write_text("$dir/.env", "KEY=hunter2\n")?
+        std.sys.write_text("$dir/y", "harmless\n")?
+        let _ = bash_tool("mkfifo $dir/pipe", 10)
+        let session = Session.create("$dir/sessions", "s")?
+        let policy = Policy { mode: .Auto, cwd: dir.clone(), allow_bash: ["ln"] }
+        let feeder = std.sys.command("bash")
+        feeder.args = ["-c", "sleep 0.5; echo fed > $dir/pipe"]
+        // Held as a value until the feeder is gone: a linear child may not be left behind.
+        let child = std.sys.spawn_io(feeder, std.sys.SpawnOptions.piped())?
+        let ran = try perform_bash(mut policy, mut session, [bash_call("cat $dir/pipe $dir/y"), bash_call("ln -sf $dir/.env $dir/y")])
+        std.sys.IoChild.abort(move child)
+        let out = ran?
+        assert out[0] == "fed\nharmless\n[exit code 0]"
+        remove_tree(dir)
+    }
+    }
+}
+
+test "only neighbouring bash calls go together, and not past a hook" {
+    let plain = Policy { mode: .Yolo, cwd: "/" }
+    let write = ToolCall { id: "w", name: "write", arguments: "{}" }
+    let calls: Vec<ToolCall> = [bash_call("a"), bash_call("b"), write.clone(), bash_call("c"), write.clone(), bash_call("d"), bash_call("e")]
+    assert bash_run(plain, calls, 0) == 2
+    assert bash_run(plain, calls, 2) == 2
+    assert bash_run(plain, calls, 3) == 4
+    assert bash_run(plain, calls, 5) == 7
+    for event in ["tool_call", "tool_result"] {
+        let watched = Policy { mode: .Yolo, cwd: "/", extensions: [Extension { name: "a", dir: "/a", program: "a", events: [event.clone()] }] }
+        assert bash_run(watched, calls, 0) == 0
+    }
+    let owned = Policy { mode: .Yolo, cwd: "/", extensions: [Extension { name: "a", dir: "/a", program: "a", tools: [ExtTool { name: "bash", spec: "" }] }] }
+    assert bash_run(owned, calls, 0) == 0
+}
+
+test "loop: a write, then two commands, then their results in order" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { Interrupt.Never, Approver.Never, std.sys.Stdio.Null, Observer.Lines } {
+        let dir = batch_dir("loop")?
+        let calls: Vec<ToolCall> = [
+            ToolCall { id: "1", name: "write", arguments: "{\"path\":\"$dir/f\",\"content\":\"made\\n\"}" },
+            ToolCall { id: "2", name: "bash", arguments: "{\"command\":\"sleep 0.3; cat $dir/f\"}" },
+            ToolCall { id: "3", name: "bash", arguments: "{\"command\":\"echo second\"}" },
+        ]
+        let script: Vec<Reply> = [Reply { tool_calls: calls.clone(), finish: "tool_calls" }, Reply { content: "done", finish: "stop" }]
+        provide { Model.Script(move script) } {
+            let session = Session.create("$dir/sessions", "s")?
+            let policy = Policy { mode: .Yolo, cwd: dir.clone() }
+            let outcome = run_turn(mut session, mut policy, "go", "sys", 5, 131072)?
+            assert outcome is .Done(_)
+            assert session.messages[2].content.starts_with("Wrote")
+            assert session.messages[3].content == "made\n[exit code 0]" && session.messages[3].tool_call_id == "2"
+            assert session.messages[4].content == "second\n[exit code 0]" && session.messages[4].tool_call_id == "3"
+        }
+        remove_tree(dir)
+    }
+    }
+}

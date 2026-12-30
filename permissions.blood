@@ -303,6 +303,7 @@ pub service Approver {
 pub layer Approver.Tty: Approver needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } {
     fn ask(question: str) -> Answer {
         std.sys.Stdio.eprintln(question)
+        report_status(.Blocked(asked_about(question)))
         let line = try {
             let cmd = std.sys.command("bash")
             cmd.args = ["-c", "IFS= read -r answer && printf %s \"$$answer\""]
@@ -323,6 +324,7 @@ pub layer Approver.Tty: Approver needs { std.sys.Process, std.sys.Stdio, std.sys
                 "no"
             },
         }
+        report_status(.Working)
         if line == "y" || line == "yes" {
             Answer.Yes
         } else if line == "a" || line == "always" {
