@@ -51,7 +51,7 @@ pub fn perform_bash(
             continue
         }
         try {
-            jobs.push(bash_job(calls[i].arguments)?)
+            jobs.push(confine(policy.sandbox, bash_job(calls[i].arguments)?))
             places.push(i)
             judged_files = judged_files || reads
             may_write = may_write || writes

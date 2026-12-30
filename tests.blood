@@ -176,10 +176,10 @@ test "edit needs exactly one match" {
 
 test "tool problems are answers, not failures" {
     provide { std.sys.Host, Interrupt.Never } {
-        assert run_tool("read", "not json", "").contains("'path'")
-        assert run_tool("write", "{\"path\":\"x\"}", "").contains("'content'")
-        assert run_tool("read", "{\"path\":\"/no/such/file\"}", "").starts_with("Error: /no/such/file")
-        assert run_tool("grep", "{}", "").contains("no tool named")
+        assert run_tool("read", "not json", "", Sandbox {}).contains("'path'")
+        assert run_tool("write", "{\"path\":\"x\"}", "", Sandbox {}).contains("'content'")
+        assert run_tool("read", "{\"path\":\"/no/such/file\"}", "", Sandbox {}).starts_with("Error: /no/such/file")
+        assert run_tool("grep", "{}", "", Sandbox {}).contains("no tool named")
     }
 }
 

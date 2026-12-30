@@ -1,0 +1,385 @@
+namespace blood_lite
+
+const SANDBOX_EXEC: str = "/usr/bin/sandbox-exec"
+
+const SYSTEM_ROOTS: [str; 10] = ["/usr", "/bin", "/sbin", "/System", "/Library", "/opt", "/Applications", "/private/etc", "/private/var/db", "/private/var/select"]
+const SYSTEM_SECRETS: [str; 2] = ["/Library/Keychains", "/private/var/db/dslocal"]
+
+pub struct BoxPrefs {
+    pub on: bool = false
+    pub all_network: bool = false
+    pub ports: Vec<u64> = []
+    pub read: Vec<str> = []
+    pub write: Vec<str> = []
+    pub env: Vec<str> = []
+    pub runner: Vec<str> = []
+    pub tools: Vec<str> = []
+    pub problem: str = ""
+}
+
+pub struct Sandbox {
+    pub prefs: BoxPrefs = BoxPrefs {}
+    pub project: str = ""
+    pub home: str = ""
+    pub scratch: str = ""
+    pub gitdir: str = ""
+    pub common: str = ""
+    pub environment: Vec<str> = []
+    pub reaper: Vec<str> = []
+}
+
+priv fn any_case(pattern: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..pattern.len() {
+        let c = pattern.byte(i)
+        if c >= 'a' && c <= 'z' {
+            out.push_byte('[')
+            out.push_byte(c)
+            out.push_byte(c - 32)
+            out.push_byte(']')
+        } else {
+            out.push_byte(c)
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn secret_patterns() -> Vec<str> {
+    let names: [str; 12] = [
+        "/[.]env[^/]*(/|$)", "/id_[^/]*$", "[.]pem$", "[.]key$", "/[.]netrc$",
+        "/[.]ssh(/|$)", "/[.]aws(/|$)", "/keychains(/|$)", "[.]keychain(-db)?$",
+        "/[.]config/(.*/)?[^/]*(token|key)[^/]*(/|$)",
+        "/[.]pi/[^/]+/models[.]json$", "/[.]blood-(lite|light)/(models|mcp)[.]json$",
+    ]
+    let out: Vec<str> = []
+    for name in names {
+        out.push(any_case(name))
+    }
+    out
+}
+
+const GIT_WRITES: str = "((objects|refs|logs|rebase-merge|rebase-apply|sequencer|rr-cache)(/|$)|(HEAD|ORIG_HEAD|FETCH_HEAD|MERGE_HEAD|MERGE_MSG|MERGE_MODE|MERGE_RR|MERGE_AUTOSTASH|AUTO_MERGE|CHERRY_PICK_HEAD|REVERT_HEAD|REBASE_HEAD|BISECT_[A-Z_]+|SQUASH_MSG|COMMIT_EDITMSG|TAG_EDITMSG|NOTES_EDITMSG|index|packed-refs|shallow|gc[.]pid)([.]lock|[.]new)?$|(sharedindex[.]|next-index-|index[.]stash[.])[^/]*$)"
+
+priv fn git_rules(box: Sandbox, writable: str) -> str {
+    let dot = any_case("[.]git")
+    let head = any_case("head")
+    let here: str = "(require-any $writable)"
+    let out: str = "\n(deny file-write* (regex #\"/$dot(/|$)\"))"
+    out.push("\n(allow file-write* (require-all $here (regex #\"/[.]git/$GIT_WRITES\")))")
+    let own: str = "(require-not (regex #\"/[.]git/(logs/)?HEAD$\"))"
+    let kept: str = "(regex #\"/[.]git/((logs|refs|logs/refs)$|(logs/)?refs/remotes(/|$))\")"
+    let inside: str = "(regex #\"/$dot/\")"
+    if !box.gitdir.is_empty() {
+        let at: str = "(subpath (param \"GITDIR\"))"
+        out.push("\n(allow file-write* (require-all $at (regex #\"/worktrees/[^/]+/$GIT_WRITES\")))")
+        for name in ["objects", "refs", "logs/refs", "rr-cache"] {
+            out.push("\n(allow file-write* (subpath (string-append (param \"COMMON\") \"/$name\")))")
+        }
+        for name in ["packed-refs", "packed-refs.lock", "packed-refs.new", "shallow", "shallow.lock", "gc.pid", "gc.pid.lock"] {
+            out.push("\n(allow file-write* (literal (string-append (param \"COMMON\") \"/$name\")))")
+        }
+        for name in ["HEAD", "logs/HEAD"] {
+            own.push(" (require-not (literal (string-append (param \"GITDIR\") \"/$name\")))")
+        }
+        kept.push(" (literal (string-append (param \"GITDIR\") \"/logs\"))")
+        for name in ["refs", "logs", "logs/refs"] {
+            kept.push(" (literal (string-append (param \"COMMON\") \"/$name\"))")
+        }
+        for name in ["refs/remotes", "logs/refs/remotes"] {
+            kept.push(" (subpath (string-append (param \"COMMON\") \"/$name\"))")
+        }
+        inside.push(" (subpath (param \"COMMON\"))")
+    }
+    out.push("\n(deny file-write-create (require-all (regex #\"/$head$\") (require-any (vnode-type REGULAR-FILE) (vnode-type SYMLINK)) $own))")
+    out.push("\n(deny file-write-unlink (require-all (vnode-type DIRECTORY) (require-any $kept)))")
+    out.push("\n(deny file-write-create (require-all (vnode-type SYMLINK) (require-any $inside)))")
+    out.push("\n(deny file-clone)")
+    out
+}
+
+pub fn box_profile(box: Sandbox) -> (str, Vec<str>) {
+    let params: Vec<str> = ["PROJECT=${box.project}", "SCRATCH=${box.scratch}"]
+    let readable = "(literal \"/\") (subpath (param \"PROJECT\")) (subpath (param \"SCRATCH\"))"
+    for root in SYSTEM_ROOTS {
+        readable.push(" (subpath \"$root\")")
+    }
+    let writable = "(subpath (param \"PROJECT\")) (subpath (param \"SCRATCH\"))"
+    for i in 0..box.prefs.read.len() {
+        params.push("READ$i=${box.prefs.read[i]}")
+        readable.push(" (subpath (param \"READ$i\"))")
+    }
+    for i in 0..box.prefs.write.len() {
+        params.push("WRITE$i=${box.prefs.write[i]}")
+        readable.push(" (subpath (param \"WRITE$i\"))")
+        writable.push(" (subpath (param \"WRITE$i\"))")
+    }
+    if !box.gitdir.is_empty() {
+        params.push("GITDIR=${box.gitdir}")
+        params.push("COMMON=${box.common}")
+        readable.push(" (subpath (param \"COMMON\"))")
+    }
+    let secrets: str = ""
+    for pattern in secret_patterns() {
+        secrets.push(" (regex #\"$pattern\")")
+    }
+    for root in SYSTEM_SECRETS {
+        secrets.push(" (subpath \"$root\")")
+    }
+    let out: str = """
+        (version 1)
+        (deny default)
+        (allow process-exec process-fork)
+        (allow signal (target same-sandbox))
+        (deny process-info*)
+        (allow process-info* (target same-sandbox))
+        (allow sysctl-read
+          (sysctl-name-prefix "hw.") (sysctl-name-prefix "machdep.cpu.") (sysctl-name-prefix "kern.proc.pgrp.") (sysctl-name-prefix "kern.proc.pid.")
+          (sysctl-name "kern.argmax" "kern.boottime" "kern.clockrate" "kern.hostname" "kern.maxfiles" "kern.maxfilesperproc" "kern.maxproc" "kern.ngroups"
+            "kern.osproductversion" "kern.osrelease" "kern.ostype" "kern.osvariant_status" "kern.osversion" "kern.secure_kernel" "kern.usrstack64" "kern.version"
+            "sysctl.proc_cputype" "sysctl.proc_native" "sysctl.proc_translated" "vm.loadavg"))
+        (allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
+        (allow ipc-posix-sem)
+        (allow file-read-metadata)
+        (allow file-write-data (literal "/dev/null") (literal "/dev/zero"))
+        (allow file-read* (literal "/dev/null") (literal "/dev/zero") (literal "/dev/random") (literal "/dev/urandom") (subpath "/dev/fd"))
+        """
+    out.push("\n(allow file-read* $readable)\n(allow file-write* $writable)")
+    out.push(git_rules(box, writable))
+    out.push("\n(deny file-read* file-write*$secrets)")
+    out.push("\n(deny file-write* (regex #\"/${any_case("[.]blood-lite")}(/|$)\"))")
+    if box.prefs.all_network {
+        out.push("\n(allow network-outbound (remote ip) (literal \"/private/var/run/mDNSResponder\"))\n(allow network-bind network-inbound (local ip))\n(allow system-socket)\n(allow mach-lookup (global-name \"com.apple.trustd.agent\") (global-name \"com.apple.SystemConfiguration.configd\"))")
+    } else {
+        for port in box.prefs.ports {
+            out.push("\n(allow network-outbound (remote ip \"localhost:$port\"))\n(allow network-bind network-inbound (local ip \"localhost:$port\"))")
+        }
+    }
+    out.push("\n(allow mach-lookup (global-name (param \"HERE\")))\n(deny mach-lookup (global-name (param \"GONE\")))\n")
+    (out, params)
+}
+
+pub fn box_reads(box: Sandbox, file: str) -> bool needs { std.sys.Fs } {
+    if !box.prefs.on { return true }
+    let real = canonical("/", file)
+    real == file || box_refusal(box, real, false).is_none()
+}
+
+pub fn box_refusal(box: Sandbox, path: str, writing: bool) -> Option<str> {
+    if !box.prefs.on { return .None }
+    if !box.prefs.problem.is_empty() { return .Some(refused_start(box.prefs.problem)) }
+    let what: str = if writing { "writing" } else { "reading" }
+    let no = "Error: the sandbox does not allow $what $path. Nothing was done."
+    if path.is_empty() || is_secret(path) { return .Some(no) }
+    for root in SYSTEM_SECRETS {
+        if below(root, path).is_some() { return .Some(no) }
+    }
+    let open = below(box.project, path).is_some() || below(box.scratch, path).is_some()
+    for extra in box.prefs.write {
+        open = open || below(extra, path).is_some()
+    }
+    if !writing {
+        for root in SYSTEM_ROOTS {
+            open = open || below(root, path).is_some()
+        }
+        for extra in box.prefs.read {
+            open = open || below(extra, path).is_some()
+        }
+        return if open { .None } else { .Some(no) }
+    }
+    if !open { return .Some(no) }
+    let lower = lower_case(path)
+    for part in lower.split("/") {
+        if part == ".blood-lite" || part == ".git" { return .Some(no) }
+    }
+    if lower.ends_with("/head") { return .Some(no) }
+    .None
+}
+
+pub fn refused_start(why: str) -> str {
+    "Error: the sandbox could not start: $why. Nothing was run."
+}
+
+pub fn box_bars_tool(box: Sandbox, name: str) -> Option<str> {
+    if !box.prefs.on || box.prefs.tools.contains(name.clone()) { return .None }
+    .Some("Error: the sandbox is on and the tool $name would run outside it. Nothing was run.")
+}
+
+pub fn confine(box: Sandbox, job: BashJob) -> BashJob {
+    let out = BashJob { command: job.command.clone(), timeout: job.timeout }
+    if !box.prefs.on { return out }
+    out.environment = .Some(box.environment.clone())
+    out.cwd = box.project.clone()
+    if !box.prefs.problem.is_empty() {
+        out.refused = box.prefs.problem.clone()
+    } else if box.prefs.runner.len() > 0 {
+        out.wrap = box.prefs.runner.clone()
+        out.own_shell = true
+    } else {
+        let (profile, params) = box_profile(box)
+        out.wrap = [SANDBOX_EXEC.clone()]
+        for param in params {
+            out.wrap.push("-D")
+            out.wrap.push(param.clone())
+        }
+        out.wrap.push("-p")
+        out.wrap.push(profile)
+        out.reaper = box.reaper.clone()
+    }
+    out
+}
+
+const PLAIN_ENV: [str; 8] = ["PATH", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "USER", "LOGNAME", "SHELL"]
+
+pub fn open_sandbox(prefs: BoxPrefs, project: str, home: str, me: str) -> Sandbox needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if !prefs.on { return Sandbox {} }
+    let box = Sandbox { prefs: prefs.clone(), project: canonical("/", project), home: canonical("/", home) }
+    if below(box.project, box.home).is_some() {
+        box.prefs.problem = "$project holds your home folder; start Blood Lite inside a project"
+        return box
+    }
+    let temp: str = if std.sys.Env.var("TMPDIR") is .Some(t) { t.clone() } else { "/tmp" }
+    let scratch = std.path.join(temp, "blood-lite-box-${std.sys.Clock.now()}")
+    try {
+        std.sys.Fs.make_dir_all("$scratch/home")?
+        std.sys.Fs.make_dir_all("$scratch/tmp")?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            box.prefs.problem = "no scratch folder: ${kind.message()}"
+            return box
+        },
+    }
+    box.scratch = canonical("/", scratch)
+    let extra: Vec<str> = []
+    for name in PLAIN_ENV {
+        extra.push(name.clone())
+    }
+    for name in prefs.env {
+        extra.push(name.clone())
+    }
+    for name in extra {
+        if name.ends_with("_API_KEY") && name.starts_with("BLOOD_") { continue }
+        if std.sys.Env.var(name) is .Some(value) { box.environment.push("$name=$value") }
+    }
+    box.environment.push("HOME=${box.scratch}/home")
+    box.environment.push("TMPDIR=${box.scratch}/tmp")
+    if prefs.runner.len() > 0 {
+        box.environment.push("BLOOD_LITE_PROJECT=${box.project}")
+        let network: str = if prefs.all_network { "all" } else { std.text.join(prefs.ports.map { p => "$p" }, ",") }
+        box.environment.push("BLOOD_LITE_NETWORK=${if network.is_empty() { "off" } else { network }}")
+        return box
+    }
+    box.prefs.read = resolved(prefs.read, box.home)
+    box.prefs.write = resolved(prefs.write, box.home)
+    if linked_repo(box.project) is .Some(found) {
+        box.gitdir = found.0.clone()
+        box.common = found.1.clone()
+    }
+    if has_repo(box.project) { write_identity(box.home, box.scratch) }
+    let there: bool = try { std.sys.Fs.exists(SANDBOX_EXEC)? } catch { std.sys.IoError { .. } => false }
+    if !there {
+        box.prefs.problem = "$SANDBOX_EXEC is not here (macOS only); set sandbox.runner"
+    } else if me.is_empty() {
+        box.prefs.problem = "cannot find this program again to clear up after commands"
+    } else {
+        box.reaper = [me.clone(), "--reap"]
+    }
+    box
+}
+
+pub fn linked_repo(project: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    try {
+        let dot = "$project/.git"
+        if !std.sys.Fs.exists(dot)? || !(std.sys.Fs.lstat(dot)?.kind is .File) { return .None }
+        let said = git_line(dot)?
+        if !said.starts_with("gitdir: ") { return .None }
+        let gitdir = canonical(project, said[8..said.len()].clone())
+        if gitdir.is_empty() || canonical(gitdir, git_line("$gitdir/gitdir")?) != dot { return .None }
+        let common = canonical(gitdir, git_line("$gitdir/commondir")?)
+        if (std.path.parent(gitdir) ?? "") != "$common/worktrees" { return .None }
+        if below(project, common).is_some() || below(common, project).is_some() { return .None }
+        if !std.sys.Fs.exists("$common/HEAD")? || !std.sys.Fs.exists("$common/objects")? { return .None }
+        .Some((gitdir, common))
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
+priv fn git_line(file: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let raw = std.sys.Fs.read(file)?
+    let text = std.text.from_utf8_lossy(raw.view_of())
+    for line in text.split("\n") {
+        return line.trim().clone()
+    }
+    ""
+}
+
+priv fn has_repo(project: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists("$project/.git")? } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn identity_of(config: str) -> str {
+    let out: str = ""
+    let in_user = false
+    for line in config.split("\n") {
+        let text = line.trim()
+        if text.starts_with("[") {
+            in_user = text == "[user]"
+        } else if in_user && (text.starts_with("name") || text.starts_with("email")) && text.contains("=") {
+            out.push("\t$text\n")
+        }
+    }
+    if out.is_empty() { "" } else { "[user]\n$out" }
+}
+
+priv fn write_identity(home: str, scratch: str) needs { std.sys.Fs } {
+    let found: str = ""
+    for file in [".config/git/config", ".gitconfig"] {
+        try {
+            let raw = std.sys.Fs.read(std.path.join(home, file))?
+            found.push(identity_of(std.text.from_utf8_lossy(raw.view_of())))
+        } catch {
+            std.sys.IoError { .. } => (),
+        }
+    }
+    if found.is_empty() { return }
+    let _ = try std.sys.write_text("$scratch/home/.gitconfig", found)
+}
+
+priv fn resolved(paths: Vec<str>, home: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for path in paths {
+        let full: str = path.clone()
+        if full.starts_with("~/") { full = std.path.join(home, full[2..full.len()].clone()) }
+        let found = canonical("/", full)
+        if !found.is_empty() { out.push(found) }
+    }
+    out
+}
+
+pub fn marks(id: str) -> (str, str) {
+    ("blood-lite.$id.here", "blood-lite.$id.gone")
+}
+
+pub fn this_program() -> str needs { BoxSys } {
+    let room = std.bytes.Bytes.zeroed(4096)
+    let got = BoxSys.own_path(mut room.slice_mut(0, 4096))
+    if got <= 0 { return "" }
+    std.text.from_utf8_lossy(room.view_of()[0..got.to_u64()])
+}
+
+extern service BoxSys {
+    fn own_path(mut out: [u8]) -> i32 = "bl_self"
+    fn reap(group: i32, allowed: [u8], denied: [u8]) -> i32 = "bl_reap"
+}
+
+pub fn reap_main(group: str, id: str) -> u8 needs { std.sys.Stdio, BoxSys } {
+    let said = std.bytes.Bytes.new()
+    let _ = try std.sys.Stdio.read_in(mut said)
+    let number: i32 = try { std.num.parse_u64(group)?.to_i32() } catch {
+        std.Overflow { .. } => return 2,
+        std.Malformed { .. } => return 2,
+    }
+    let (here, gone) = marks(id)
+    let found = BoxSys.reap(number, std.bytes.of_str(here).view_of(), std.bytes.of_str(gone).view_of())
+    if found < 0 { 1 } else { 0 }
+}

@@ -321,12 +321,12 @@ priv fn child_call(
         let left = std.num.max(policy.agents.seconds - std.num.min(spent / 1_000_000_000, policy.agents.seconds), 1)
         try {
             let job = bash_job(arguments)?
-            bash_tool(job.command, std.num.min(if job.timeout == 0 { left } else { job.timeout }, left))
+            boxed_bash(policy.sandbox, BashJob { command: job.command.clone(), timeout: std.num.min(if job.timeout == 0 { left } else { job.timeout }, left) })
         } catch {
             BadArgs { reason } => "Error: $reason",
         }
     } else {
-        run_tool(name, arguments, gated.path)
+        run_tool(name, arguments, gated.path, policy.sandbox)
     }
     if !gated.path.is_empty() && !output.starts_with("Error") {
         if name == "read" {

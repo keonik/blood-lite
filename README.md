@@ -7,8 +7,8 @@ A small coding agent written in [Blood](https://github.com/anomalyco/blood) v0.0
 2,200 of tests. It talks to any OpenAI-compatible `/v1/chat/completions` endpoint with streaming and
 tool calls, or hands turns to Claude Code.
 
-A permission gate asks before, or denies, commands, writes and reads outside the project. There is no sandbox: what you allow
-runs as you. In a terminal it opens a full-screen interface.
+A permission gate asks before, or denies, commands, writes and reads outside the project. What you allow runs as you,
+unless the [sandbox](#sandbox) is on. In a terminal it opens a full-screen interface.
 
 Blood Lite was called Blood Light. The first run moves an existing `~/.blood-light` to
 `~/.blood-lite`, unless that already exists. Rename a project's `.blood-light/` folder yourself, and
@@ -551,6 +551,122 @@ What the gate does not cover:
 - Claude Code turns follow Claude Code's rules, with the limits listed above.
 - Extensions, hooks and MCP servers are programs you installed; what they do is not checked.
 
+## Sandbox
+
+The permission gate decides what may be asked for. The sandbox decides what a call can do once it
+runs. It is off unless you turn it on, macOS only, and applies to child agents as to the parent.
+
+```
+blood-lite --sandbox on        # this run
+```
+
+```json
+{"sandbox": true}
+{"sandbox": {"network": [3000, 5432], "read": ["~/.cargo"], "write": ["~/.cache/build"]}}
+```
+
+The second form goes in `~/.blood-lite/settings.json`. `--sandbox on|off` overrides `on` for one run.
+
+| | with the sandbox on |
+|---|---|
+| reading | the project, the system (`/usr`, `/bin`, `/System`, `/Library`, `/opt`, `/Applications`, parts of `/private`), your skills' folders, and `read` |
+| writing | the project, a scratch `TMPDIR` and `HOME`, and `write` |
+| secrets | the names listed under [Permissions](#permissions) are neither read nor written, in the project too; nor are the system keychains |
+| git and Blood Lite | no writing `.blood-lite`. In `.git`, only what git needs to do its work; see [git](#git-inside-the-sandbox) |
+| network | none. `"network": [PORT, ...]` allows those ports on this machine; `"network": "all"` allows everything, this machine and the LAN included |
+| environment | `PATH`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TERM`, `USER`, `LOGNAME`, `SHELL`, and the names in `env`. Blood Lite's own API key variables never |
+| processes | under `sandbox-exec`, whatever a command leaves running is killed when it ends, including when Blood Lite is interrupted or killed |
+| extension and MCP tools | refused, unless named in `tools`; those that are run outside the sandbox |
+
+A project's settings can turn the sandbox on and set `"network": "off"`. They cannot turn it off or
+widen it. If the sandbox cannot start (the working directory holds your home folder, `sandbox-exec`
+is missing or refuses, Blood Lite is already inside another sandbox), the call is refused. It is
+never run without. The gate asks what it asked before; yolo mode skips the questions, not the sandbox. The model client
+runs outside.
+
+**`read`, `write` and `edit`** run inside Blood Lite, not under the kernel's sandbox. They check the
+resolved path against the same rules before touching the file. That is one check in this program
+rather than one in the kernel: a process that swaps a directory for a link between the check and
+the use would get past it, and none should be running then. Blood Lite's own reading of context
+files and project skills leaves alone a link that leads where the sandbox does not.
+
+### git inside the sandbox
+
+git outside runs what a repository's files tell it to, so a command that can write the right file
+has left the sandbox. Inside a `.git` folder a command may write objects, refs, logs, the index,
+`HEAD` and the files of a merge, rebase or stash, and nothing else: not `config`, `config.worktree`,
+`hooks`, `commondir`, `modules` or `worktrees`, and not a link. Outside `.git/HEAD`, no file called
+`HEAD`, in any case of letters, can be made, moved or linked into place, because a folder with one is
+a repository to git. Folders cannot be cloned (`clonefile`), which would carry those names along.
+`read`, `write` and `edit` write nothing under `.git` at all.
+
+`add`, `commit`, `branch`, `checkout`, `stash`, `merge`, `rebase` and `tag` work. In a linked
+worktree they work too: the repository is found once, at start, from the `.git` file, and believed
+only if the repository points back to this folder. A command there can read the repository, which is
+all its history, and can move or delete any branch, the main checkout's included, and the shared
+stash and objects. It cannot read or write the main checkout's files, index or `HEAD`, or the
+repository's configuration and hooks. The `name` and `email` of `[user]` in your `~/.gitconfig` are
+put in the sandbox's `HOME`, so commits are yours; the model can read them.
+
+What does not work: `git init`, `clone`, `submodule` and `worktree add`, in `$TMPDIR` too; anything
+that writes configuration (`remote add`, `push -u`, tracking a new branch); signing a commit.
+
+### What it is made of
+
+`/usr/bin/sandbox-exec`. Apple has marked it and the profile language deprecated: it works and ships
+with macOS, and the kernel mechanism under it is what Apple confines its own programs with, but it is undocumented and a release could
+change or remove it. If that happens, calls are refused until you turn the sandbox off or give it a
+runner.
+
+It was chosen over a VM per command on cost. Through Blood Lite, with the replay model, a sandboxed
+`true` took 16.7 ms against 8.8 ms without, and ten at once 42 ms against 16; booting a VM costs
+hundreds of milliseconds. Writes also land in the project with nothing to copy back. Start-up, idle
+memory and request size do not change. A VM is a much stronger wall. To use one, or a container, or anything
+else, name a runner:
+
+```json
+{"sandbox": {"runner": ["/path/to/runner", "--its-flag"]}}
+```
+
+Each command runs as `runner... COMMAND`, the last argument a shell command line. It gets the
+project as its working directory, the bare environment above plus `BLOOD_LITE_PROJECT` and
+`BLOOD_LITE_NETWORK` (`off`, `all` or a port list), and must exit 125 if it cannot confine the
+command. Everything else is the runner's job: confining, writing changes back to the project, and
+clearing up its processes. `read`, `write` and `edit` still act on the files here.
+
+[pi](https://pi.dev)'s sandbox is an example extension that wraps `bash` and not its file tools, and
+runs the command unsandboxed if the sandbox does not initialize. Hermes runs on the host unless
+given a container, remote or cloud terminal.
+
+### What it does not stop
+
+- Anything written in the project. A `Makefile`, `package.json` script or editor task it changed
+  runs with your rights when you next run it. So do hooks, filters and other programs your git
+  configuration already takes from the work tree (husky, `core.hooksPath`). Read the diff.
+- **A half-done rebase.** A command can stop a rebase with `exec` lines still to run.
+  `git status` shows the rebase and runs nothing; `git rebase --continue` runs them. If you did not
+  start a rebase, `git rebase --abort`.
+- A repository already in the project that is not called `.git` (a bare one kept as test data): its
+  `config` is an ordinary file.
+- Sending what it can read. With `"network": "all"`, everything it can read can leave. Seatbelt
+  filters ports, not host names, so there is no host list.
+- Secrets whose names do not look like secrets, anywhere it can read.
+- Ports you allow: whatever listens there is reachable, and can do what it does.
+- A hard link to an outside file that was in the project beforehand.
+- Using up CPU, memory or disk.
+- A flaw in Seatbelt or the kernel.
+- Extensions' `before_tool` and `after_tool` hooks, which are your own programs and run outside.
+- If Blood Lite is killed in the instant between starting a command and starting the process that
+  clears up after it, the command's processes survive, still sandboxed.
+
+Things that stop working inside: anything under your home that is not listed in `read` (toolchains
+and git's configuration beyond your name), git when started below the repository's top folder, `/tmp`
+(use `$TMPDIR`), making any file called `head`, removing a folder that has a repository in it,
+`cp -c` and other clones, and the Claude Code provider, which is refused because its tools are not
+ours.
+
+`python3 -I bench/escape.py ./blood-lite` attacks a built binary.
+
 ## Context files
 
 At startup the agent reads `AGENTS.md` (or `CLAUDE.md` where there is none) in the working directory
@@ -740,7 +856,7 @@ Rough edges and workarounds:
 ## Next
 
 1. **Screen:** mouse scrolling, search in the pickers. Scrolled-up text moves while a reply streams.
-2. **A sandbox** for `bash`, for children too.
+2. **A VM behind the sandbox runner**, for work that should not share a kernel.
 3. **Line editing** in `--plain`: pasted newlines send separate prompts there.
 4. `grep`/`glob` tools if the model keeps shelling out for them.
 

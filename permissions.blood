@@ -35,6 +35,7 @@ pub struct Policy {
     pub allow_tools: Vec<str> = []
     pub agents: Limits = Limits { total: 0 }
     pub asker: str = ""
+    pub sandbox: Sandbox = Sandbox {}
 }
 
 pub enum Verdict {

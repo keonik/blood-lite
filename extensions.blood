@@ -339,7 +339,7 @@ pub fn perform_reads(
         refused.push(gated.refusal.clone())
         jobs.push(if gated.allowed { (call.arguments.clone(), gated.path.clone()) } else { ("", "") })
     }
-    let out = read_all(jobs)
+    let out = read_all(jobs, policy.sandbox)
     for i in 0..out.len() {
         if !refused[i].is_empty() { out[i] = refused[i].clone() }
     }
@@ -355,6 +355,10 @@ pub fn perform(
 ) -> str needs { Approver, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     if before_tool(policy, session.id, name, arguments) is .Some(refused) { return refused.clone() }
     let output: str = ""
+    let outside = (name == "mcp" && policy.mcp.len() > 0) || tool_owner(policy.extensions, name).is_some()
+    if outside {
+        if box_bars_tool(policy.sandbox, name) is .Some(no) { return no.clone() }
+    }
     if name == "mcp" && policy.mcp.len() > 0 {
         output = mcp_tool(mut policy, mut session, arguments)?
     } else if tool_owner(policy.extensions, name) is .Some(at) {
@@ -366,7 +370,7 @@ pub fn perform(
     } else {
         let gated = gate(mut policy, mut session, name, arguments)?
         if !gated.allowed { return gated.refusal.clone() }
-        output = run_tool(name, arguments, gated.path)
+        output = run_tool(name, arguments, gated.path, policy.sandbox)
     }
     after_tool(policy, session.id, name, output)
 }
