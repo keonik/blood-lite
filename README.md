@@ -46,7 +46,7 @@ blood build blood_lite.main -o blood-lite
 The result is `./blood-lite`, one file you can put anywhere on your `PATH`. The installer puts
 [Blood](https://github.com/anomalyco/blood) in `~/.blood` and makes this version your default; add
 the `export PATH` line to `~/.zshrc` to keep `blood` on your `PATH`. `package.blood` pins the same
-version, so a newer `blood` builds with 0.0.27 too. `BLOOD_CC` makes the build use Apple's clang,
+version, so a newer default still builds Blood Lite with 0.0.27. `BLOOD_CC` makes the build use Apple's clang,
 whatever other clang is first on `PATH`. `blood test` runs the 177 tests, with no model or `claude`
 needed. `scripts/check-setup.sh` runs the block above from an empty `HOME`, and so does CI.
 
