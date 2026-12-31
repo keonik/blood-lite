@@ -47,7 +47,7 @@ The result is `./blood-lite`, one file you can put anywhere on your `PATH`. The 
 [Blood](https://github.com/anomalyco/blood) in `~/.blood` and makes this version your default; add
 the `export PATH` line to `~/.zshrc` to keep `blood` on your `PATH`. `package.blood` pins the same
 version, so a newer default still builds Blood Lite with 0.0.27. `BLOOD_CC` makes the build use Apple's clang,
-whatever other clang is first on `PATH`. `blood test` runs the 177 tests, with no model or `claude`
+whatever other clang is first on `PATH`. `blood test` runs the 186 tests, with no model or `claude`
 needed. `scripts/check-setup.sh` runs the block above from an empty `HOME`, and so does CI.
 
 ## Connect a model
@@ -288,6 +288,22 @@ entry in `models.json` says `"reasoning": true`. It is sent as `reasoning_effort
 also need `"thinkingFormat": "qwen"` on the model, so that `off` sends `enable_thinking: false`.
 Claude Code gets `--effort`.
 
+## Messages while it works
+
+Type a message during a turn and press Enter. It is shown as `queued` and goes in after the current
+step: the reply in progress and its tool calls. The transcript then shows it, with how long it
+waited. Alt+Up takes back everything still queued and puts it in the input box. Esc stops the turn
+and does the same, and so does a turn that fails.
+
+- Commands such as `/compact`, and anything sent after one, wait for the end of the turn.
+- `--plain` works the same, with `/back` to take messages back. It has no input box to return them
+  to, so after Ctrl+C it prints what was not sent.
+- A permission question is answered by a whole line: `y`, `n` or `a` (or `yes`, `no`, `always`), then
+  Enter. Anything else is queued as a message, and the question stays. Trusting a project takes only
+  `y` or `n`.
+- Claude Code gets the message after its current tool call too, and it can be taken back until then
+  (checked with 2.1.358). Text that starts with `/` waits for the end of its turn.
+
 ## JSON events and RPC
 
 `-p "..." --mode json` prints pi's event stream, one JSON object per line: `session`,
@@ -296,8 +312,10 @@ Claude Code gets `--effort`.
 `prompt`, `steer`, `follow_up`, `abort`, `get_state`, `get_messages`, `get_last_assistant_text`,
 `get_available_models`, `set_model`, `set_thinking_level`, `compact`, `new_session`,
 `switch_session`, `export_html` and `get_commands`. A permission prompt arrives as
-`extension_ui_request` with the options `yes`, `no` and `always`. `steer` and `follow_up` are
-queued for the next turn rather than injected into the running one. Not implemented: `fork`,
+`extension_ui_request` with the options `yes`, `no` and `always`. During a turn, `steer` goes in
+after the current step and `follow_up` after the turn; `clear_queue` takes both back, and
+`queue_update` reports each change. After `abort` or a failure nothing more is sent: the queue waits
+for your next `prompt` or `clear_queue`, and `get_state` counts it in `pendingMessageCount`. Not implemented: `fork`,
 `clone`, `bash`, `cycle_model`, `set_auto_compaction` and session statistics.
 
 ## Resident mode and schedules
@@ -503,7 +521,7 @@ pi 1.2.0, from its documentation.
 | Markdown in the transcript | partial | no tables, links, italics or syntax colouring |
 | Folded tool output, per call | have | |
 | `@` file completion | have | |
-| Message queueing | partial | RPC only; on screen a draft can be typed while a turn runs |
+| Message queueing | have | one message a step; follow-ups by RPC only |
 | `--mode json`, RPC | partial | main commands; see above |
 | SDK | missing | pi's is TypeScript; RPC is the way in |
 | Themes | partial | four colours, not pi's full token set |
@@ -771,7 +789,7 @@ Choices worth knowing:
 
 ## Verified
 
-`blood test`: 177 passed. The model is scripted and `claude` is a shell script in the tests. Live,
+`blood test`: 186 passed. The model is scripted and `claude` is a shell script in the tests. Live,
 this pass:
 
 - A local model: the example extension's tool and command; MCP over stdio and HTTP with the example

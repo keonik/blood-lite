@@ -38,6 +38,12 @@ pub service Screen {
     fn set_commands(extra: [(str, str)]);
     fn set_theme(theme: Theme);
     fn attached(count: u64);
+    fn mail_waiting() -> bool;
+    fn take_mail() -> Option<Letter>;
+    fn hand_over_mail() -> Vec<Letter>;
+    fn recalled_mail() -> Vec<u64>;
+    fn settle_mail(id: u64, delivered: bool);
+    fn return_mail();
 }
 
 pub layer Screen.Terminal(move inbox: std.sync.Channel<UiEvent>): Screen needs { std.sys.Fs, std.sys.Env, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {
@@ -210,6 +216,60 @@ pub layer Screen.Terminal(move inbox: std.sync.Channel<UiEvent>): Screen needs {
             u.dirty = true
         }
     }
+
+    fn mail_waiting() -> bool {
+        ui.with { mut u =>
+            step(mut u, 1)
+            !u.chat.quit && u.chat.post.waiting()
+        }
+    }
+
+    fn take_mail() -> Option<Letter> {
+        ui.with { mut u =>
+            receive_events(mut u)
+            u.chat.post.turn_over()
+            let next: Option<Letter> = if u.chat.quit { .None } else { u.chat.post.take() }
+            if next is .Some(letter) {
+                u.chat.delivered(letter)
+                u.chat.busy = true
+                u.chat.interrupted = false
+                u.dirty = true
+            }
+            next
+        }
+    }
+
+    fn hand_over_mail() -> Vec<Letter> { ui.with { mut u => u.chat.post.hand_over() } }
+
+    fn recalled_mail() -> Vec<u64> { ui.with { mut u => u.chat.post.recalled() } }
+
+    fn settle_mail(id: u64, delivered: bool) {
+        ui.with { mut u =>
+            receive_events(mut u)
+            if u.chat.post.remove(id) is .Some(letter) {
+                if delivered { u.chat.delivered(letter) } else { u.chat.back_to_box([letter]) }
+            }
+            u.dirty = true
+        }
+    }
+
+    fn return_mail() {
+        ui.with { mut u =>
+            u.chat.post.turn_over()
+            u.chat.back_to_box(u.chat.post.take_back())
+            u.dirty = true
+        }
+    }
+}
+
+pub layer Mailbox.Screen: Mailbox needs { Screen } {
+    fn waiting() -> bool { Screen.mail_waiting() }
+    fn take() -> Option<Letter> { Screen.take_mail() }
+    fn hand_over() -> Vec<Letter> { Screen.hand_over_mail() }
+    fn recalled() -> Vec<u64> { Screen.recalled_mail() }
+    fn settle(id: u64, delivered: bool) { Screen.settle_mail(id, delivered) }
+    fn give_back() { Screen.return_mail() }
+    fn send(text: str) {}
 }
 
 priv fn new_lock(move inbox: std.sync.Channel<UiEvent>) -> std.sync.Mutex<Ui> needs { std.sys.Env, terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup } {

@@ -104,25 +104,67 @@ test "history: up and down from the first and last line" {
     assert c.input.text() == "x\ny"
 }
 
-test "permission dialog: shown, answered, and the draft is left alone" {
+const MAY_RUN: str = "blood-lite: allow rm -rf build\n  [y]es / [n]o / [a]lways allow 'rm'?"
+const TRUSTS: str = "blood-lite: trust this project's permission file?\n  [y]es / [n]o"
+
+test "permission dialog: no single key answers, a whole line does" {
+    for (line, want) in [("y", "yes"), ("n", "no"), ("a", "always"), ("Yes", "yes"), ("always", "always")] {
+        let c = new_chat()
+        c.busy = true
+        c.question = MAY_RUN
+        assert screen(mut c).contains("allow rm -rf build") && screen(mut c).contains("y, n or a (always), then Enter | Esc stops")
+        type_text(mut c, line)
+        assert c.answer is .None
+        enter(mut c)
+        let got = match c.answer {
+            .Some(.Yes) => "yes",
+            .Some(.No) => "no",
+            .Some(.Always) => "always",
+            .None => "none",
+        }
+        assert got == want
+        assert c.input.is_empty() && c.post.letters.len() == 0
+    }
+}
+
+test "permission dialog: typing a message over it, key by key, grants nothing" {
+    for busy in [true, false] {
+        let c = new_chat()
+        c.busy = busy
+        c.question = MAY_RUN
+        type_text(mut c, "add tests")
+        assert screen(mut c).contains("Enter queues this as a message")
+        enter(mut c)
+        type_text(mut c, "yes please")
+        enter(mut c)
+        enter(mut c)
+        assert c.answer is .None && !c.question.is_empty() && c.submitted is .None
+        assert next_text(mut c.post) == "add tests" && next_text(mut c.post) == "yes please"
+        press(mut c, terminal.KEY_ESCAPE, 0)
+        assert c.interrupted && c.answer is .None
+    }
+}
+
+test "permission dialog: a draft in the box does not become part of an answer" {
     let c = new_chat()
-    type_text(mut c, "draft")
     c.busy = true
-    c.question = "blood-lite: allow rm -rf build\n  [y]es / [n]o / [a]lways allow 'rm'?"
-    let shown = screen(mut c)
-    assert shown.contains("allow rm -rf build")
-    assert shown.contains("y yes | n no | a always | Esc stop")
-    press(mut c, 'x', 0)
-    assert c.answer is .None
-    press(mut c, 'a', 0)
-    assert c.answer is .Some(.Always)
-    press(mut c, 'n', 0)
-    assert c.answer is .Some(.No)
-    press(mut c, 'y', 0)
+    type_text(mut c, "draft ")
+    c.question = MAY_RUN
+    type_text(mut c, "y")
+    enter(mut c)
+    assert c.answer is .None && next_text(mut c.post) == "draft y"
+}
+
+test "a trust question takes only y as yes, and always is no answer to it" {
+    let c = new_chat()
+    c.question = TRUSTS
+    assert screen(mut c).contains("y or n, then Enter")
+    type_text(mut c, "a")
+    enter(mut c)
+    assert c.answer is .None && next_text(mut c.post) == "a"
+    type_text(mut c, "y")
+    enter(mut c)
     assert c.answer is .Some(.Yes)
-    assert c.input.text() == "draft"
-    press(mut c, terminal.KEY_ESCAPE, 0)
-    assert c.interrupted
 }
 
 test "cancel and exit" {
@@ -210,15 +252,51 @@ test "files made during a turn are there for the next @" {
     assert c.wants_files()
 }
 
-test "while a turn runs the box keeps a draft, and Enter does not send it" {
+test "a message sent while a turn runs is queued, shown, and taken back with Alt+Up" {
     let c = new_chat()
     c.busy = true
-    type_text(mut c, "next")
+    type_text(mut c, "use tabs")
     enter(mut c)
-    assert c.submitted is .None && c.input.text() == "next"
-    c.busy = false
+    type_text(mut c, "and no emoji")
     enter(mut c)
-    assert c.submitted is .Some("next")
+    assert c.submitted is .None && c.input.is_empty()
+    let shown = screen(mut c)
+    assert shown.contains("queued: use tabs") && shown.contains("queued: and no emoji")
+    assert shown.contains("Alt+Up takes back what is queued")
+    assert !shown.contains("> use tabs")
+    type_text(mut c, "half a thought")
+    press(mut c, terminal.KEY_UP, terminal.MOD_ALT)
+    assert c.input.text() == "use tabs\nand no emoji\nhalf a thought"
+    assert !c.post.waiting() && !screen(mut c).contains("queued:")
+}
+
+test "a delivered message joins the transcript, with how long it waited" {
+    let c = new_chat()
+    c.busy = true
+    c.tick = 100
+    type_text(mut c, "use tabs")
+    enter(mut c)
+    c.tick = 125
+    let .Some(letter) = c.post.take() else {
+        assert false
+        return
+    }
+    c.delivered(letter)
+    let shown = screen(mut c)
+    assert shown.contains("> use tabs") && shown.contains("delivered after 3s in the queue")
+    assert !shown.contains("queued: use tabs")
+}
+
+test "a command queued while a turn runs waits for its end, and holds what follows" {
+    let c = new_chat()
+    c.busy = true
+    type_text(mut c, "/compact")
+    enter(mut c)
+    type_text(mut c, "then go on")
+    enter(mut c)
+    assert !c.post.waiting()
+    assert screen(mut c).contains("queued for after this turn: /compact")
+    assert next_text(mut c.post) == "/compact" && next_text(mut c.post) == "then go on"
 }
 
 test "a long question does not push the input box off the screen" {

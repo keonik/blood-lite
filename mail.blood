@@ -1,0 +1,211 @@
+namespace blood_lite
+
+pub struct Letter {
+    pub id: u64
+    pub text: str
+    pub images: Vec<str> = []
+    pub after_turn: bool = false
+    pub sent: bool = false
+    pub recall: bool = false
+    pub at: u64 = 0
+}
+
+pub struct Post {
+    pub letters: Vec<Letter> = []
+    pub next_id: u64 = 1
+}
+
+pub service Mailbox {
+    fn waiting() -> bool;
+    fn take() -> Option<Letter>;
+    fn hand_over() -> Vec<Letter>;
+    fn recalled() -> Vec<u64>;
+    fn settle(id: u64, delivered: bool);
+    fn give_back();
+    fn send(text: str);
+}
+
+pub layer Mailbox.Empty: Mailbox {
+    fn waiting() -> bool { false }
+    fn take() -> Option<Letter> { .None }
+    fn hand_over() -> Vec<Letter> { [] }
+    fn recalled() -> Vec<u64> { [] }
+    fn settle(id: u64, delivered: bool) {}
+    fn give_back() {}
+    fn send(text: str) {}
+}
+
+pub fn Post.add(mut p: Post, text: str, images: Vec<str>, after_turn: bool, at: u64) {
+    p.letters.push(Letter { id: p.next_id, text: text.clone(), images: images.clone(), after_turn, at })
+    p.next_id += 1
+}
+
+priv fn first_soon(p: Post) -> Option<u64> {
+    for i in 0..p.letters.len() {
+        if !p.letters[i].after_turn { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Post.waiting(p: Post) -> bool { first_soon(p).is_some() }
+
+pub fn Post.take(mut p: Post) -> Option<Letter> {
+    if p.letters.is_empty() { return .None }
+    let at = first_soon(p) ?? 0
+    let letter = p.letters[at].clone()
+    p.letters.retain { l => l.id != letter.id }
+    .Some(letter)
+}
+
+pub fn Post.hand_over(mut p: Post) -> Vec<Letter> {
+    let out: Vec<Letter> = []
+    for i in 0..p.letters.len() {
+        if p.letters[i].sent { continue }
+        if p.letters[i].after_turn || p.letters[i].text.starts_with("/") || p.letters[i].images.len() > 0 { break }
+        p.letters[i].sent = true
+        out.push(p.letters[i].clone())
+    }
+    out
+}
+
+pub fn Post.recalled(mut p: Post) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for i in 0..p.letters.len() {
+        if p.letters[i].recall {
+            p.letters[i].recall = false
+            ids.push(p.letters[i].id)
+        }
+    }
+    ids
+}
+
+pub fn Post.remove(mut p: Post, id: u64) -> Option<Letter> {
+    for i in 0..p.letters.len() {
+        if p.letters[i].id == id {
+            let letter = p.letters[i].clone()
+            p.letters.retain { l => l.id != id }
+            return .Some(letter)
+        }
+    }
+    .None
+}
+
+pub fn Post.take_back(mut p: Post) -> Vec<Letter> {
+    let back: Vec<Letter> = []
+    for i in 0..p.letters.len() {
+        if p.letters[i].sent { p.letters[i].recall = true } else { back.push(p.letters[i].clone()) }
+    }
+    p.letters.retain { l => l.sent }
+    back
+}
+
+pub fn Post.turn_over(mut p: Post) {
+    for i in 0..p.letters.len() {
+        p.letters[i].sent = false
+        p.letters[i].recall = false
+    }
+}
+
+pub fn letter_uuid(stamp: u64, id: u64) -> str {
+    let digits: str = ""
+    for part in [stamp, id] {
+        for i in 0..16 {
+            let nibble = (part >> ((15 - i) * 4)) & 15
+            digits.push("0123456789abcdef"[nibble..nibble + 1])
+        }
+    }
+    "${digits[0..8]}-${digits[8..12]}-4${digits[13..16]}-8${digits[17..20]}-${digits[20..32]}"
+}
+
+pub fn letter_texts(letters: [Letter]) -> str {
+    let texts: Vec<str> = []
+    for i in 0..letters.len {
+        texts.push(letters[i].text.clone())
+    }
+    std.text.join(texts, "\n")
+}
+
+struct PlainBox {
+    post: Post = Post {}
+    typed: std.bytes.Bytes
+}
+
+priv fn read_typed(mut b: PlainBox) needs { std.os.Libc, std.sys.Stdio } {
+    if !std.sys.Stdio.is_tty(0) { return }
+    let n: u64 = try { std.sys.read_fd_within(0, "stdin", mut b.typed, 0, false)? } catch { std.sys.IoError { .. } => return }
+    if n == 0 {
+        b.post.add("exit", [], true, 0)
+        return
+    }
+    while true {
+        let data = b.typed.view_of()
+        let end = std.bytes.find_byte(data, 0, data.len, '\n')
+        if end >= data.len { break }
+        let line = std.text.from_utf8_lossy(data[0..end]).trim().clone()
+        b.typed.consume(end + 1)
+        plain_line(mut b.post, line)
+    }
+}
+
+pub fn plain_line(mut post: Post, line: str) needs { std.sys.Stdio } {
+    if line.is_empty() { return }
+    if line == "/back" {
+        let back = post.take_back()
+        if back.len() > 0 { std.sys.Stdio.eprintln("blood-lite: taken back: ${letter_texts(back)}") }
+        return
+    }
+    let last = post.letters.len()
+    let behind = last > 0 && post.letters[last - 1].after_turn
+    let after = behind || line == "exit" || line == "quit" || line.starts_with("/model ")
+    post.add(line, [], after, 0)
+    std.sys.Stdio.eprintln("blood-lite: queued${if after { " for after this turn" } else { "" }}: $line (/back takes it back)")
+}
+
+pub layer Mailbox.Plain: Mailbox needs { std.os.Libc, std.sys.Stdio } {
+    let mail: std.sync.Mutex<PlainBox> = std.sync.Mutex.new(PlainBox { typed: std.bytes.Bytes.new() })
+
+    fn waiting() -> bool {
+        mail.with { mut b =>
+            read_typed(mut b)
+            b.post.waiting()
+        }
+    }
+
+    fn take() -> Option<Letter> {
+        mail.with { mut b =>
+            b.post.turn_over()
+            let next = b.post.take()
+            if next is .Some(letter) { std.sys.Stdio.eprintln("blood-lite: delivered: ${letter.text}") }
+            next
+        }
+    }
+
+    fn hand_over() -> Vec<Letter> { mail.with { mut b => b.post.hand_over() } }
+
+    fn recalled() -> Vec<u64> { mail.with { mut b => b.post.recalled() } }
+
+    fn settle(id: u64, delivered: bool) {
+        mail.with { mut b =>
+            if b.post.remove(id) is .Some(letter) {
+                std.sys.Stdio.eprintln("blood-lite: ${if delivered { "delivered" } else { "taken back" }}: ${letter.text}")
+            }
+        }
+    }
+
+    fn give_back() {
+        mail.with { mut b =>
+            b.post.turn_over()
+            let back = b.post.take_back()
+            if back.len() > 0 { std.sys.Stdio.eprintln("blood-lite: not sent: ${letter_texts(back)}") }
+        }
+    }
+
+    fn send(text: str) { mail.with { mut b => plain_line(mut b.post, text) } }
+}
+
+pub layer Interrupt.Mail: Interrupt needs { Interrupt, Mailbox } {
+    fn pending() -> bool {
+        let _ = Mailbox.waiting()
+        Interrupt.pending()
+    }
+}

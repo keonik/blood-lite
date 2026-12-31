@@ -52,6 +52,7 @@ pub struct Chat {
     pub attached: u64 = 0
     pub files: Option<Vec<str>> = .None
     pub theme: Theme = Theme { name: "blood" }
+    pub post: Post = Post {}
 }
 
 pub fn new_chat() -> Chat {
@@ -85,7 +86,7 @@ pub fn is_command(name: str) -> bool {
     false
 }
 
-pub const KEY_HELP: str = "Enter sends. Shift+Enter or Alt+Enter adds a line. Up/Down recall earlier prompts. @ then Tab completes a file. Ctrl+V attaches the image on the clipboard. PgUp/PgDn scroll. Shift+Tab cycles the thinking level. Ctrl+O unfolds all tool output; Alt+Up/Alt+Down choose one call and Ctrl+T unfolds it. Esc or Ctrl+C interrupts. Ctrl+C twice, Ctrl+D or /quit leaves."
+pub const KEY_HELP: str = "Enter sends. Shift+Enter or Alt+Enter adds a line. Up/Down recall earlier prompts. @ then Tab completes a file. Ctrl+V attaches the image on the clipboard. PgUp/PgDn scroll. Shift+Tab cycles the thinking level. Ctrl+O unfolds all tool output; Alt+Up/Alt+Down choose one call and Ctrl+T unfolds it. Esc or Ctrl+C interrupts. A message sent while it works goes in after the current step; Alt+Up takes it back until then. Ctrl+C twice, Ctrl+D or /quit leaves."
 
 pub struct Command {
     pub name: str
@@ -183,10 +184,32 @@ priv fn submit(mut c: Chat) {
     }
     c.history.push(text.clone())
     c.history_at = c.history.len()
+    if c.busy || !c.question.is_empty() {
+        let command = parse_command(text)
+        let last = c.post.letters.len()
+        let behind = last > 0 && c.post.letters[last - 1].after_turn
+        c.post.add(text, [], behind || (command is .Some(known) && is_command(known.name)), c.tick)
+        return
+    }
     c.selected = .None
     c.push(.Prompt, text)
     c.scroll_back = 0
     c.submitted = .Some(text)
+}
+
+pub fn Chat.delivered(mut c: Chat, letter: Letter) {
+    c.close_stream()
+    c.push(.Prompt, letter.text)
+    let waited = if c.tick > letter.at { (c.tick - letter.at) * 12 / 100 } else { 0 }
+    c.push(.Note, "delivered after ${waited}s in the queue")
+}
+
+pub fn Chat.back_to_box(mut c: Chat, letters: [Letter]) {
+    if letters.len == 0 { return }
+    let text = letter_texts(letters)
+    let draft = c.input.text().clone()
+    if !draft.is_empty() { text.push("\n$draft") }
+    c.input.set_text(text)
 }
 
 priv fn recall(mut c: Chat, back: bool) {
@@ -302,9 +325,7 @@ priv fn page(rows: u64) -> u64 {
 
 pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
     if event is .Paste { .. } {
-        if c.question.is_empty() {
-            let _ = c.input.paste(pasted)
-        }
+        let _ = c.input.paste(pasted)
         return
     }
     let .Key { code: typed, mods: held, kind, .. } = event else { return }
@@ -350,6 +371,10 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
         toggle_one(mut c)
         return
     }
+    if mods == terminal.MOD_ALT && code == terminal.KEY_UP && c.post.letters.len() > 0 {
+        c.back_to_box(c.post.take_back())
+        return
+    }
     if mods == terminal.MOD_ALT && (code == terminal.KEY_UP || code == terminal.KEY_DOWN) {
         select_tool(mut c, code == terminal.KEY_UP)
         return
@@ -358,15 +383,16 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
         c.quit = true
         return
     }
-    if !c.question.is_empty() {
-        if code == 'y' {
-            c.answer = .Some(Answer.Yes)
-        } else if code == 'n' {
-            c.answer = .Some(Answer.No)
-        } else if code == 'a' {
-            c.answer = .Some(Answer.Always)
-        } else if code == terminal.KEY_ESCAPE {
-            c.interrupted = true
+    if !c.question.is_empty() && code == terminal.KEY_ESCAPE {
+        c.interrupted = true
+        return
+    }
+    if !c.question.is_empty() && code == terminal.KEY_ENTER && mods == 0u8 {
+        if answer_to(c.question, c.input.text()) is .Some(answer) {
+            c.answer = .Some(answer)
+            c.input.clear()
+        } else {
+            submit(mut c)
         }
         return
     }
@@ -395,7 +421,6 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
             return
         }
     }
-    if c.busy && code == terminal.KEY_ENTER && mods == 0u8 { return }
     if c.input.handle_key(tui.KeyEvent { code, mods, kind }) is .Submit {
         submit(mut c)
     }
@@ -519,10 +544,18 @@ priv fn spinner(tick: u64) -> str {
 
 priv fn state_line(c: Chat) -> str {
     if c.armed && !c.busy { return "Ctrl+C again to exit" }
-    if !c.question.is_empty() { return "y yes | n no | a always | Esc stop" }
+    if !c.question.is_empty() {
+        let answers: str = if offers_always(c.question) { "y, n or a (always)" } else { "y or n" }
+        let typed = c.input.text().trim().clone()
+        if typed.is_empty() || answer_to(c.question, typed).is_some() { return "$answers, then Enter | Esc stops" }
+        return "Enter queues this as a message; $answers alone answers | Esc stops"
+    }
     if !c.picker.is_empty() { return "Up/Down choose | Enter select | Esc cancel" }
     if c.scroll_back > 0 { return "scrolled up | PgDn for newer" }
-    if c.busy { return "${spinner(c.tick)} working | Esc interrupts" }
+    if c.busy {
+        let back: str = if c.post.letters.len() > 0 { " | Alt+Up takes back what is queued" } else { "" }
+        return "${spinner(c.tick)} working | Esc interrupts$back"
+    }
     "Enter sends | Shift+Enter newline | /help"
 }
 
@@ -606,11 +639,28 @@ priv fn offered(c: Chat, width: u64, room: u64) -> Vec<Line> {
     below
 }
 
+priv fn queued_lines(c: Chat, width: u64) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let count = c.post.letters.len()
+    let first = if count > 4 { count - 3 } else { 0 }
+    if first > 0 { out.push(Line { kind: .Note, text: "  ... $first queued before these" }) }
+    for i in first..count {
+        let when: str = if c.post.letters[i].recall { "taking back" } else if c.post.letters[i].after_turn { "queued for after this turn" } else { "queued" }
+        let row: str = "  $when: ${c.post.letters[i].text.replace("\n", " ")}"
+        if row.len() > width { row = "${row[0..row.floor_char_boundary(if width > 3 { width - 3 } else { 1 })]}..." }
+        out.push(Line { kind: .Note, text: row })
+    }
+    out
+}
+
 pub fn Chat.draw(mut c: Chat, mut v: tui.View<TuiMsg>, cols: u64, rows: u64) {
     let width = if cols > 1 { cols - 1 } else { 1 }
     let box_rows = std.num.min(c.input.line_count(), 6) + 2
     let room = if rows > box_rows + 4 { rows - box_rows - 4 } else { 1 }
-    let below = offered(c, width, room)
+    let below = queued_lines(c, width)
+    for line in offered(c, width, room) {
+        below.push(line.clone())
+    }
     let extra = std.num.min(below.len(), room)
     let taken = box_rows + 2 + extra
     let height = if rows > taken { rows - taken } else { 1 }

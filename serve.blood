@@ -91,7 +91,7 @@ pub fn resident_args(args: Args, prompt: str, resume: str) -> Args {
 
 priv fn resident_run(args: Args, home: str, catalog: Catalog, choice: Choice, prompt: str, resume: str) -> str needs { std.tasks.Tasks, http.Client, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
     let asked = resident_args(args, prompt, resume)
-    provide { Observer.Lines, Model.Http(choice.clone(), false, false) } {
+    provide { Observer.Lines, Mailbox.Empty, Model.Http(choice.clone(), false, false) } {
         try {
             let Setup { work, session, policy } = provide { Approver.Tty, Interrupt.Signal } { set_up(asked, home, catalog)? }
             provide { Interrupt.Signal, Approver.Tty } {
@@ -100,7 +100,7 @@ priv fn resident_run(args: Args, home: str, catalog: Catalog, choice: Choice, pr
                 let (kind, answer): (str, str) = match outcome {
                     .Done(said) => ("done", said.clone()),
                     .MaxTurns => ("max_turns", ""),
-                    .Interrupted => ("interrupted", ""),
+                    .Interrupted | .Steered => ("interrupted", ""),
                     .Failed(why) => ("failed", why.clone()),
                 }
                 "{\"session\":${quote(session.id)},\"outcome\":\"$kind\",\"answer\":${quote(answer)},\"promptTokens\":${session.prompt_tokens},\"completionTokens\":${session.completion_tokens}}"

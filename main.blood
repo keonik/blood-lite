@@ -242,7 +242,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
             return 2
         }
         let client = client_config()
-        provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.Unaudited, http.Client.Reactor(client), std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
+        provide { std.sys.Host, std.tasks.PoolTasks, Mailbox.Empty, http.DnsLookup, tls.Unaudited, http.Client.Reactor(client), std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
             for i in 0..catalog.providers.len() {
                 if catalog.providers[i].kind != .OpenAi { continue }
                 let listed = fetch_models(catalog.providers[i].base_url, catalog.providers[i].api_key)
@@ -268,7 +268,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
             } else {
                 let echo = args.prompt.is_none()
                 provide { Model.Http(move choice, echo, false) } {
-                    run(args, home, catalog)
+                    if echo { provide { Mailbox.Plain } { run(args, home, catalog) } } else { run(args, home, catalog) }
                 }
             }
         }
@@ -459,7 +459,7 @@ priv fn prepare(work: Workspace, mut session: Session, typed: str) -> str needs 
     prompt
 }
 
-priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tasks, Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } {
+priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tasks, Model, Mailbox, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } {
     try {
         let Setup { work, session, policy } = provide { Approver.Tty, Interrupt.Signal } { set_up(args, home, catalog)? }
         if args.prompt is .Some(task) {
@@ -495,7 +495,7 @@ priv fn run_screen(args: Args, home: str, move catalog: Catalog, move choice: Ch
         provide { std.sys.Stdio.ToScreen(move output, waker) } {
             scope {
                 let worker = fork { serve_model(requests, cancels, reply_sink, .Some(waker)) }
-                let ended = provide { Waiter.Screen, Model.Worker(move choice, true, move request_sink, move cancel_sink, move replies), Interrupt.Screen, Approver.Screen, Observer.Screen } {
+                let ended = provide { Waiter.Screen, Model.Worker(move choice, true, move request_sink, move cancel_sink, move replies), Interrupt.Screen, Mailbox.Screen, Approver.Screen, Observer.Screen } {
                     session_on_screen(args, home, catalog, mut id)
                 }
                 std.tasks.Task.join_ok(move worker)
@@ -510,7 +510,7 @@ priv fn run_screen(args: Args, home: str, move catalog: Catalog, move choice: Ch
     status
 }
 
-priv fn session_on_screen(args: Args, home: str, catalog: Catalog, mut id: str) -> u8 needs { blood_lite.TreeSys, std.tasks.Tasks, Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
+priv fn session_on_screen(args: Args, home: str, catalog: Catalog, mut id: str) -> u8 needs { blood_lite.TreeSys, std.tasks.Tasks, Screen, Model, Approver, Interrupt, Mailbox, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } {
     try {
         let first = Model.choice()
         Screen.describe(first.model, args.permissions, "", first.window)
@@ -557,10 +557,22 @@ priv fn describe(work: Workspace, session: Session, policy: Policy) needs { Scre
     Screen.attached(session.attach.len())
 }
 
-priv fn converse(mut work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { blood_lite.TreeSys, std.tasks.Tasks, Screen, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+priv fn converse(mut work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { blood_lite.TreeSys, std.tasks.Tasks, Screen, Model, Approver, Interrupt, Mailbox, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let unfinished = false
+    let owed: Option<Status> = .None
     while true {
         describe(work, session, policy)
-        let .Some(typed) = Screen.prompt() else { break }
+        let sent = Mailbox.take()
+        let typed: str = if sent is .Some(letter) {
+            letter.text.clone()
+        } else if unfinished {
+            ""
+        } else {
+            if owed is .Some(status) { Screen.status(status) }
+            owed = .None
+            Screen.prompt() ?? "/quit"
+        }
+        if typed == "/quit" { break }
         let command = parse_command(typed)
         if command is .Some(c) {
             if is_command(c.name) {
@@ -569,16 +581,19 @@ priv fn converse(mut work: Workspace, mut session: Session, mut policy: Policy, 
             }
         }
         let prompt = prepare(work, mut session, typed)
-        if prompt.is_empty() { continue }
         if command is .Some(c) {
             if prompt == typed {
                 Screen.note("there is no command ${c.name}; /help lists them")
-                continue
+                prompt = ""
             }
         }
+        if prompt.is_empty() && !unfinished { continue }
         Screen.status(.Working)
         let outcome = run_turn(mut session, mut policy, prompt, work.system, max_turns, Model.choice().window)?
-        Screen.status(turn_status(outcome, max_turns))
+        unfinished = outcome is .Steered
+        if unfinished { continue }
+        if outcome is .Interrupted || outcome is .Failed(_) { Mailbox.give_back() }
+        owed = .Some(turn_status(outcome, max_turns))
         report(outcome, max_turns)
     }
 }
@@ -971,8 +986,8 @@ priv fn build_policy(args: Args, cwd: str, home: str) -> Policy needs { Approver
     policy
 }
 
-priv fn turn(mut session: Session, mut policy: Policy, prompt: str, system: str, max_turns: u64) -> Outcome needs { std.tasks.Tasks, Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
-    provide { Interrupt.Signal, Approver.Tty, Observer.Lines } {
+priv fn turn(mut session: Session, mut policy: Policy, prompt: str, system: str, max_turns: u64) -> Outcome needs { std.tasks.Tasks, Model, Mailbox, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+    provide { Interrupt.Signal, Interrupt.Mail, Approver.Tty, Observer.Lines } {
         run_turn(mut session, mut policy, prompt, system, max_turns, Model.choice().window)?
     }
 }
@@ -982,6 +997,7 @@ priv fn report(outcome: Outcome, max_turns: u64) needs { std.sys.Stdio } {
         .Done(_) => {},
         .MaxTurns => std.sys.Stdio.eprintln("blood-lite: stopped after $max_turns turns"),
         .Interrupted => std.sys.Stdio.eprintln("blood-lite: interrupted"),
+        .Steered => {},
         .Failed(why) => std.sys.Stdio.eprintln("blood-lite: $why"),
     }
 }
@@ -993,7 +1009,7 @@ priv fn report_usage(session: Session) needs { std.sys.Stdio } {
     }
 }
 
-priv fn one_shot(mut session: Session, mut policy: Policy, task: str, system: str, max_turns: u64) -> u8 needs { std.tasks.Tasks, Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+priv fn one_shot(mut session: Session, mut policy: Policy, task: str, system: str, max_turns: u64) -> u8 needs { std.tasks.Tasks, Model, Mailbox, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
     report_status(.Working)
     let outcome = turn(mut session, mut policy, task, system, max_turns)?
     report_status(turn_status(outcome, max_turns))
@@ -1009,16 +1025,27 @@ priv fn one_shot(mut session: Session, mut policy: Policy, task: str, system: st
     }
 }
 
-priv fn repl(work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) -> u8 needs { std.tasks.Tasks, Model, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } fails { std.sys.IoError } {
+priv fn repl(work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) -> u8 needs { std.tasks.Tasks, Model, Mailbox, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } fails { std.sys.IoError } {
     let pending = std.bytes.Bytes.new()
     report_status(.Clear)
+    let unfinished = false
+    let owed: Option<Status> = .None
     while true {
-        std.sys.Stdio.write_out(std.bytes.of_str("> "))?
-        let line = read_line(mut pending)?
+        let sent = Mailbox.take()
+        let line: Option<str> = if sent is .Some(letter) {
+            .Some(letter.text.clone())
+        } else if unfinished {
+            .Some("")
+        } else {
+            if owed is .Some(status) { report_status(status) }
+            owed = .None
+            std.sys.Stdio.write_out(std.bytes.of_str("> "))?
+            read_line(mut pending)?
+        }
         let .Some(text) = line else { break }
         let prompt = text.trim().clone()
         if prompt == "exit" || prompt == "quit" { break }
-        if prompt.is_empty() { continue }
+        if prompt.is_empty() && !unfinished { continue }
         if parse_command(prompt) is .Some(command) {
             if command.name == "/model" && !command.arg.is_empty() {
                 let choice = work.catalog.resolve(command.arg)
@@ -1029,10 +1056,13 @@ priv fn repl(work: Workspace, mut session: Session, mut policy: Policy, max_turn
             }
         }
         let asked = provide { Interrupt.Signal } { prepare(work, mut session, prompt) }
-        if asked.is_empty() { continue }
+        if asked.is_empty() && !unfinished { continue }
         report_status(.Working)
         let outcome = turn(mut session, mut policy, asked, work.system, max_turns)?
-        report_status(turn_status(outcome, max_turns))
+        unfinished = outcome is .Steered
+        if unfinished { continue }
+        if outcome is .Interrupted || outcome is .Failed(_) { Mailbox.give_back() }
+        owed = .Some(turn_status(outcome, max_turns))
         report(outcome, max_turns)
     }
     report_usage(session)
@@ -1061,7 +1091,7 @@ priv fn session_header(session: Session, cwd: str) -> str needs { std.sys.Clock 
     "{\"type\":\"session\",\"version\":3,\"id\":${quote(session.id)},\"timestamp\":${quote(std.time.format_rfc3339(std.sys.Clock.wall()))},\"cwd\":${quote(cwd)}}"
 }
 
-priv fn run_json(args: Args, home: str, move catalog: Catalog, move choice: Choice) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, http.Client } {
+priv fn run_json(args: Args, home: str, move catalog: Catalog, move choice: Choice) -> u8 needs { Mailbox, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, http.Client } {
     let cwd: str = try { std.sys.Fs.resolve(".")? } catch { std.sys.IoError { .. } => "." }
     provide { Observer.Json } {
         provide { std.sys.Stdio.Json } {
@@ -1072,7 +1102,7 @@ priv fn run_json(args: Args, home: str, move catalog: Catalog, move choice: Choi
     }
 }
 
-priv fn json_run(args: Args, home: str, catalog: Catalog, cwd: str) -> u8 needs { std.tasks.Tasks, Model, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
+priv fn json_run(args: Args, home: str, catalog: Catalog, cwd: str) -> u8 needs { std.tasks.Tasks, Model, Mailbox, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
     try {
         let Setup { work, session, policy } = provide { Approver.Tty, Interrupt.Signal } { set_up(args, home, catalog)? }
         Observer.line(session_header(session, cwd))

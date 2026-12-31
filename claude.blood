@@ -8,6 +8,8 @@ pub enum ClaudeEvent {
     ToolUse(ToolCall)
     ToolResult(str, str)
     Finished(str, bool, u64, u64)
+    Delivered(str)
+    Cancelled(str, bool)
 }
 
 priv fn content_text(at: std.json.Cursor) -> str fails { std.json.Bad } {
@@ -37,6 +39,12 @@ priv fn read_line_events(line: str, mut events: Vec<ClaudeEvent>) fails { std.js
         let what = text_field(delta, "type")
         if what == "text_delta" { events.push(ClaudeEvent.Delta(text_field(delta, "text"))) }
         if what == "thinking_delta" { events.push(ClaudeEvent.Thought(text_field(delta, "thinking"))) }
+    } else if kind == "control_response" {
+        let response = root.field("response")?
+        let done = if response.get_field("response")? is .Some(inner) { inner.bool_or("cancelled", false)? } else { false }
+        events.push(ClaudeEvent.Cancelled(text_field(response, "request_id"), done))
+    } else if kind == "user" && root.bool_or("isReplay", false)? {
+        events.push(ClaudeEvent.Delivered(text_field(root, "uuid")))
     } else if kind == "assistant" || kind == "user" {
         let content = root.field("message")?.field("content")?
         if !(content.kind()? is .Array) { return }
@@ -117,7 +125,7 @@ pub fn claude_rules(policy: Policy) -> (Vec<str>, Vec<str>) {
 }
 
 pub fn claude_args(choice: Choice, policy: Policy, resume: str, context: str) -> Vec<str> {
-    let args: Vec<str> = ["-u", "BLOOD_LITE_API_KEY", choice.command.clone(), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--setting-sources", "user", "--permission-mode", claude_mode(policy.mode)]
+    let args: Vec<str> = ["-u", "BLOOD_LITE_API_KEY", choice.command.clone(), "-p", "--input-format", "stream-json", "--replay-user-messages", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--setting-sources", "user", "--permission-mode", claude_mode(policy.mode)]
     let (allow, deny) = claude_rules(policy)
     if allow.len() > 0 {
         args.push("--allowedTools")
@@ -164,6 +172,34 @@ struct Turn {
     answer: str = ""
     failed: str = ""
     finished: bool = false
+    stamp: u64 = 0
+    given: Vec<Letter> = []
+}
+
+pub fn claude_input(text: str, uuid: str) -> str {
+    "{\"type\":\"user\",\"uuid\":${quote(uuid)},\"session_id\":\"\",\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":${quote(text)}}]}}\n"
+}
+
+priv fn claude_cancel(uuid: str) -> str {
+    "{\"type\":\"control_request\",\"request_id\":${quote(uuid)},\"request\":{\"subtype\":\"cancel_async_message\",\"message_uuid\":${quote(uuid)}}}\n"
+}
+
+priv fn given_letter(turn: Turn, uuid: str) -> Option<Letter> {
+    for letter in turn.given {
+        if letter_uuid(turn.stamp, letter.id) == uuid { return .Some(letter.clone()) }
+    }
+    .None
+}
+
+priv fn pass_mail(mut turn: Turn, mut child: std.sys.IoChild) needs { Mailbox, std.sys.Process, std.sys.Clock } {
+    for letter in Mailbox.hand_over() {
+        let _ = try child.write_all(std.bytes.of_str(claude_input(letter.text, letter_uuid(turn.stamp, letter.id))))
+        turn.given.push(letter.clone())
+        turn.finished = false
+    }
+    for id in Mailbox.recalled() {
+        let _ = try child.write_all(std.bytes.of_str(claude_cancel(letter_uuid(turn.stamp, id))))
+    }
 }
 
 priv fn flush(mut session: Session, mut turn: Turn) needs { Observer, std.sys.Fs } fails { std.sys.IoError } {
@@ -181,7 +217,7 @@ priv fn apply(
     event: ClaudeEvent,
     echo: bool,
     window: u64,
-) needs { Observer, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+) needs { Observer, Mailbox, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     match event {
         .Session(id) => session.claude_id = id.clone(),
         .Delta(text) => {
@@ -205,10 +241,31 @@ priv fn apply(
         },
         .Finished(answer, failed, sent, made) => {
             turn.finished = true
-            if failed { turn.failed = answer.clone() } else { turn.answer = answer.clone() }
+            turn.failed = if failed { answer.clone() } else { "" }
+            turn.answer = if failed { "" } else { answer.clone() }
             session.prompt_tokens += sent
             session.completion_tokens += made
             Observer.context(sent, window)
+        },
+        .Delivered(uuid) => {
+            if given_letter(turn, uuid) is .Some(letter) {
+                flush(mut session, mut turn)?
+                turn.given.retain { l => l.id != letter.id }
+                Mailbox.settle(letter.id, true)
+                let said = user_message(letter.text)
+                Observer.user(said)
+                session.add(move said)?
+            }
+        },
+        .Cancelled(uuid, done) => {
+            if given_letter(turn, uuid) is .Some(letter) {
+                if done {
+                    turn.given.retain { l => l.id != letter.id }
+                    Mailbox.settle(letter.id, false)
+                } else {
+                    std.sys.Stdio.eprintln("blood-lite: too late to take that back; Claude Code already has it")
+                }
+            }
         },
     }
 }
@@ -266,10 +323,11 @@ priv fn follow_claude(
     mut errors: std.bytes.Bytes,
     echo: bool,
     window: u64,
-) -> bool needs { Observer, Interrupt, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+) -> bool needs { Observer, Interrupt, Mailbox, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let pending = std.bytes.Bytes.new()
     let exited = false
     let quiet: u64 = 0
+    let open = true
     while true {
         let n: u64 = try { child.read_stdout_within(mut pending, 20_000_000)? } catch { std.sys.IoError { .. } => 0 }
         let m: u64 = try { child.read_stderr_within(mut errors, 0)? } catch { std.sys.IoError { .. } => 0 }
@@ -285,6 +343,14 @@ priv fn follow_claude(
             }
         }
         if Interrupt.pending() { return true }
+        if open {
+            if turn.finished && turn.given.is_empty() {
+                child.close_stdin()
+                open = false
+            } else {
+                pass_mail(mut turn, mut child)
+            }
+        }
         if exited {
             quiet = if n + m == 0 { quiet + 1 } else { 0 }
             if quiet >= 3 { break }
@@ -304,7 +370,7 @@ pub fn claude_turn(
     context: str,
     choice: Choice,
     echo: bool,
-) -> Outcome needs { Observer, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+) -> Outcome needs { Observer, Interrupt, Mailbox, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let asked = claude_prompt(session, prompt)
     let args = claude_args(choice, policy, session.claude_id, context)
     let typed = Message { role: "user", content: prompt.clone(), images: std.mem.replace(mut session.attach, []) }
@@ -315,10 +381,8 @@ pub fn claude_turn(
     let options = std.sys.SpawnOptions.piped()
     options.own_group = true
     let child = std.sys.spawn_io(cmd, options)?
-    let sent = try child.write_all(std.bytes.of_str(asked))
-    child.close_stdin()
-
-    let turn = Turn {}
+    let turn = Turn { stamp: std.time.wall_ns().to_u64() }
+    let sent = try child.write_all(std.bytes.of_str(claude_input(asked, letter_uuid(turn.stamp, 0))))
     let errors = std.bytes.Bytes.new()
     let followed = try follow_claude(mut session, mut turn, mut child, mut errors, echo, choice.window)
     if followed is .Ok(true) { stop_tree(mut child) }

@@ -86,7 +86,7 @@ pub fn load_project_grants(
         }
         std.sys.Stdio.eprintln("blood-lite: $file asks for these permissions:\n${printable(raw.view_of())}")
         let answer = Approver.ask("blood-lite: trust this project's permission file?\n  [y]es / [n]o")
-        if answer is .No {
+        let .Yes = answer else {
             std.sys.Stdio.eprintln("blood-lite: not trusted; ignoring it")
             return false
         }
