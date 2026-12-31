@@ -54,6 +54,14 @@ pub fn without_own_skills(context: str, home: str) -> str {
     std.text.join(kept, "\n")
 }
 
+pub fn with_system(system: str, messages: [Message]) -> Vec<Message> {
+    let all: Vec<Message> = [Message { role: "system", content: system.clone() }]
+    for i in 0..messages.len {
+        all.push(messages[i].clone())
+    }
+    all
+}
+
 pub fn run_turn(
     mut session: Session,
     mut policy: Policy,
@@ -80,13 +88,13 @@ pub fn run_turn(
     let spawned: u64 = 0
     for turn in 0..max_turns {
         if Interrupt.pending() || !make_room(mut session, system, window)? { return .Interrupted }
-        let history: Vec<Message> = [Message { role: "system", content: system.clone() }]
-        for m in session.messages {
-            history.push(m.clone())
-        }
         let sent = request_bytes(system, session.messages)
         Observer.context(session.meter.estimate(sent), window)
-        let reply = complete_patiently(history)
+        let reply = complete_patiently(with_system(system, session.messages))
+        while reply.too_large && !Interrupt.pending() && lighten(mut session)? {
+            sent = request_bytes(system, session.messages)
+            reply = complete_patiently(with_system(system, session.messages))
+        }
         if reply.prompt_tokens > 0 {
             session.meter = Meter { tokens: reply.prompt_tokens, bytes: sent }
             session.prompt_tokens += reply.prompt_tokens

@@ -10,6 +10,7 @@ pub struct Reply {
     pub cached_tokens: u64 = 0
     pub error: str = ""
     pub retryable: bool = false
+    pub too_large: bool = false
     pub retry_after: str = ""
     pub interrupted: bool = false
 }

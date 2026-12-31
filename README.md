@@ -284,6 +284,10 @@ The model can open images itself with `read`, under the same permissions, secret
 any other file, links included. Files over 50 MB or 20,000 pixels a side are refused. If the model
 takes only text, `read` says so and shows nothing. With the sandbox on, `sips` runs inside it.
 
+A request carries at most 20 MB of images. Past that the oldest are left out until 10 MB remain, and the
+model is told to read them again if it needs them. If the server still says the request is too large
+(HTTP 413), Blood Lite leaves out more, then cuts old tool outputs, and asks again.
+
 ## Thinking levels
 
 `/thinking`, `--thinking L`, a `model:level` name, Shift+Tab, or `"thinking"` in `settings.json`
