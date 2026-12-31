@@ -23,6 +23,7 @@ pub struct Policy {
     pub asker: str = ""
     pub sandbox: Sandbox = Sandbox {}
     pub pick: ToolPick = ToolPick {}
+    pub project_skills: Vec<Skill> = []
 }
 
 pub enum Verdict {
@@ -386,6 +387,18 @@ pub fn gate_extra(
     Gated { allowed: true }
 }
 
+priv fn changed_skill(policy: Policy, named: Vec<str>) -> Option<str> needs { std.sys.Fs } {
+    if policy.project_skills.len() == 0 { return .None }
+    for word in named {
+        if word.is_empty() { continue }
+        let path = canonical(policy.cwd, word)
+        for skill in policy.project_skills {
+            if (path == skill.leads || path == canonical("/", skill.path)) && !still_trusted(skill) { return .Some(skill.path.clone()) }
+        }
+    }
+    .None
+}
+
 pub fn gate(
     mut policy: Policy,
     mut session: Session,
@@ -414,6 +427,10 @@ pub fn gate(
             reads = true
             remember = if problem.path.is_empty() { subject.trim().clone() } else { problem.path.clone() }
         }
+    }
+    let named: Vec<str> = if !bash { [path.clone()] } else { split_words(subject).list }
+    if (bash || reading) && changed_skill(policy, named) is .Some(file) {
+        verdict = Verdict.Deny("$file changed since the user trusted it as a skill; they have to start blood-lite again to look at it")
     }
 
     let allowed = false

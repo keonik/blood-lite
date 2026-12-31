@@ -8,7 +8,12 @@ pub struct Skill {
     pub project: bool = false
     pub real: str = ""
     pub stamp: str = ""
+    pub place: str = ""
+    pub digest: str = ""
+    pub leads: str = ""
 }
+
+const PROJECT_PLACES: [str; 3] = [".blood-lite/skills", ".agents/skills", ".claude/skills"]
 
 pub struct Template {
     pub name: str
@@ -137,18 +142,21 @@ priv fn scan_skills(mut scan: Scan, dir: str, depth: u64, project: bool, root: s
             if depth > 0 { scan_skills(mut scan, child, depth - 1, project, root) }
             continue
         }
-        let skill = if cached(scan.cache, file, stamp) is .Some(known) {
+        let old: Option<Skill> = if project { .None } else { cached(scan.cache, file, stamp) }
+        let skill = if old is .Some(known) {
             known.clone()
         } else {
             let .Some(text) = text_of(file) else { continue }
-            scan.read += 1
+            if !project { scan.read += 1 }
             let fresh = read_skill(file, name, text)
+            if project { fresh.digest = content_hash(std.bytes.of_str(text).view_of()) }
             fresh.real = canonical(root, child)
+            if project { fresh.leads = canonical(root, file) }
             fresh.stamp = stamp.clone()
             fresh
         }
         skill.project = project
-        scan.seen.push(skill.clone())
+        if !project { scan.seen.push(skill.clone()) }
         if skill.description.is_empty() { continue }
         let taken = false
         for old in scan.found {
@@ -211,16 +219,48 @@ pub fn load_skills(home: str, dirs: [str], sources: [str]) -> Vec<Skill> needs {
             scan_skills(mut scan, std.path.join(home, ".claude/skills"), 2, false, root)
         } else if source == "agents" {
             scan_skills(mut scan, std.path.join(home, ".agents/skills"), 2, false, root)
-        } else if source == "project" {
-            for d in 0..dirs.len {
-                if dirs[d] != home { scan_skills(mut scan, std.path.join(dirs[d], ".claude/skills"), 2, true, root) }
-            }
-        } else {
+        } else if source != "project" {
             scan_skills(mut scan, expand_home(source, home), 2, false, root)
         }
     }
     if scan.read > 0 || scan.seen.len() != had { write_index(index, scan.seen) }
     scan.found.clone()
+}
+
+pub fn load_project_skills(home: str, dirs: [str]) -> Vec<Skill> needs { std.sys.Fs } {
+    let out: Vec<Skill> = []
+    if dirs.len == 0 { return out }
+    for d in 0..dirs.len {
+        if dirs[d] == home { continue }
+        for place in PROJECT_PLACES {
+            let scan = Scan { cache: [] }
+            let dir = std.path.join(dirs[d], place)
+            scan_skills(mut scan, dir, 2, true, dirs[dirs.len - 1])
+            for skill in scan.found {
+                let kept = skill.clone()
+                kept.place = dir.clone()
+                out.push(move kept)
+            }
+        }
+    }
+    out
+}
+
+pub fn beside_own(own: [Skill], project: [Skill]) -> (Vec<Skill>, Vec<Skill>) {
+    let all: Vec<Skill> = []
+    let shadowed: Vec<Skill> = []
+    for i in 0..own.len { all.push(own[i].clone()) }
+    for i in 0..project.len {
+        let taken = false
+        let same = false
+        for old in all {
+            if lower_case(old.name) != lower_case(project[i].name) { continue }
+            taken = true
+            same = same || old.real == project[i].real || old.project
+        }
+        if !taken { all.push(project[i].clone()) } else if !same { shadowed.push(project[i].clone()) }
+    }
+    (all, shadowed)
 }
 
 pub fn skills_within(skills: [Skill], root: str, box: Sandbox) -> Vec<Skill> needs { std.sys.Fs, std.sys.Stdio } {

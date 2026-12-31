@@ -47,7 +47,7 @@ The result is `./blood-lite`, one file you can put anywhere on your `PATH`. The 
 [Blood](https://github.com/anomalyco/blood) in `~/.blood` and makes this version your default; add
 the `export PATH` line to `~/.zshrc` to keep `blood` on your `PATH`. `package.blood` pins the same
 version, so a newer default still builds Blood Lite with 0.0.27. `BLOOD_CC` makes the build use Apple's clang,
-whatever other clang is first on `PATH`. `blood test` runs the 211 tests, with no model or `claude`
+whatever other clang is first on `PATH`. `blood test` runs the 218 tests, with no model or `claude`
 needed. `scripts/check-setup.sh` runs the block above from an empty `HOME`, and so does CI.
 
 ## Connect a model
@@ -245,7 +245,7 @@ file is read, but `yolo` or a command you allow can read it, as it can anything 
 ## Skills and prompt templates
 
 Skills are `SKILL.md` files under `~/.blood-lite/skills`, `~/.claude/skills`, `~/.agents/skills`
-and the project's `.claude/skills`. By default **only their names** go into the system prompt, one
+and, once you trust them, the project's own (below). By default **only their names** go into the system prompt, one
 line per folder, and the model reads the rest with `read` when a task matches.
 
 | 69 skills installed, 43 offered | tokens added to each request |
@@ -268,10 +268,26 @@ overrides it for a run. `/skills` lists what is offered and why the rest is not,
 cost; `/skills off NAME`, `on NAME` or a mode changes it for the session. `/skill:name args` loads
 any skill directly. `disable-model-invocation: true` offers one only that way.
 
+**A project's skills** are in `.blood-lite/skills`, `.agents/skills` and `.claude/skills`, from the
+folder you are in up to the repository's root. Whoever wrote the repository wrote them, so nothing of
+theirs reaches the model until you say yes. Blood Lite lists them with their descriptions and asks
+once, and says where a skill that is a link leads. It asks again when a `SKILL.md` is added or changes;
+other files in a skill's folder are not checked. The answer is kept in `~/.blood-lite/trusted.json`.
+
+- `-p`, JSON, RPC and `serve` cannot ask. They leave untrusted skills out and say so.
+- `--approve` (`-a`) trusts them for one run. It does not cover the project's permission file, which
+  still needs your yes. `--no-approve` (`-na`) ignores both, even if you trust them.
+- If a trusted `SKILL.md` changes while you work, `/skill:name` and the model's `read` of it are refused
+  until you start again and look at it. The same goes for a command that names the file. Claude Code
+  opens files itself, so there the check is only made at the start.
+- A skill that leads to a file that looks like a secret is always left out.
+- If you have a skill of the same name, yours is used, and a line says the project's was left out.
+- To never be asked, leave `"project"` out of `skills.sources`.
+
 A template is `~/.blood-lite/prompts/name.md` or `.blood-lite/prompts/name.md` in the project,
 called as `/name args`, with pi's `$1`, `$@`, `$ARGUMENTS`, `${1:-default}` and `${@:2}`. A user
-template wins over a project one. Templates and skills also work with `-p`. A project's own come
-with the repository and are not behind a trust prompt, like `AGENTS.md`.
+template wins over a project one. Templates and skills also work with `-p`. A project's templates are
+not behind the trust question: they do nothing until you type their name. Nor is `AGENTS.md`.
 
 ## Images
 
@@ -322,6 +338,7 @@ blood-lite -p -t read --no-session 'where is the port set?'
 | `-nt`, `-nbt` | No tools; no built-in tools, only extensions, MCP and child agents |
 | `--system-prompt`, `--append-system-prompt` | Text, or `@file` for a file. Claude Code keeps its own prompt and gets yours after it |
 | `--list-models [TEXT]` | Print the models and exit |
+| `-a`, `-na` | Trust, or ignore, [a project's skills](#skills-and-prompt-templates) for this run |
 | `--provider`, `-ns`, `-nc` | A provider for `--model`; no skills; no context files |
 
 A tool that is turned off is not offered to the model, and a call to it is refused. As soon as one is
@@ -556,7 +573,7 @@ pi 1.2.0, from its documentation.
 | OpenAI-compatible providers, `/model`, per-model window | partial | no Anthropic or Google APIs, no `modelOverrides`, `!command` keys or Ctrl+P cycling |
 | Subscriptions and `/login` | partial | Claude through `claude -p` only |
 | Thinking levels | have | no per-level token budgets |
-| Skills | partial | no `.agents/skills` in the project, no `/reload`; adds selection and names-only mode |
+| Skills | partial | no `/reload`; asks again when a trusted project skill changes; adds selection and names-only mode |
 | Prompt templates | have | no `/reload` |
 | Sessions, resume, `/tree`, `/fork`, `/clone` | partial | no search, rename or delete in the picker; no branch summaries |
 | `/export` | partial | HTML and Markdown; no JSONL, `/share` or `/import` |
@@ -752,9 +769,9 @@ with their paths, global first and nearest last. The cap is 32 KB (less for a sm
 nearest files get the room first, and truncation is stated in the prompt. Outside a repository only
 the working directory is searched.
 
-What comes with a project is judged by where it leads. Its `AGENTS.md`, `CLAUDE.md`, skills, prompts and
+What comes with a project is judged by where it leads. Its `AGENTS.md`, `CLAUDE.md`, prompts and
 `permissions.json` may be links inside the project. One that leads out of it, or to a file that looks
-like a secret, is left out, and a line says so. `~/.blood-lite/AGENTS.md` is yours and may lead anywhere.
+like a secret, is left out, and a line says so. Skills are asked about [instead](#skills-and-prompt-templates). `~/.blood-lite/AGENTS.md` is yours and may lead anywhere.
 
 ## Context trimming
 

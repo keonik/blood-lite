@@ -116,7 +116,7 @@ test "skills and templates: found, preferred, offered and expanded" {
         std.sys.write_text("/p/.blood-lite/prompts/review.md", "the project's, which loses")?
         std.sys.write_text("/p/.blood-lite/prompts/ship.md", "Ship $$@ now.")?
         let all: [str; 4] = ["blood-lite", "claude", "agents", "project"]
-        let skills = load_skills("/h", ["/p"], all)
+        let (skills, _) = beside_own(load_skills("/h", ["/p"], all), load_project_skills("/h", ["/p"]))
         assert skills.len() == 3
         assert skills[0].description == "Tidies things. Use when untidy."
         assert skills[1].name == "hid" && skills[1].hidden
@@ -129,12 +129,12 @@ test "skills and templates: found, preferred, offered and expanded" {
         assert names.contains("- /h/.claude/skills: tidy") && names.contains("- /p/.claude/skills: local")
         assert !names.contains("Tidies") && skill_section(skills, .Off).is_empty()
         assert std.sys.Fs.read_text("/h/.blood-lite/cache/skills.json")?.contains("Tidies")
-        assert load_skills("/h", ["/p"], all).len() == 3
+        assert load_skills("/h", ["/p"], all).len() == 2
         std.sys.write_text("/h/.claude/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: Tidies much more than before.\n---\n")?
         assert load_skills("/h", ["/p"], all)[0].description == "Tidies much more than before."
         std.sys.write_text("/h/.claude/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: Tidies things. Use when untidy.\n---\n# Tidy\nSweep.")?
         let only: [str; 1] = ["project"]
-        assert load_skills("/h", ["/p"], only).len() == 1
+        assert load_skills("/h", ["/p"], only).len() == 0
         let templates = load_templates("/h", "/p")
         assert templates.len() == 2
         assert templates[0].description == "[focus] Review"

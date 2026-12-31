@@ -62,6 +62,87 @@ pub fn printable(raw: [u8]) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
+pub enum Trust {
+    Ask
+    Given
+    Refused
+}
+
+const SKILLS_SHOWN: u64 = 20
+
+priv fn on_one_line(text: str, most: u64) -> str {
+    let flat = printable(std.bytes.of_str(text.replace("\n", " ")).view_of())
+    if flat.len() <= most { flat } else { "${flat[0..flat.floor_char_boundary(most)]}..." }
+}
+
+pub fn skills_digest(skills: [Skill], place: str) -> str {
+    let lines: Vec<str> = []
+    for i in 0..skills.len {
+        if skills[i].place == place { lines.push("${skills[i].digest} ${quote(skills[i].path)}") }
+    }
+    content_hash(std.bytes.of_str(std.text.join(lines, "\n")).view_of())
+}
+
+pub fn still_trusted(skill: Skill) -> bool needs { std.sys.Fs } {
+    try {
+        let raw = std.sys.Fs.read(skill.path)?
+        content_hash(std.bytes.of_str(std.text.from_utf8_lossy(raw.view_of())).view_of()) == skill.digest
+    } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn trusted_skills(
+    skills: Vec<Skill>,
+    trust: Trust,
+    can_ask: bool,
+    root: str,
+    store: str,
+) -> Vec<Skill> needs { Approver, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if skills.len() == 0 || trust is .Given { return skills.clone() }
+    let known = approvals(store)
+    let places: Vec<str> = []
+    let new_places: Vec<str> = []
+    for skill in skills {
+        if places.contains(skill.place.clone()) { continue }
+        places.push(skill.place.clone())
+        let digest = skills_digest(skills, skill.place)
+        let approved = false
+        for old in known {
+            if old.path == skill.place && old.hash == digest { approved = true }
+        }
+        if !approved || trust is .Refused { new_places.push(skill.place.clone()) }
+    }
+    let fine: Vec<Skill> = []
+    let strange: Vec<Skill> = []
+    for skill in skills {
+        if new_places.contains(skill.place.clone()) { strange.push(skill.clone()) } else { fine.push(skill.clone()) }
+    }
+    if strange.len() == 0 { return fine }
+    let count: str = if strange.len() == 1 { "1 skill" } else { "${strange.len()} skills" }
+    if trust is .Refused || !can_ask {
+        let how: str = if trust is .Refused { "" } else { ": not trusted, or changed since (run blood-lite here once to look at them, or add --approve)" }
+        std.sys.Stdio.eprintln("blood-lite: left out $count of this project$how")
+        return fine
+    }
+    let shown: str = "blood-lite: this project brings $count, new or changed since you last looked:"
+    for i in 0..std.num.min(strange.len(), SKILLS_SHOWN) {
+        let skill = strange[i].clone()
+        let straight = skill.leads == std.path.join(skill.real, "SKILL.md") && below(root, skill.leads).is_some()
+        let away: str = if straight { "" } else { ", leads to ${on_one_line(skill.leads, 200)}" }
+        shown.push("\n  ${on_one_line(skill.name, 60)}: ${on_one_line(skill.description, 160)}\n    (${on_one_line(skill.path, 200)}$away)")
+    }
+    if strange.len() > SKILLS_SHOWN { shown.push("\n  and ${strange.len() - SKILLS_SHOWN} more, in ${on_one_line(std.text.join(new_places, ", "), 400)}") }
+    std.sys.Stdio.eprintln(shown)
+    let answer = Approver.ask("blood-lite: trust this project's skills? They tell the model what to do.\n  [y]es / [n]o")
+    let .Yes = answer else {
+        std.sys.Stdio.eprintln("blood-lite: not trusted; left out")
+        return fine
+    }
+    for place in new_places {
+        approve(store, place, skills_digest(skills, place))?
+    }
+    skills.clone()
+}
+
 pub fn load_project_grants(
     mut policy: Policy,
     file: str,

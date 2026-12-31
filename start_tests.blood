@@ -63,7 +63,7 @@ test "start: a project's skills, prompts and permission file are judged by where
             std.sys.Fs.make_dir_all("/w/r/.blood-lite/prompts")?
             std.sys.Fs.symlink("/h/.aws/credentials", "/w/r/.claude/skills/away/SKILL.md")?
             std.sys.write_text("/w/r/.claude/skills/home/SKILL.md", "---\ndescription: ours\n---\nours")?
-            let skills = skills_within(load_skills("/h", ["/w/r"], ["project"]), "/w/r", Sandbox {})
+            let skills = skills_within(load_project_skills("/h", ["/w/r"]), "/", Sandbox {})
             assert skills.len() == 1 && skills[0].name == "home"
             std.sys.Fs.symlink("/h/diary.md", "/w/r/.blood-lite/prompts/away.md")?
             std.sys.write_text("/w/r/.blood-lite/prompts/ours.md", "ours")?
