@@ -86,10 +86,11 @@ pub fn claude_mode(mode: Mode) -> str {
     }
 }
 
-const SECRET_GLOBS: [str; 13] = [
+const SECRET_GLOBS: [str; 17] = [
     "//**/.env*", "//**/*.pem", "//**/*.key", "//**/id_*", "//**/.netrc", "//**/.ssh/**",
-    "//**/.aws/**", "//**/Keychains/**", "//**/.config/**/*token*", "//**/.config/**/*key*",
-    "//**/.pi/agent/models.json", "//**/.blood-lite/models.json", "//**/.blood-lite/mcp.json",
+    "//**/.aws/**", "//**/Keychains/**", "//**/*.keychain", "//**/*.keychain-db", "//**/.config/**/*token*", "//**/.config/**/*key*",
+    "//**/.pi/*/models.json", "//**/.blood-lite/models.json", "//**/.blood-lite/mcp.json",
+    "//**/.blood-light/models.json", "//**/.blood-light/mcp.json",
 ]
 
 pub fn claude_rules(policy: Policy) -> (Vec<str>, Vec<str>) {

@@ -181,8 +181,8 @@ rules at the start of each turn:
   through an allowed command, `python3 -c 'open(".env")'` reads the file.
 - Claude Code's own idea of a read-only command and of `acceptEdits` differs from ours: it decides
   what runs without asking.
-- The secret list is matched by Claude Code, by name and case-sensitively. It also denies secrets
-  in `yolo`, where Blood Lite itself would not.
+- The secret list is matched by Claude Code, by name and in either case of letters. It also denies
+  secrets in `yolo`, where Blood Lite itself would not.
 - Extensions, their hooks and Blood Lite's MCP servers do not see Claude Code's tool calls.
 
 The screen shows its tool calls and results read-only. Only your user settings are loaded (`--setting-sources user`), so a repository's hooks and permission

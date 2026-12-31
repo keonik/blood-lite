@@ -136,8 +136,6 @@ priv fn wait_for(mut child: std.sys.IoChild, mut pending: std.bytes.Bytes, id: u
             pending.push_bytes(buf.view_of())
             continue
         }
-        buf.clear()
-        let _ = try child.read_stderr_within(mut buf, 0)
         let ended: Option<std.sys.Exit> = try { child.try_wait()? } catch { std.sys.IoError { .. } => .None }
         if ended.is_some() && pending.len() == 0 { fail McpError { reason: "the server exited without answering" } }
         std.sys.Clock.sleep(std.time.millis(5))
