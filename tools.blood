@@ -1,7 +1,7 @@
 namespace blood_lite
 
 pub const TOOL_SPECS: str = r#"[
-{"type":"function","function":{"name":"read","description":"Read a text file. Returns up to 2000 lines or 50KB; for a longer file, call again with offset.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"File path, absolute or relative to the working directory"},"offset":{"type":"integer","description":"First line to read, counting from 1"},"limit":{"type":"integer","description":"Most lines to return"}},"required":["path"]}}},
+{"type":"function","function":{"name":"read","description":"Read a text file or image. Text: up to 2000 lines or 50KB; for more, call again with offset.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"File path, absolute or relative to the working directory"},"offset":{"type":"integer","description":"First line to read, counting from 1"},"limit":{"type":"integer","description":"Most lines to return"}},"required":["path"]}}},
 {"type":"function","function":{"name":"write","description":"Create a file or replace all of its contents. Creates parent directories.","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string","description":"The whole new file"}},"required":["path","content"]}}},
 {"type":"function","function":{"name":"edit","description":"Replace one exact piece of text in a file. old_string must match the file exactly, whitespace included, and occur exactly once; add surrounding lines to make it unique.","parameters":{"type":"object","properties":{"path":{"type":"string"},"old_string":{"type":"string"},"new_string":{"type":"string"}},"required":["path","old_string","new_string"]}}},
 {"type":"function","function":{"name":"bash","description":"Run a bash command in the working directory, stdin closed. Returns stdout, stderr and exit code, long output cut in the middle. Calls in a reply run at once.","parameters":{"type":"object","properties":{"command":{"type":"string"},"timeout":{"type":"integer","description":"Seconds before the command is killed (default 120)"}},"required":["command"]}}}
@@ -17,20 +17,26 @@ pub struct BadArgs {
     pub reason: str
 }
 
-pub fn run_tool(name: str, arguments: str, judged: str, box: Sandbox) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Interrupt } {
-    try {
+pub struct Output {
+    pub text: str
+    pub picture: Option<Picture> = .None
+}
+
+pub fn said(text: str) -> Output {
+    Output { text: text.clone() }
+}
+
+pub fn run_tool(name: str, arguments: str, judged: str, box: Sandbox) -> Output needs { std.sys.Fs, std.sys.Process, std.sys.Clock, Interrupt } {
+    if name == "read" { return run_read(arguments, judged, box) }
+    let text: str = try {
         let args = std.json.Cursor.new(std.bytes.of_str(arguments))
-        if name == "read" {
-            let path = held_to(box, target(args, judged)?, false)
-            if path.1 is .Some(no) { return no.clone() }
-            read_tool(path.0, number(args, "offset", 1), number(args, "limit", READ_MAX_LINES))?
-        } else if name == "write" {
+        if name == "write" {
             let path = held_to(box, target(args, judged)?, true)
-            if path.1 is .Some(no) { return no.clone() }
+            if path.1 is .Some(no) { return said(no) }
             write_tool(path.0, want(args, "content")?)?
         } else if name == "edit" {
             let path = held_to(box, target(args, judged)?, true)
-            if path.1 is .Some(no) { return no.clone() }
+            if path.1 is .Some(no) { return said(no) }
             edit_tool(path.0, want(args, "old_string")?, want(args, "new_string")?)?
         } else if name == "bash" {
             boxed_bash(box, BashJob { command: want(args, "command")?, timeout: number(args, "timeout", BASH_TIMEOUT_S) })
@@ -41,6 +47,7 @@ pub fn run_tool(name: str, arguments: str, judged: str, box: Sandbox) -> str nee
         BadArgs { reason } => "Error: $reason",
         std.sys.IoError { path, kind } => "Error: $path: ${kind.message()}",
     }
+    said(text)
 }
 
 priv fn held_to(box: Sandbox, path: str, writing: bool) -> (str, Option<str>) needs { std.sys.Fs } {
@@ -50,35 +57,41 @@ priv fn held_to(box: Sandbox, path: str, writing: bool) -> (str, Option<str>) ne
     (full, no)
 }
 
-pub fn run_read(arguments: str, judged: str, box: Sandbox) -> str needs { std.sys.Fs } {
+pub fn run_read(arguments: str, judged: str, box: Sandbox) -> Output needs { std.sys.Fs } {
     try {
         let args = std.json.Cursor.new(std.bytes.of_str(arguments))
         let path = held_to(box, target(args, judged)?, false)
-        if path.1 is .Some(no) { return no.clone() }
-        read_tool(path.0, number(args, "offset", 1), number(args, "limit", READ_MAX_LINES))?
+        if path.1 is .Some(no) { return said(no) }
+        if oversized_picture(path.0)? is .Some(no) { return said(no) }
+        let raw = std.sys.Fs.read(path.0)?
+        let mime = image_mime(raw.view_of())
+        if !mime.is_empty() {
+            return Output { text: "Read image file ${path.0} [$mime]", picture: .Some(Picture { path: path.0.clone(), bytes: move raw }) }
+        }
+        said(lines_of(path.0, std.text.from_utf8_lossy(raw.view_of()), number(args, "offset", 1), number(args, "limit", READ_MAX_LINES)))
     } catch {
-        BadArgs { reason } => "Error: $reason",
-        std.sys.IoError { path, kind } => "Error: $path: ${kind.message()}",
+        BadArgs { reason } => said("Error: $reason"),
+        std.sys.IoError { path, kind } => said("Error: $path: ${kind.message()}"),
     }
 }
 
-priv fn one_job(arguments: str, judged: str, box: Sandbox) -> str needs { std.sys.Fs } {
-    if arguments.is_empty() { "" } else { run_read(arguments, judged, box) }
+priv fn one_job(arguments: str, judged: str, box: Sandbox) -> Output needs { std.sys.Fs } {
+    if arguments.is_empty() { said("") } else { run_read(arguments, judged, box) }
 }
 
-pub fn read_all(jobs: Vec<(str, str)>, box: Sandbox) -> Vec<str> needs { std.sys.Fs, std.tasks.Tasks } {
-    let out: Vec<str> = []
+pub fn read_all(jobs: Vec<(str, str)>, box: Sandbox) -> Vec<Output> needs { std.sys.Fs, std.tasks.Tasks } {
+    let out: Vec<Output> = []
     let at: u64 = 0
     while at < jobs.len() {
         let four: Vec<(str, str)> = []
         for i in at..at + 4 {
             four.push(if i < jobs.len() { (jobs[i].0.clone(), jobs[i].1.clone()) } else { ("", "") })
         }
-        let done: Vec<str> = scope {
+        let done: Vec<Output> = scope {
             let second = fork { one_job(four[1].0, four[1].1, box) }
             let third = fork { one_job(four[2].0, four[2].1, box) }
             let fourth = fork { one_job(four[3].0, four[3].1, box) }
-            let texts: Vec<str> = [one_job(four[0].0, four[0].1, box)]
+            let texts: Vec<Output> = [one_job(four[0].0, four[0].1, box)]
             texts.push(std.tasks.Task.join_ok(move second))
             texts.push(std.tasks.Task.join_ok(move third))
             texts.push(std.tasks.Task.join_ok(move fourth))
@@ -128,7 +141,10 @@ priv fn load_text(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError
 }
 
 pub fn read_tool(path: str, offset: u64, limit: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let text = load_text(path)?
+    lines_of(path, load_text(path)?, offset, limit)
+}
+
+priv fn lines_of(path: str, text: str, offset: u64, limit: u64) -> str {
     let lines = text.split("\n")
     let total = lines.len()
     if total > 0 && lines[total - 1].is_empty() { total -= 1 }

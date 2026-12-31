@@ -236,8 +236,9 @@ priv fn apply(
         },
         .ToolResult(id, output) => {
             flush(mut session, mut turn)?
-            Observer.tool_finished(id, output)
-            session.add(tool_message(id, output))?
+            let done = tool_message(id, output)
+            Observer.tool_finished(done)
+            session.add(move done)?
         },
         .Finished(answer, failed, sent, made) => {
             turn.finished = true

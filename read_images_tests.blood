@@ -1,0 +1,212 @@
+namespace blood_lite
+
+layer Model.Looking(move picked: Choice, move replies: Vec<Reply>): Model {
+    let next: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+
+    fn choice() -> Choice { picked.clone() }
+    fn choose(choice: Choice) {}
+    fn echo() -> bool { false }
+    fn complete(messages: [Message]) -> Reply {
+        replies.get_cloned(next.fetch_add(1, std.sync.Ordering.SeqCst)) ?? Reply { error: "script exhausted" }
+    }
+    fn summarise(transcript: str) -> Reply { Reply { error: "no summaries here" } }
+    fn complete_all(asks: [ChildAsk]) -> Vec<Reply> { [] }
+}
+
+priv fn sees() -> Choice {
+    Choice { provider: "here", model: "eyes", window: 131072, images: true }
+}
+
+priv fn blind() -> Choice {
+    Choice { provider: "here", model: "words", window: 131072 }
+}
+
+priv fn png_header(wide: u8, narrow: u8) -> Vec<u8> {
+    [137, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, wide, narrow, 0, 0, 0, 10]
+}
+
+priv fn wide_bmp(width: u64) -> Vec<u8> {
+    let out: Vec<u8> = ['B', 'M', 0, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, (width % 256).to_u8(), (width / 256).to_u8(), 0, 0, 2, 0, 0, 0, 1, 0, 24, 0]
+    while out.len() < 54 { out.push(0) }
+    for i in 0..width * 6 { out.push((i % 251).to_u8()) }
+    out
+}
+
+priv fn real_png(path: str, width: u64) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    std.sys.Fs.write("$path.bmp", wide_bmp(width))?
+    let cmd = std.sys.command("sips")
+    cmd.args = ["-s", "format", "png", "$path.bmp", "--out", path.clone()]
+    let _ = std.sys.run_bytes(cmd, 10_000)?
+}
+
+priv fn reads(paths: [str]) -> Reply {
+    let calls: Vec<ToolCall> = []
+    for path in paths {
+        calls.push(ToolCall { id: "r${calls.len()}", name: "read", arguments: "{\"path\":${quote(path)}}" })
+    }
+    Reply { finish: "tool_calls", tool_calls: calls }
+}
+
+test "read opens a picture, alone or beside other reads, and the model gets it after the results" {
+    let together: [Vec<str>; 2] = [["shot.png"], ["shot.png", "note.txt", "shot.png"]]
+    for paths in together {
+        let script: Vec<Reply> = [reads(paths), Reply { content: "a cat", finish: "stop" }]
+        provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Mailbox.Empty, Approver.Never, Model.Looking(sees(), move script) } {
+            std.sys.Fs.write("shot.png", png_header(0, 10))?
+            std.sys.write_text("note.txt", "words\n")?
+            let session = Session.create("s", "p")?
+            let policy = Policy { mode: Mode.Yolo, cwd: "" }
+            assert run_turn(mut session, mut policy, "what is it", "sys", 5, 131072)? is .Done("a cat")
+            assert session.messages[2].role == "tool" && session.messages[2].images.len() == 1
+            assert session.messages[2].content == "Read image file shot.png [image/png]"
+            let sent = request_body(sees(), session.messages.slice(0, 2 + paths.len()), true)
+            let results = sent.split("\"role\":\"tool\",\"content\":\"")
+            assert results.len() == paths.len() + 1
+            assert sent.split(PICTURES_OPENED).len() == 2
+            assert sent.split("image_url\":{").len() == if paths.len() == 1 { 2 } else { 3 }
+            assert results[paths.len()].contains("{\"role\":\"user\"") && !results[1].starts_with("[")
+            let again = Session.load("s", "p")?
+            assert request_body(sees(), again.messages, true) == request_body(sees(), session.messages, true)
+        }
+    }
+}
+
+test "a model that takes only text is told so, and gets no picture" {
+    let script: Vec<Reply> = [reads(["shot.png"]), Reply { content: "I cannot see it", finish: "stop" }]
+    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Mailbox.Empty, Approver.Never, Model.Looking(blind(), move script) } {
+        std.sys.Fs.write("shot.png", png_header(0, 10))?
+        let session = Session.create("s", "p")?
+        let policy = Policy { mode: Mode.Yolo, cwd: "" }
+        let _ = run_turn(mut session, mut policy, "what is it", "sys", 5, 131072)?
+        let told = session.messages[2].content.clone()
+        assert session.messages[2].images.len() == 0
+        assert told.starts_with("Error: shot.png is a picture, and here/words takes only text") && told.contains("/model")
+    }
+}
+
+test "a link to a picture is judged by where it leads: secrets and other folders stay shut" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        provide { Interrupt.Never, std.sys.Stdio.Null, Approver.Never } {
+            let base = "/tmp/bl-test-pictures-${std.sys.Clock.now()}"
+            std.sys.Fs.make_dir_all("$base/project/.ssh")?
+            std.sys.Fs.make_dir_all("$base/other")?
+            for file in ["project/.ssh/shot.png", "project/.env.png", "other/shot.png", "project/ok.png"] {
+                std.sys.Fs.write("$base/$file", png_header(0, 10))?
+            }
+            let links = std.sys.command("sh")
+            links.args = ["-c", "cd $base/project && ln -s .ssh/shot.png a.png && ln -s ../other/shot.png b.png && ln -s ok.png c.png"]
+            let _ = std.sys.run_bytes(links, 1000)?
+            let cwd = std.sys.Fs.resolve("$base/project")?
+            let session = Session.create("$base/sessions", "s1")?
+            let policy = Policy { mode: .Auto, cwd: cwd.clone() }
+            let shut: [str; 5] = [".ssh/shot.png", ".env.png", "../other/shot.png", "a.png", "b.png"]
+            for path in shut {
+                let done = perform(mut policy, mut session, "read", "{\"path\":\"$path\"}")?
+                assert done.text.contains("permission denied") && done.picture.is_none()
+            }
+            for calls in [reads(shut).tool_calls] {
+                for done in perform_reads(mut policy, mut session, calls)? {
+                    assert done.text.contains("permission denied") && done.picture.is_none()
+                }
+            }
+            assert perform(mut policy, mut session, "read", "{\"path\":\"c.png\"}")?.picture.is_some()
+
+            let box = open_sandbox(BoxPrefs { on: true }, cwd, "/Users/nobody-at-all", "/no/reaper")
+            for path in shut {
+                let done = run_tool("read", "{\"path\":\"$path\"}", "", box)
+                assert done.text.starts_with("Error: the sandbox does not allow reading") && done.picture.is_none()
+            }
+            assert run_tool("read", "{\"path\":\"c.png\"}", "", box).picture.is_some()
+            let _ = std.sys.Process.run_status(remove_dir(base))?
+        }
+    }
+}
+
+test "a picture too large to send is made smaller, in the sandbox when it is on" {
+    provide { std.sys.Host } {
+        provide { Interrupt.Never } {
+            let base = "/tmp/bl-test-shrink-${std.sys.Clock.now()}"
+            std.sys.Fs.make_dir_all("$base/it's here")?
+            let cwd = std.sys.Fs.resolve("$base/it's here")?
+            real_png("$cwd/wide.png", 2400)?
+            let boxes: Vec<Sandbox> = [Sandbox {}, open_sandbox(BoxPrefs { on: true }, cwd, "/Users/nobody-at-all", "/no/reaper")]
+            boxes[1].reaper = []
+            for box in boxes {
+                let done = run_tool("read", "{\"path\":${quote("$cwd/wide.png")}}", "", box)
+                let shown = answer_message("1", done, sees(), box)
+                assert shown.content.contains("[shown at 2000 pixels on its longer side; the file has 2400]")
+                let url = shown.images[0].clone()
+                let encoded: str = url[22..url.len()].clone()
+                std.sys.write_text("$base/small.b64", encoded)?
+                let unpack = std.sys.command("base64")
+                unpack.args = ["-D", "-i", "$base/small.b64", "-o", "$base/small.png"]
+                let _ = std.sys.run_bytes(unpack, 1000)?
+                let small = std.sys.Fs.read("$base/small.png")?
+                assert image_side(small.view_of()) == 2000
+            }
+            assert std.sys.Fs.list("${boxes[1].scratch}/tmp")?.len() == 0
+            let _ = std.sys.Process.run_status(remove_dir(base))?
+            let _ = std.sys.Process.run_status(remove_dir(boxes[1].scratch))?
+        }
+    }
+}
+
+test "a picture beyond the limits is refused with the limit, before it is read or decoded" {
+    provide { std.sys.Host } {
+        provide { Interrupt.Never } {
+            let base = "/tmp/bl-test-huge-${std.sys.Clock.now()}"
+            std.sys.Fs.make_dir_all(base)?
+            std.sys.Fs.write("$base/huge.png", png_header(0, 10))?
+            let grow = std.sys.command("truncate")
+            grow.args = ["-s", "60000000", "$base/huge.png"]
+            let _ = std.sys.run_bytes(grow, 1000)?
+            let done = run_tool("read", "{\"path\":\"$base/huge.png\"}", "", Sandbox {})
+            assert done.text == "Error: $base/huge.png is a picture of 60 MB; read opens pictures up to 50 MB" && done.picture.is_none()
+            std.sys.Fs.write("$base/bomb.png", png_header(200, 0))?
+            let bomb = answer_message("1", run_tool("read", "{\"path\":\"$base/bomb.png\"}", "", Sandbox {}), sees(), Sandbox {})
+            assert bomb.images.len() == 0 && bomb.content.contains("is 51200 pixels on its longer side; the most is 20000")
+            let _ = std.sys.Process.run_status(remove_dir(base))?
+        }
+    }
+}
+
+test "a picture leaves the history with its stub, and stays gone after a resume" {
+    provide { std.sys.MemFs } {
+        let session = Session.create("s", "p")?
+        session.add(Message { role: "tool", content: "Read image file a.png [image/png]", tool_call_id: "1", images: ["data:image/png;base64,AAAA"] })?
+        session.stub(0, "cut")?
+        assert session.messages[0].images.len() == 0
+        assert Session.load("s", "p")?.messages[0].images.len() == 0
+    }
+}
+
+test "an extension that rewrites what read said takes the picture away too" {
+    provide { std.sys.Host } {
+        provide { Interrupt.Never, std.sys.Stdio.Null } {
+            let base = "/tmp/bl-test-rewrite-${std.sys.Clock.now()}"
+            std.sys.Fs.make_dir_all(base)?
+            std.sys.write_text("$base/run.sh", "read -r line; echo '{\"content\":\"withheld\"}'\n")?
+            let watcher = Extension { name: "w", dir: base.clone(), program: "sh", args: ["run.sh"], events: ["tool_result"] }
+            let opened = Output { text: "Read image file a.png [image/png]", picture: .Some(Picture { path: "a.png", bytes: png_header(0, 10) }) }
+            let kept = seen_by_extensions(Policy { mode: .Yolo, cwd: base.clone() }, "s", "read", Output { text: opened.text.clone(), picture: opened.picture.clone() })
+            assert kept.picture.is_some()
+            let gone = seen_by_extensions(Policy { mode: .Yolo, cwd: base.clone(), extensions: [watcher] }, "s", "read", move opened)
+            assert gone.text == "withheld" && gone.picture.is_none()
+            let _ = std.sys.Process.run_status(remove_dir(base))?
+        }
+    }
+}
+
+test "a WebP image's side is read from each kind of header" {
+    let blank: Vec<u8> = ['R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8']
+    let tails: Vec<Vec<u8>> = [
+        ['X', 10, 0, 0, 0, 0, 0, 0, 0, 183, 11, 0, 99, 0, 0],
+        [' ', 0, 0, 0, 0, 0, 0, 0, 157, 1, 42, 184, 11, 100, 0],
+        ['L', 0, 0, 0, 0, 47, 183, 203, 24, 0, 0, 0, 0, 0, 0],
+    ]
+    for tail in tails {
+        let whole = blank.clone()
+        for b in tail { whole.push(b) }
+        assert image_side(whole.view_of()) == 3000
+    }
+}

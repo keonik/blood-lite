@@ -482,7 +482,7 @@ test "an image asked for with @ may be named without its folder" {
     assert image_paths("see shot.png", "/h").len() == 0
 }
 
-test "a WebP image's side is unknown, so only its size in bytes can make it shrink" {
+test "a WebP image cut off before its size has no side, so only its size in bytes can make it shrink" {
     let webp: [u8; 13] = ['R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'E', 'B', 'P', 'V']
     assert image_mime(webp) == "image/webp" && image_side(webp) == 0
 }

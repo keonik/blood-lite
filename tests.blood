@@ -173,10 +173,10 @@ test "edit needs exactly one match" {
 
 test "tool problems are answers, not failures" {
     provide { std.sys.Host, Interrupt.Never } {
-        assert run_tool("read", "not json", "", Sandbox {}).contains("'path'")
-        assert run_tool("write", "{\"path\":\"x\"}", "", Sandbox {}).contains("'content'")
-        assert run_tool("read", "{\"path\":\"/no/such/file\"}", "", Sandbox {}).starts_with("Error: /no/such/file")
-        assert run_tool("grep", "{}", "", Sandbox {}).contains("no tool named")
+        assert run_tool("read", "not json", "", Sandbox {}).text.contains("'path'")
+        assert run_tool("write", "{\"path\":\"x\"}", "", Sandbox {}).text.contains("'content'")
+        assert run_tool("read", "{\"path\":\"/no/such/file\"}", "", Sandbox {}).text.starts_with("Error: /no/such/file")
+        assert run_tool("grep", "{}", "", Sandbox {}).text.contains("no tool named")
     }
 }
 
@@ -327,7 +327,7 @@ test "a number the model put in quotes still counts" {
         let dir = std.r#test.TempDir.keep(move std.r#test.TempDir.with_prefix("bl-number")?)
         let path = std.path.join(dir, "f")
         std.sys.write_text(path, "one\ntwo\nthree\n")?
-        assert run_tool("read", "{\"path\":\"$path\",\"offset\":\"3\"}", "", Sandbox {}) == "three\n"
+        assert run_tool("read", "{\"path\":\"$path\",\"offset\":\"3\"}", "", Sandbox {}).text == "three\n"
         std.sys.Fs.remove_tree(dir)?
     }
 }

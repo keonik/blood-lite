@@ -92,7 +92,7 @@ priv fn stub_old_outputs(mut session: Session) -> u64 needs { std.sys.Fs } fails
     let cut: u64 = 0
     for i in 0..upto {
         if session.messages[i].role != "tool" { continue }
-        if session.messages[i].content.len() <= SMALL_OUTPUT { continue }
+        if session.messages[i].content.len() <= SMALL_OUTPUT && session.messages[i].images.len() == 0 { continue }
         if session.messages[i].content.starts_with(STUB_PREFIX) { continue }
         let stub = stub_text(tool_name(session.messages, i), session.messages[i].content)
         session.stub(i, stub)?

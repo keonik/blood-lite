@@ -47,7 +47,7 @@ The result is `./blood-lite`, one file you can put anywhere on your `PATH`. The 
 [Blood](https://github.com/anomalyco/blood) in `~/.blood` and makes this version your default; add
 the `export PATH` line to `~/.zshrc` to keep `blood` on your `PATH`. `package.blood` pins the same
 version, so a newer default still builds Blood Lite with 0.0.27. `BLOOD_CC` makes the build use Apple's clang,
-whatever other clang is first on `PATH`. `blood test` runs the 195 tests, with no model or `claude`
+whatever other clang is first on `PATH`. `blood test` runs the 203 tests, with no model or `claude`
 needed. `scripts/check-setup.sh` runs the block above from an empty `HOME`, and so does CI.
 
 ## Connect a model
@@ -280,6 +280,10 @@ is shrunk first with macOS's `sips`. PNG, JPEG, GIF and WebP are sent as `image_
 session. Only full paths (`/…`, `./…`, `~/…`) are picked up from a prompt. A text-only model gets a
 note instead, and history with images is sent to it without them.
 
+The model can open images itself with `read`, under the same permissions, secret list and sandbox as
+any other file, links included. Files over 50 MB or 20,000 pixels a side are refused. If the model
+takes only text, `read` says so and shows nothing. With the sandbox on, `sips` runs inside it.
+
 ## Thinking levels
 
 `/thinking`, `--thinking L`, a `model:level` name, Shift+Tab, or `"thinking"` in `settings.json`
@@ -503,7 +507,7 @@ pi 1.2.0, from its documentation.
 
 | Feature | Blood Lite | Notes |
 |---|---|---|
-| `read`, `write`, `edit`, `bash` | have | pi also has optional `grep`, `find`, `ls` |
+| `read` (images too), `write`, `edit`, `bash` | have | pi also has optional `grep`, `find`, `ls` |
 | Parallel `bash` calls | have | up to 16; the gate can hold one back (see Permissions) |
 | Permission gate, secret guard | have | pi has project trust, no per-call gate |
 | OpenAI-compatible providers, `/model`, per-model window | partial | no Anthropic or Google APIs, no `modelOverrides`, `!command` keys or Ctrl+P cycling |

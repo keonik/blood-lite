@@ -131,6 +131,8 @@ priv fn push_node(mut s: Session, move m: Message) {
 
 priv fn set_content(mut s: Session, index: u64, content: str) {
     s.messages[index].content = content.clone()
+    s.messages[index].images = []
+    s.nodes[s.path_nodes[index]].message.images = []
     s.nodes[s.path_nodes[index]].message.content = content.clone()
 }
 
