@@ -101,7 +101,7 @@ priv fn act(line: str, mut work: Workspace, mut session: Session, mut policy: Po
         Commands.say(response(id, kind, "{\"aborted\":${!done}}"))
     } else if kind == "new_session" {
         try {
-            session = Session.create(work.dir, stamp())?
+            session = Session.start(work.dir, stamp(), work.cwd)?
             policy = with_session_grants(work.base, session)
             Commands.say(response(id, kind, "{\"cancelled\":false}"))
         } catch {

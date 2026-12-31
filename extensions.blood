@@ -334,6 +334,7 @@ pub fn perform(
     name: str,
     arguments: str,
 ) -> Output needs { Approver, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    if policy.pick.refusal(name) is .Some(off) { return said(off) }
     if before_tool(policy, session.id, name, arguments) is .Some(refused) { return said(refused) }
     let output = said("")
     let outside = (name == "mcp" && policy.mcp.len() > 0) || tool_owner(policy.extensions, name).is_some()

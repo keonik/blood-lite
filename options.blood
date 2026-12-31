@@ -1,0 +1,277 @@
+namespace blood_lite
+
+const BUILTINS: [str; 4] = ["read", "write", "edit", "bash"]
+const SESSION_HEAD: u64 = 4096
+const KIND_BITS: u16 = 0o170000
+const CHARACTER_DEVICE: u16 = 0o020000
+
+pub fn has(words: [str], word: str) -> bool {
+    for w in words {
+        if w == word { return true }
+    }
+    false
+}
+
+pub struct ToolPick {
+    pub only: Option<Vec<str>> = .None
+    pub dropped: Vec<str> = []
+    pub no_builtins: bool = false
+    pub none: bool = false
+    pub added: Vec<str> = []
+}
+
+pub fn ToolPick.allows(p: ToolPick, name: str) -> bool {
+    if matches_any(p.dropped, name) { return false }
+    if p.only is .Some(names) { return matches_any(names, name) || matches_any(p.added, name) }
+    if matches_any(p.added, name) { return true }
+    !p.none && !(p.no_builtins && has(BUILTINS, name))
+}
+
+pub fn ToolPick.limits(p: ToolPick) -> bool {
+    p.only.is_some() || p.hidden().len() > 0 || !p.allows("mcp") || !p.allows("agent")
+}
+
+pub fn ToolPick.refusal(p: ToolPick, name: str) -> Option<str> {
+    if p.allows(name) { return .None }
+    .Some("Error: the tool $name is turned off for this run. Nothing was run.")
+}
+
+pub fn ToolPick.builtins(p: ToolPick) -> Vec<str> {
+    let out: Vec<str> = []
+    for name in BUILTINS {
+        if p.allows(name) { out.push(name.clone()) }
+    }
+    out
+}
+
+pub fn ToolPick.hidden(p: ToolPick) -> Vec<str> {
+    let out: Vec<str> = []
+    for name in BUILTINS {
+        if !p.allows(name) { out.push(name.clone()) }
+    }
+    out
+}
+
+pub fn ToolPick.unknown(p: ToolPick, known: [str]) -> Vec<str> {
+    let asked = p.dropped.clone()
+    for name in p.added { asked.push(name.clone()) }
+    if p.only is .Some(names) {
+        for name in names { asked.push(name.clone()) }
+    }
+    let out: Vec<str> = []
+    for name in asked {
+        if !name.contains("*") && !has(known, name) { out.push(name.clone()) }
+    }
+    out
+}
+
+priv fn listed(value: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in value.split(",") {
+        if !part.trim().is_empty() { out.push(part.trim().clone()) }
+    }
+    out
+}
+
+pub fn pick_tools(mut pick: ToolPick, flag: str, value: str) fails { UsageError } {
+    let names = listed(value)
+    if names.len() == 0 { fail UsageError { reason: "$flag needs tool names separated by commas" } }
+    if flag == "-xt" || flag == "--exclude-tools" {
+        for name in names { pick.dropped.push(name.clone()) }
+        return
+    }
+    let changes: u64 = 0
+    for name in names {
+        if name.starts_with("+") || name.starts_with("-") { changes += 1 }
+    }
+    if changes == 0 {
+        pick.only = .Some(names)
+        return
+    }
+    if changes < names.len() { fail UsageError { reason: "$flag takes plain names, or only +name and -name" } }
+    for name in names {
+        let bare: str = name[1..name.len()].clone()
+        if bare.is_empty() { fail UsageError { reason: "$flag needs a name after $name" } }
+        if name.starts_with("-") { pick.dropped.push(bare) } else { pick.added.push(bare) }
+    }
+}
+
+pub fn builtin_specs(hidden: [str]) -> str {
+    if hidden.len == 0 { return TOOL_SPECS }
+    let kept: Vec<str> = []
+    for line in TOOL_SPECS.split("\n") {
+        if !line.starts_with("{") { continue }
+        let gone = false
+        for name in hidden {
+            if line.starts_with("{\"type\":\"function\",\"function\":{\"name\":\"$name\"") { gone = true }
+        }
+        if !gone { kept.push(if line.ends_with(",") { line[0..line.len() - 1].clone() } else { line.clone() }) }
+    }
+    "[\n${std.text.join(kept, ",\n")}\n]"
+}
+
+pub fn text_of_option(flag: str, value: str, home: str) -> str needs { std.sys.Fs } fails { SessionError } {
+    if !value.starts_with("@") {
+        let path_like = !value.contains(" ") && !value.contains("\n")
+        let there: bool = path_like && (try { std.sys.Fs.stat(value)?.kind is .File } catch { std.sys.IoError { .. } => false })
+        if there { fail SessionError { reason: "$flag takes text; write @$value to use the file" } }
+        return value.clone()
+    }
+    let path = expand_home(value[1..value.len()].clone(), home)
+    try {
+        let raw = std.sys.Fs.read(path)?
+        std.text.from_utf8_lossy(raw.view_of())
+    } catch {
+        std.sys.IoError { kind, .. } => fail SessionError { reason: "$flag cannot read $path: ${kind.message()}" },
+    }
+}
+
+priv fn stdin_waits() -> bool needs { std.sys.Fs } {
+    try {
+        let stdin = std.sys.Fs.stat("/dev/fd/0")?
+        !(stdin.kind is .File) && (stdin.mode & KIND_BITS) != CHARACTER_DEVICE
+    } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn read_piped() -> str needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Stdio.is_tty(0) { return "" }
+    if stdin_waits() { std.sys.Stdio.eprintln("blood-lite: reading stdin until it closes (add < /dev/null if there is nothing to read)") }
+    let data = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut data)? > 0 {}
+    std.text.from_utf8_lossy(data.view_of()).trim().clone()
+}
+
+pub fn file_parts(paths: Vec<str>, home: str, cwd: str, mut session: Session, box: Sandbox) -> str needs { Model, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { SessionError } {
+    let out: str = ""
+    let choice = Model.choice()
+    for given in paths {
+        let path = expand_home(given, home)
+        if !path.starts_with("/") { path = std.path.join(cwd, path) }
+        let raw: Vec<u8> = try { std.sys.Fs.read(path)? } catch {
+            std.sys.IoError { kind, .. } => fail SessionError { reason: "cannot read @$given: ${kind.message()}" },
+        }
+        if raw.len() == 0 { continue }
+        if image_mime(raw.view_of()).is_empty() {
+            out.push("<file name=${quote(path)}>\n${std.text.from_utf8_lossy(raw.view_of())}\n</file>\n")
+            continue
+        }
+        out.push("<file name=${quote(path)}></file>\n")
+        if choice.kind == .ClaudeCli { continue }
+        if !choice.images { fail SessionError { reason: "@$given is an image, and ${choice.provider}/${choice.model} takes only text" } }
+        try { session.attach.push(picture_url(Picture { path, bytes: move raw }, box)?) } catch {
+            ImageError { reason } => fail SessionError { reason: "@$given: $reason" },
+        }
+    }
+    out
+}
+
+pub fn session_home(head: str) -> str {
+    for line in head.split("\n") {
+        if !line.starts_with("{\"event\":\"cwd\"") { continue }
+        return text_field(std.json.Cursor.new(std.bytes.of_str(line)), "path")
+    }
+    ""
+}
+
+priv fn head_of(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    let start = std.bytes.Bytes.new()
+    let got = try std.sys.Fs.read_at(fd, 0, SESSION_HEAD, mut start)
+    std.sys.Fs.close_quiet(move fd)
+    if got is .Err(e) { fail e }
+    std.text.from_utf8_lossy(start.view_of())
+}
+
+priv fn session_ids(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    try {
+        for entry in std.sys.Fs.list(dir)? {
+            if entry.name.ends_with(".jsonl") { out.push(entry.name[0..entry.name.len() - 6].clone()) }
+        }
+    } catch { std.sys.IoError { .. } => () }
+    out
+}
+
+pub fn last_session(dir: str, cwd: str) -> Option<str> needs { std.sys.Fs } {
+    let found: Vec<(i64, str)> = []
+    for id in session_ids(dir) {
+        let when: i64 = try { std.sys.Fs.stat(session_path(dir, id))?.modified.ns } catch { std.sys.IoError { .. } => continue }
+        found.push((when, id.clone()))
+    }
+    found.sort_by { a, b => b.0.cmp(a.0) }
+    for row in found {
+        let head: str = try { head_of(session_path(dir, row.1))? } catch { std.sys.IoError { .. } => continue }
+        if session_home(head) == cwd { return .Some(row.1.clone()) }
+    }
+    .None
+}
+
+pub fn is_child_session(dir: str, id: str) -> bool needs { std.sys.Fs } {
+    let parts = id.split("-a")
+    let number = parts[parts.len() - 1].clone()
+    if parts.len() < 2 || (std.num.parse_u64(number) ?? 0) == 0 { return false }
+    let head: str = try { head_of(session_path(dir, id))? } catch { std.sys.IoError { .. } => return false }
+    for line in head.split("\n") {
+        if line.starts_with("{\"event\":\"child_of\"") { return true }
+    }
+    false
+}
+
+pub fn named_session(dir: str, start: str) -> str needs { std.sys.Fs } fails { SessionError } {
+    let found: Vec<str> = []
+    for id in session_ids(dir) {
+        if id == start { return id.clone() }
+        if id.starts_with(start) && !is_child_session(dir, id) { found.push(id.clone()) }
+    }
+    if found.len() == 0 { fail SessionError { reason: "no session starts with '$start'" } }
+    if found.len() > 1 { fail SessionError { reason: "'$start' fits ${found.len()} sessions: ${std.text.join(found, ", ")}" } }
+    found[0].clone()
+}
+
+pub fn is_session_name(id: str) -> bool {
+    if id.is_empty() || id.len() > 128 { return false }
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        let plain = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+        if !plain && (i == 0 || i + 1 == id.len() || (c != '.' && c != '_' && c != '-')) { return false }
+    }
+    !id.contains("..")
+}
+
+pub fn choose_session(args: Args, dir: str, cwd: str, fresh: str) -> Session needs { std.sys.Fs, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
+    if args.no_session { return Session.start("", fresh, cwd)? }
+    if args.resume is .Some(id) { return Session.load(dir, id)? }
+    if args.continued {
+        if last_session(dir, cwd) is .Some(id) { return Session.load(dir, id)? }
+        std.sys.Stdio.eprintln("blood-lite: no earlier session in $cwd; starting one")
+        return Session.start(dir, fresh, cwd)?
+    }
+    let wanted: str = ""
+    if args.session is .Some(start) { wanted = named_session(dir, start)? }
+    if args.session_name is .Some(id) {
+        if !std.sys.Fs.exists(session_path(dir, id))? { return Session.start(dir, id, cwd)? }
+        wanted = id.clone()
+    }
+    if wanted.is_empty() { return Session.start(dir, fresh, cwd)? }
+    let session = Session.load(dir, wanted)?
+    if session.cwd.is_empty() {
+        fail SessionError { reason: "session $wanted does not say which folder it belongs to. Bring it here with --resume $wanted" }
+    }
+    if session.cwd != cwd {
+        fail SessionError { reason: "session $wanted belongs to ${session.cwd}. Run it there, or bring it here with --resume $wanted" }
+    }
+    session
+}
+
+pub fn list_models(catalog: Catalog, search: str) -> str {
+    let out: str = ""
+    for provider in catalog.providers {
+        for model in provider.models {
+            let name = "${provider.name}/${model.id}"
+            if !lower_case(name).contains(lower_case(search)) { continue }
+            let choice = catalog.resolve(name)
+            out.push("$name  ${choice.window / 1000}k${if choice.images { "  images" } else { "" }}${if choice.reasoning { "  thinking" } else { "" }}\n")
+        }
+    }
+    out
+}

@@ -100,6 +100,7 @@ priv fn parse_tasks(arguments: str) -> Vec<str> {
 }
 
 priv fn child_session(parent: Session) -> Session needs { std.sys.Fs } fails { std.sys.IoError } {
+    if parent.path.is_empty() { return Session.create("", "${parent.id}-a")? }
     let dir: str = std.path.parent(parent.path) ?? "."
     let n: u64 = 1
     while std.sys.Fs.exists(session_path(dir, "${parent.id}-a$n"))? {
@@ -141,7 +142,7 @@ pub fn run_children(
         children.push(Child { number: children.len() + 1, task: task.clone(), session: own })
     }
     let shared = Shared {}
-    let system = "${system_prompt(policy.cwd)}$CHILD_PROMPT"
+    let system = "${prompt_for(policy.cwd, policy.pick)}$CHILD_PROMPT"
     let limit_ns = limits.seconds * 1_000_000_000
     while true {
         if Interrupt.pending() { break }
