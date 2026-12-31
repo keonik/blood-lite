@@ -4,6 +4,7 @@ pub enum Outcome {
     Done(str)
     MaxTurns
     Interrupted
+    Steered
     Failed(str)
 }
 
@@ -54,7 +55,7 @@ pub fn run_turn(
     system: str,
     max_turns: u64,
     window: u64,
-) -> Outcome needs { Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+) -> Outcome needs { Model, Approver, Interrupt, Mailbox, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let choice = Model.choice()
     if choice.kind == .ClaudeCli && policy.sandbox.prefs.on {
         return .Failed("the sandbox does not reach Claude Code's own tools; pick another model or turn it off with --sandbox off")
@@ -64,10 +65,12 @@ pub fn run_turn(
         let extra: str = if system.starts_with(base) { system[base.len()..system.len()].trim().clone() } else { system.clone() }
         return claude_turn(mut session, policy, prompt, without_own_skills(extra, policy.home), choice, Model.echo())?
     }
-    let images = std.mem.replace(mut session.attach, [])
-    let asked = Message { role: "user", content: prompt.clone(), images }
-    Observer.user(asked)
-    session.add(move asked)?
+    if !prompt.is_empty() {
+        let images = std.mem.replace(mut session.attach, [])
+        let asked = Message { role: "user", content: prompt.clone(), images }
+        Observer.user(asked)
+        session.add(move asked)?
+    }
     let spawned: u64 = 0
     for turn in 0..max_turns {
         if Interrupt.pending() || !make_room(mut session, system, window)? { return .Interrupted }
@@ -116,6 +119,7 @@ pub fn run_turn(
             }
             Observer.turn_end()
             if Interrupt.pending() { return .Interrupted }
+            if Mailbox.waiting() { return .Steered }
             continue
         }
         let at: u64 = 0
@@ -153,6 +157,7 @@ pub fn run_turn(
         }
         Observer.turn_end()
         if Interrupt.pending() { return .Interrupted }
+        if Mailbox.waiting() { return .Steered }
     }
     .MaxTurns
 }

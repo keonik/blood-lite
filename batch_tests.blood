@@ -186,7 +186,7 @@ test "only neighbouring bash calls go together, and not past a hook" {
 
 test "loop: a write, then two commands, then their results in order" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-    provide { Interrupt.Never, Approver.Never, std.sys.Stdio.Null, Observer.Lines } {
+    provide { Interrupt.Never, Mailbox.Empty, Approver.Never, std.sys.Stdio.Null, Observer.Lines } {
         let dir = batch_dir("loop")?
         let calls: Vec<ToolCall> = [
             ToolCall { id: "1", name: "write", arguments: "{\"path\":\"$dir/f\",\"content\":\"made\\n\"}" },

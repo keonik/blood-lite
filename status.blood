@@ -56,6 +56,7 @@ pub fn turn_status(outcome: Outcome, max_turns: u64) -> Status {
         .Done(answer) => .Done(answer.trim().clone()),
         .MaxTurns => .Error("stopped after $max_turns turns"),
         .Interrupted => .Idle,
+        .Steered => .Working,
         .Failed(why) => .Error(why.clone()),
     }
 }

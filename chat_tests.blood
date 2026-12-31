@@ -210,15 +210,69 @@ test "files made during a turn are there for the next @" {
     assert c.wants_files()
 }
 
-test "while a turn runs the box keeps a draft, and Enter does not send it" {
+test "a message sent while a turn runs is queued, shown, and taken back with Alt+Up" {
     let c = new_chat()
     c.busy = true
-    type_text(mut c, "next")
+    type_text(mut c, "use tabs")
     enter(mut c)
-    assert c.submitted is .None && c.input.text() == "next"
-    c.busy = false
+    type_text(mut c, "and no emoji")
     enter(mut c)
-    assert c.submitted is .Some("next")
+    assert c.submitted is .None && c.input.is_empty()
+    let shown = screen(mut c)
+    assert shown.contains("queued: use tabs") && shown.contains("queued: and no emoji")
+    assert shown.contains("Alt+Up takes back what is queued")
+    assert !shown.contains("> use tabs")
+    type_text(mut c, "half a thought")
+    press(mut c, terminal.KEY_UP, terminal.MOD_ALT)
+    assert c.input.text() == "use tabs\nand no emoji\nhalf a thought"
+    assert !c.post.waiting() && !screen(mut c).contains("queued:")
+}
+
+test "a delivered message joins the transcript, with how long it waited" {
+    let c = new_chat()
+    c.busy = true
+    c.tick = 100
+    type_text(mut c, "use tabs")
+    enter(mut c)
+    c.tick = 125
+    let .Some(letter) = c.post.take() else {
+        assert false
+        return
+    }
+    c.delivered(letter)
+    let shown = screen(mut c)
+    assert shown.contains("> use tabs") && shown.contains("delivered after 3s in the queue")
+    assert !shown.contains("queued: use tabs")
+}
+
+test "a command queued while a turn runs waits for its end, and holds what follows" {
+    let c = new_chat()
+    c.busy = true
+    type_text(mut c, "/compact")
+    enter(mut c)
+    type_text(mut c, "then go on")
+    enter(mut c)
+    assert !c.post.waiting()
+    assert screen(mut c).contains("queued for after this turn: /compact")
+    assert next_text(mut c.post) == "/compact" && next_text(mut c.post) == "then go on"
+}
+
+test "text sent at a question is a message, not an answer, unless it is one" {
+    let c = new_chat()
+    c.busy = true
+    c.question = "blood-lite: allow rm -rf build\n  [y]es / [n]o / [a]lways allow 'rm'?"
+    c.text_in("also handle errors")
+    assert c.answer is .None
+    enter(mut c)
+    assert c.answer is .None && c.post.waiting()
+    c.text_in("yes")
+    assert c.answer is .Some(.Yes)
+    let keys: Vec<terminal.Event> = [
+        terminal.Event.Key { code: 'n', mods: 0, kind: terminal.KEY_PRESS },
+        terminal.Event.Key { code: 'o', mods: 0, kind: terminal.KEY_PRESS },
+        terminal.Event.Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_PRESS },
+    ]
+    assert typed_text(keys) == "no"
 }
 
 test "a long question does not push the input box off the screen" {

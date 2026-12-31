@@ -245,7 +245,7 @@ test "sandbox: a runner gets the command, the project and a bare environment" {
 
 test "sandbox: a child is under the parent's, and extension tools are refused" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-    provide { Interrupt.Never, std.sys.Stdio.Null, Observer.Lines, Approver.Never } {
+    provide { Interrupt.Never, Mailbox.Empty, std.sys.Stdio.Null, Observer.Lines, Approver.Never } {
         let (project, outside) = boxed_dirs("child")?
         std.sys.Fs.make_dir_all("$project/sessions")?
         let session = Session.create("$project/sessions", "p")?

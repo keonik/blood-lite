@@ -77,6 +77,7 @@ priv fn done_text(outcome: Outcome) -> str {
         .Done(text) => "done: $text",
         .MaxTurns => "max turns",
         .Interrupted => "interrupted",
+        .Steered => "steered",
         .Failed(why) => "failed: $why",
     }
 }
@@ -228,7 +229,7 @@ test "bash stops on Ctrl+C" {
 
 test "loop: tool results go back until the model stops" {
     let script: Vec<Reply> = [calls("write", "{\"path\":\"hi.txt\",\"content\":\"hi\"}"), says("wrote it")]
-    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
+    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Mailbox.Empty, Approver.Never, Model.Script(move script) } {
         let session = Session.create("s", "one")?
         assert done_text(run_turn(mut session, mut yolo(), "write hi", "sys", 5, 131072)?) == "done: wrote it"
         assert std.sys.Fs.read_text("hi.txt")? == "hi"
@@ -243,7 +244,7 @@ test "loop: tool results go back until the model stops" {
 
 test "loop: the turn guard stops a model that never does" {
     let script: Vec<Reply> = [calls("read", "{\"path\":\"x\"}"), calls("read", "{\"path\":\"x\"}"), says("late")]
-    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
+    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Mailbox.Empty, Approver.Never, Model.Script(move script) } {
         let session = Session.create("s", "two")?
         assert done_text(run_turn(mut session, mut yolo(), "go", "sys", 2, 131072)?) == "max turns"
     }
@@ -253,7 +254,7 @@ test "loop: a failed request and a cut-off tool call end the turn" {
     let half = calls("write", "{\"path\":\"x\",\"content\":\"tr")
     half.finish = "length"
     let script: Vec<Reply> = [Reply { error: "boom" }, move half]
-    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Never, Model.Script(move script) } {
+    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Mailbox.Empty, Approver.Never, Model.Script(move script) } {
         let session = Session.create("s", "three")?
         assert done_text(run_turn(mut session, mut yolo(), "go", "sys", 5, 131072)?) == "failed: boom"
         assert done_text(run_turn(mut session, mut yolo(), "again", "sys", 5, 131072)?).contains("output token limit")
@@ -265,7 +266,7 @@ test "loop: Ctrl+C between calls still answers every call" {
     let reply = calls("write", "{\"path\":\"a\",\"content\":\"1\"}")
     reply.tool_calls.push(ToolCall { id: "c2", name: "write", arguments: "{\"path\":\"b\",\"content\":\"2\"}" })
     let script: Vec<Reply> = [move reply]
-    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.After(3), Approver.Never, Model.Script(move script) } {
+    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.After(3), Mailbox.Empty, Approver.Never, Model.Script(move script) } {
         let session = Session.create("s", "four")?
         assert done_text(run_turn(mut session, mut yolo(), "go", "sys", 5, 131072)?) == "interrupted"
         assert std.sys.Fs.exists("a")?

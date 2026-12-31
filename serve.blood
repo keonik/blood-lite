@@ -95,7 +95,7 @@ priv fn resident_run(args: Args, home: str, catalog: Catalog, choice: Choice, pr
         skills: args.skills.clone(),
         thinking: args.thinking.clone(),
     }
-    provide { Observer.Lines, Model.Http(choice.clone(), false, false) } {
+    provide { Observer.Lines, Mailbox.Empty, Model.Http(choice.clone(), false, false) } {
         try {
             let Setup { work, session, policy } = provide { Approver.Tty, Interrupt.Signal } { set_up(asked, home, catalog)? }
             provide { Interrupt.Signal, Approver.Tty } {
@@ -104,7 +104,7 @@ priv fn resident_run(args: Args, home: str, catalog: Catalog, choice: Choice, pr
                 let (kind, answer): (str, str) = match outcome {
                     .Done(said) => ("done", said.clone()),
                     .MaxTurns => ("max_turns", ""),
-                    .Interrupted => ("interrupted", ""),
+                    .Interrupted | .Steered => ("interrupted", ""),
                     .Failed(why) => ("failed", why.clone()),
                 }
                 "{\"session\":${quote(session.id)},\"outcome\":\"$kind\",\"answer\":${quote(answer)},\"promptTokens\":${session.prompt_tokens},\"completionTokens\":${session.completion_tokens}}"

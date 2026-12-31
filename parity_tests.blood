@@ -184,7 +184,7 @@ test "always answers come back with the session, where they were given" {
         Reply { finish: "tool_calls", tool_calls: [ToolCall { id: "a", name: "bash", arguments: "{\"command\":\"make build\"}" }] },
         Reply { content: "ok", finish: "stop" },
     ]
-    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Approver.Script([.Always]), Model.Script(move script) } {
+    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Mailbox.Empty, Approver.Script([.Always]), Model.Script(move script) } {
         let session = Session.create("s", "g")?
         let base = Policy { mode: Mode.Ask, cwd: "/work", can_prompt: true }
         let policy = base.clone()
@@ -215,7 +215,7 @@ test "claude: the stream's events" {
 const FAKE_CLAUDE: str = r#"#!/bin/sh
 here=${0%/*}
 printf '%s\n' "$*" >> "$here/args"
-cat >> "$here/stdin"
+IFS= read -r line; printf '%s\n' "$line" >> "$here/stdin"
 if [ -f "$here/fail" ]; then echo "not logged in" >&2; exit 1; fi
 echo '{"type":"system","subtype":"init","session_id":"sess-9"}'
 echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Looking."}}}'
@@ -228,7 +228,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"One file."
 
 test "claude: a turn with a fake claude, then a resumed one" {
     provide { std.sys.Host } {
-    provide { Observer.Lines, std.sys.Stdio.Null, Interrupt.Never } {
+    provide { Observer.Lines, std.sys.Stdio.Null, Interrupt.Never, Mailbox.Empty } {
         let dir = std.r#test.TempDir.keep(move std.r#test.TempDir.with_prefix("bl-claude")?)
         let fake = std.path.join(dir, "claude")
         std.sys.write_text(fake, FAKE_CLAUDE)?
@@ -248,12 +248,12 @@ test "claude: a turn with a fake claude, then a resumed one" {
         assert session.messages[4].content == "One file."
         assert session.prompt_tokens == 15
         let asked = std.sys.Fs.read_text(std.path.join(dir, "stdin"))?
-        assert asked.contains("earlier, another model was asked this") && asked.ends_with("list files")
+        assert asked.contains("earlier, another model was asked this") && asked.contains("list files\"}")
         assert !std.sys.Fs.read_text(std.path.join(dir, "args"))?.contains("--resume")
         let again = Session.load(dir, "s")?
         let _ = claude_turn(mut again, Policy { mode: .Auto, cwd: "/w" }, "and again", "", choice, false)?
         assert std.sys.Fs.read_text(std.path.join(dir, "args"))?.contains("--resume sess-9")
-        assert std.sys.Fs.read_text(std.path.join(dir, "stdin"))?.ends_with("list filesand again")
+        assert std.sys.Fs.read_text(std.path.join(dir, "stdin"))?.contains("\"and again\"")
         std.sys.write_text(std.path.join(dir, "fail"), "")?
         let bad = claude_turn(mut again, Policy { mode: .Auto, cwd: "/w" }, "x", "", choice, false)?
         assert bad is .Failed("claude: not logged in")

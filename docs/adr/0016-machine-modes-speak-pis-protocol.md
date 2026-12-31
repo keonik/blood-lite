@@ -19,4 +19,4 @@ governs:
 - JSON mode cannot ask. `build_policy` sets `can_prompt` to false, so its terminal approver is never reached.
 - `json_object` sends `{}` for arguments that are not a JSON object, because models do write broken ones.
 - `emit` ignores a failed write: a reader that has gone away wants nothing more.
-- `Commands.poll` answers `abort` at once. Every other command waits: a prompt runs to its end first, and what arrives during a question goes back to the front of the queue.
+- `Commands.poll` answers `abort`, `steer`, `follow_up`, `clear_queue` and a `prompt` with a `streamingBehavior` at once. Every other command waits: a prompt runs to its end first, and what arrives during a question goes back to the front of the queue.

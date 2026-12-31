@@ -4,7 +4,33 @@ priv fn model_object(c: Choice) -> str {
     "{\"provider\":${quote(c.provider)},\"id\":${quote(c.model)},\"contextWindow\":${c.window},\"reasoning\":${c.reasoning},\"input\":[\"text\"${if c.images { ",\"image\"" } else { "" }}]}"
 }
 
-priv fn act(line: str, mut work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { std.tasks.Tasks, Commands, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn rpc_run(message: str, work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { std.tasks.Tasks, Commands, Model, Approver, Interrupt, Mailbox, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    Commands.reset()
+    Commands.say("{\"type\":\"agent_start\"}")
+    let prompt = prepare(work, mut session, message)
+    let outcome: Outcome = .Done("")
+    while true {
+        if !prompt.is_empty() || outcome is .Steered {
+            outcome = run_turn(mut session, mut policy, prompt, work.system, max_turns, Model.choice().window)?
+        }
+        let .Some(letter) = Mailbox.take() else {
+            if outcome is .Steered {
+                prompt = ""
+                continue
+            }
+            break
+        }
+        Commands.reset()
+        for url in letter.images {
+            session.attach.push(url.clone())
+        }
+        prompt = prepare(work, mut session, letter.text)
+    }
+    let failed: str = if outcome is .Failed(why) { why.clone() } else { "" }
+    Observer.run_end(outcome is .Interrupted, failed)
+}
+
+priv fn act(line: str, mut work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { std.tasks.Tasks, Commands, Model, Approver, Interrupt, Mailbox, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let id = command_field(line, "id")
     let kind = command_field(line, "type")
     if kind == "prompt" || kind == "steer" || kind == "follow_up" {
@@ -16,13 +42,10 @@ priv fn act(line: str, mut work: Workspace, mut session: Session, mut policy: Po
             Commands.say(failure(id, kind, "message is empty"))
             return
         }
-        Commands.say(response(id, kind, ""))
-        Commands.reset()
-        Commands.say("{\"type\":\"agent_start\"}")
-        let prompt = prepare(work, mut session, message)
-        let outcome: Outcome = if prompt.is_empty() { .Done("") } else { run_turn(mut session, mut policy, prompt, work.system, max_turns, Model.choice().window)? }
-        let failed: str = if outcome is .Failed(why) { why.clone() } else { "" }
-        Observer.run_end(outcome is .Interrupted, failed)
+        Commands.say(response(id, kind, "{\"disposition\":\"started\"}"))
+        rpc_run(message, work, mut session, mut policy, max_turns)?
+    } else if kind == "clear_queue" {
+        Commands.say(response(id, kind, "{\"steering\":[],\"followUp\":[]}"))
     } else if kind == "abort" {
         Commands.say(response(id, kind, ""))
     } else if kind == "get_state" {
@@ -134,10 +157,17 @@ pub fn rpc_images(line: str) -> Vec<str> {
     found
 }
 
-priv fn serve_rpc(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tasks, Commands, Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+priv fn serve_rpc(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tasks, Commands, Model, Approver, Interrupt, Mailbox, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
     try {
         let Setup { work, session, policy } = set_up(args, home, catalog)?
         while !Commands.closed() {
+            if Mailbox.take() is .Some(letter) {
+                for url in letter.images {
+                    session.attach.push(url.clone())
+                }
+                rpc_run(letter.text, work, mut session, mut policy, args.max_turns)?
+                continue
+            }
             let .Some(line) = Commands.next(200) else { continue }
             act(line, mut work, mut session, mut policy, args.max_turns)?
         }

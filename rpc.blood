@@ -5,6 +5,7 @@ struct Inbox {
     queue: Vec<str> = []
     aborted: bool = false
     closed: bool = false
+    post: Post = Post {}
 }
 
 pub service Commands {
@@ -58,7 +59,34 @@ pub fn failure(id: str, command: str, why: str) -> str {
     out
 }
 
-pub layer Commands.Stdin: Commands needs { std.os.Libc, std.sys.Stdio } {
+pub fn queue_update(post: Post) -> str {
+    let steering: Vec<str> = []
+    let later: Vec<str> = []
+    for letter in post.letters {
+        if letter.after_turn { later.push(quote(letter.text)) } else { steering.push(quote(letter.text)) }
+    }
+    "\"steering\":[${std.text.join(steering, ",")}],\"followUp\":[${std.text.join(later, ",")}]"
+}
+
+pub fn queue_command(mut post: Post, line: str) -> Vec<str> {
+    let kind = command_field(line, "type")
+    let id = command_field(line, "id")
+    let behavior = command_field(line, "streamingBehavior")
+    if kind == "clear_queue" {
+        let before = queue_update(post)
+        let _ = post.take_back()
+        return [response(id, kind, "{$before}"), "{\"type\":\"queue_update\",${queue_update(post)}}"]
+    }
+    let soon = kind == "steer" || (kind == "prompt" && behavior == "steer")
+    let later = kind == "follow_up" || (kind == "prompt" && behavior == "followUp")
+    if !soon && !later { return [] }
+    let message = command_field(line, "message")
+    if message.is_empty() { return [failure(id, kind, "message is empty")] }
+    post.add(message, rpc_images(line), later, 0)
+    [response(id, kind, "{\"disposition\":\"queued\"}"), "{\"type\":\"queue_update\",${queue_update(post)}}"]
+}
+
+pub layer Commands.Stdin: Commands, Mailbox needs { std.os.Libc, std.sys.Stdio } {
     let inbox: std.sync.Mutex<Inbox> = std.sync.Mutex.new(Inbox { buffer: std.bytes.Bytes.new() })
 
     fn next(millis: u64) -> Option<str> {
@@ -86,19 +114,49 @@ pub layer Commands.Stdin: Commands needs { std.os.Libc, std.sys.Stdio } {
             let kept: Vec<str> = []
             for line in i.queue {
                 if command_field(line, "type") == "abort" {
-                    found.push(command_field(line, "id"))
+                    found.push(response(command_field(line, "id"), "abort", ""))
                     i.aborted = true
-                } else {
-                    kept.push(line.clone())
+                    continue
+                }
+                let answers = queue_command(mut i.post, line)
+                if answers.len() == 0 { kept.push(line.clone()) }
+                for answer in answers {
+                    found.push(answer.clone())
                 }
             }
             i.queue = kept
             found
         }
-        for id in stops {
-            let _ = try std.sys.Stdio.write_out(std.bytes.of_str("${response(id, "abort", "")}\n"))
+        for answer in stops {
+            let _ = try std.sys.Stdio.write_out(std.bytes.of_str("$answer\n"))
         }
     }
+
+    fn waiting() -> bool { inbox.with { mut i => i.post.waiting() } }
+
+    fn take() -> Option<Letter> {
+        let (next, state): (Option<Letter>, str) = inbox.with { mut i =>
+            i.post.turn_over()
+            let next = i.post.take()
+            (next, queue_update(i.post))
+        }
+        if next.is_some() { let _ = try std.sys.Stdio.write_out(std.bytes.of_str("{\"type\":\"queue_update\",$state}\n")) }
+        next
+    }
+
+    fn hand_over() -> Vec<Letter> { inbox.with { mut i => i.post.hand_over() } }
+
+    fn recalled() -> Vec<u64> { inbox.with { mut i => i.post.recalled() } }
+
+    fn settle(id: u64, delivered: bool) {
+        let state = inbox.with { mut i =>
+            let _ = i.post.remove(id)
+            queue_update(i.post)
+        }
+        let _ = try std.sys.Stdio.write_out(std.bytes.of_str("{\"type\":\"queue_update\",$state}\n"))
+    }
+
+    fn give_back() {}
 
     fn aborted() -> bool { inbox.with { mut i => i.aborted } }
 
