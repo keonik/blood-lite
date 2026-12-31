@@ -342,8 +342,11 @@ test "the limits come from settings and the flag, and a project can only lower t
 test "child sessions are opened by id, not listed" {
     provide { std.sys.Host } {
         let dir = agents_scratch("list")?
-        std.sys.write_text("$dir/sessions/20260101-000000-001.jsonl", "")?
-        std.sys.write_text("$dir/sessions/20260101-000000-001-a1.jsonl", "")?
+        let parent = Session.start("$dir/sessions", "20260101-000000-001", "/w")?
+        parent.add(user_message("x"))?
+        let child = child_session(parent)?
+        child.add(user_message("y"))?
+        assert child.id == "20260101-000000-001-a1"
         let listed = sessions("$dir/sessions", 10)
         assert listed.len() == 1 && listed[0].0 == "20260101-000000-001"
         agents_discard(dir)
