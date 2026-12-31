@@ -61,8 +61,8 @@ pub fn load_theme(home: str, name: str) -> Option<Theme> needs { std.sys.Fs } {
     }
 }
 
-pub fn theme_color(code: i64) -> tui.Color {
-    if code < 256 { return tui.Color.ansi(code.to_u8()) }
+pub fn theme_color(code: i64) -> ui.tokens.PackedColor {
+    if code < 256 { return ui.tokens.PackedColor.indexed(code.to_u8()) }
     let rgb = code - 16777216
-    tui.Color.rgb((rgb / 65536).to_u8(), (rgb / 256 % 256).to_u8(), (rgb % 256).to_u8())
+    ui.tokens.PackedColor.rgb((rgb / 65536).to_u8(), (rgb / 256 % 256).to_u8(), (rgb % 256).to_u8())
 }

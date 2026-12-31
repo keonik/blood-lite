@@ -242,7 +242,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
             return 2
         }
         let client = client_config()
-        provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.Client.Reactor(client), std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
+        provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.Unaudited, http.Client.Reactor(client), std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
             for i in 0..catalog.providers.len() {
                 if catalog.providers[i].kind != .OpenAi { continue }
                 let listed = fetch_models(catalog.providers[i].base_url, catalog.providers[i].api_key)

@@ -2,7 +2,7 @@
 
 *A stupidly light agent for doing anything. Grab yourself a Blood Lite.*
 
-A small coding agent written in [Blood](https://github.com/anomalyco/blood) v0.0.22: four tools
+A small coding agent written in [Blood](https://github.com/anomalyco/blood) 0.0.27: four tools
 (`read`, `write`, `edit`, `bash`) and a loop, after [pi](https://pi.dev). About 8,500 lines plus
 2,200 of tests. It talks to any OpenAI-compatible `/v1/chat/completions` endpoint with streaming and
 tool calls, or hands turns to Claude Code.
@@ -28,14 +28,29 @@ Against the other agents on one Apple M4 Max Mac Studio, with a scripted model s
 | 25 small live tasks, prompt tokens (vs pi and opencode, same model) | **93,142** | 167,648 |
 | ten `sleep 1` in one reply | 1.0 s (was 10.2 s) | 1.0 s |
 
-## Build
+## Set up
+
+You need an Apple silicon Mac and the Xcode Command Line Tools (`xcode-select --install`). Nothing
+else has been run. Paste this into a terminal:
 
 ```sh
-blood test                                      # 115 tests, no model or claude needed
-blood build blood_lite.main -o blood-lite     # needs Clang 16+
+git clone https://github.com/keonik/blood-lite.git
+cd blood-lite
+curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh | sh -s -- --version 0.0.27
+export PATH="$HOME/.blood/bin:$PATH" BLOOD_CC=/usr/bin/clang
+blood pkg fetch
+blood build blood_lite.main -o blood-lite
+./blood-lite --help
 ```
 
-## Set up
+The result is `./blood-lite`, one file you can put anywhere on your `PATH`. The installer puts
+[Blood](https://github.com/anomalyco/blood) in `~/.blood` and makes this version your default; add
+the `export PATH` line to `~/.zshrc` to keep `blood` on your `PATH`. `package.blood` pins the same
+version, so a newer default still builds Blood Lite with 0.0.27. `BLOOD_CC` makes the build use Apple's clang,
+whatever other clang is first on `PATH`. `blood test` runs the 177 tests, with no model or `claude`
+needed. `scripts/check-setup.sh` runs the block above from an empty `HOME`, and so does CI.
+
+## Connect a model
 
 Blood Lite assumes no server. Point it at any OpenAI-compatible endpoint whose model can call tools:
 
@@ -753,7 +768,7 @@ Choices worth knowing:
 
 ## Verified
 
-`blood test`: 115 passed. The model is scripted and `claude` is a shell script in the tests. Live,
+`blood test`: 177 passed. The model is scripted and `claude` is a shell script in the tests. Live,
 this pass:
 
 - A local model: the example extension's tool and command; MCP over stdio and HTTP with the example
