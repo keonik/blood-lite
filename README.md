@@ -299,7 +299,8 @@ Claude Code gets `--effort`.
 
 ## Options for scripts
 
-The names are pi's, and mean the same unless the table says otherwise.
+The names are pi's, and mean the same unless the table says otherwise. pi also reads a file when the
+text of `--system-prompt` happens to be a file's name; here a file needs its `@`.
 
 ```sh
 git diff | blood-lite -p 'review this'
@@ -313,18 +314,19 @@ blood-lite -p -t read --no-session 'where is the port set?'
 | `-p`, `--print` | Run one prompt, print the answer, exit. Text on stdin goes first, then `@file`s, then the prompt |
 | `@file` | Add a text file or an image. You named it, so nothing asks. A missing file, or an image for a text-only model, stops the run |
 | `-c`, `--continue` | Go on with the last session started in this folder, or start one. Sessions from before this option are not found |
-| `--session ID` | Open a session by the start of its id. One from another folder is refused; `--resume ID` still brings it here |
+| `--session ID` | Open a session by the start of its id. One from another folder, or with no folder on record, is refused; `--resume ID` still brings it here |
 | `--session-id ID` | Open the session with exactly that id, or start it. Good for a job that runs again and again |
 | `--no-session` | Save nothing |
-| `-t`, `--tools` | Only these tools: names, `*` patterns, or `+name,-name`. `mcp` and `agent` count too, so `-t read` turns them off |
+| `-t`, `--tools` | Only these tools: names, `*` patterns, or `+name,-name` to change the usual set. `mcp` and `agent` count too, so `-t read` turns them off |
 | `-xt`, `--exclude-tools` | All but these |
 | `-nt`, `-nbt` | No tools; no built-in tools, only extensions, MCP and child agents |
-| `--system-prompt`, `--append-system-prompt` | Text or a file. Claude Code keeps its own prompt and gets yours after it |
+| `--system-prompt`, `--append-system-prompt` | Text, or `@file` for a file. Claude Code keeps its own prompt and gets yours after it |
 | `--list-models [TEXT]` | Print the models and exit |
 | `--provider`, `-ns`, `-nc` | A provider for `--model`; no skills; no context files |
 
-A tool that is turned off is not offered to the model, and a call to it is refused. Claude Code gets the
-same limits, without its MCP servers. `-p` reads stdin until it closes, as pi does: in a script that
+A tool that is turned off is not offered to the model, and a call to it is refused. As soon as one is
+off, Claude Code gets only its own versions of the four that are left: no MCP servers, no child agents,
+none of its other tools. `-p` reads stdin until it closes, as pi does: in a script that
 leaves stdin open, add `< /dev/null`.
 
 Not here: several prompts in one run, `--fork`, `--name`, `--export`, `--session-dir`, `--models`, and

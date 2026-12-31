@@ -23,8 +23,8 @@ const USAGE: str = """
       -t, --tools LIST          only these tools, or +name,-name to change the usual ones
       -xt, --exclude-tools LIST all but these (* matches anything)
       -nt, --no-tools           none; -nbt, --no-builtin-tools: only those you added
-      --system-prompt TEXT|FILE         instead of the usual one
-      --append-system-prompt TEXT|FILE  after it (repeatable)
+      --system-prompt TEXT|@FILE        instead of the usual one
+      --append-system-prompt TEXT|@FILE after it (repeatable)
       --list-models [TEXT]      print the models and exit
       --provider NAME           which provider --model is from
       --worktree NAME work in a copy-on-write git worktree of this repository, made if missing
@@ -480,9 +480,9 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     choice.hidden_tools = args.pick.hidden()
     choice.extra_tools = "${extension_specs(extensions)}${mcp_spec(servers)}${agent_spec(limits)}"
     Model.choose(choice)
-    let system = if args.system_prompt is .Some(given) { text_or_file(given) } else { prompt_for(cwd, args.pick) }
+    let system = if args.system_prompt is .Some(given) { text_of_option("--system-prompt", given, home)? } else { prompt_for(cwd, args.pick) }
     for extra in args.append_system_prompt {
-        system.push("\n\n${text_or_file(extra)}")
+        system.push("\n\n${text_of_option("--append-system-prompt", extra, home)?}")
     }
     std.sys.Stdio.eprintln("blood-lite: session ${session.id}")
     let base = build_policy(args, cwd, home)?
@@ -1057,7 +1057,7 @@ pub fn sessions(dir: str, most: u64) -> Vec<(str, str)> needs { std.sys.Fs } {
     let ids: Vec<str> = []
     try {
         for entry in std.sys.Fs.list(dir)? {
-            if entry.name.ends_with(".jsonl") && !entry.name.contains("-a") { ids.push(entry.name[0..entry.name.len() - 6].clone()) }
+            if entry.name.ends_with(".jsonl") { ids.push(entry.name[0..entry.name.len() - 6].clone()) }
         }
     } catch {
         std.sys.IoError { .. } => return [],
@@ -1067,6 +1067,7 @@ pub fn sessions(dir: str, most: u64) -> Vec<(str, str)> needs { std.sys.Fs } {
     let at = ids.len()
     while at > 0 && found.len() < most {
         at -= 1
+        if is_child_session(dir, ids[at]) { continue }
         found.push((ids[at].clone(), first_prompt(session_path(dir, ids[at]))))
     }
     found

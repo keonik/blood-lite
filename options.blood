@@ -17,12 +17,18 @@ pub struct ToolPick {
     pub dropped: Vec<str> = []
     pub no_builtins: bool = false
     pub none: bool = false
+    pub added: Vec<str> = []
 }
 
 pub fn ToolPick.allows(p: ToolPick, name: str) -> bool {
     if matches_any(p.dropped, name) { return false }
-    if p.only is .Some(names) { return matches_any(names, name) }
+    if p.only is .Some(names) { return matches_any(names, name) || matches_any(p.added, name) }
+    if matches_any(p.added, name) { return true }
     !p.none && !(p.no_builtins && has(BUILTINS, name))
+}
+
+pub fn ToolPick.limits(p: ToolPick) -> bool {
+    p.only.is_some() || p.hidden().len() > 0 || !p.allows("mcp") || !p.allows("agent")
 }
 
 pub fn ToolPick.refusal(p: ToolPick, name: str) -> Option<str> {
@@ -48,6 +54,7 @@ pub fn ToolPick.hidden(p: ToolPick) -> Vec<str> {
 
 pub fn ToolPick.unknown(p: ToolPick, known: [str]) -> Vec<str> {
     let asked = p.dropped.clone()
+    for name in p.added { asked.push(name.clone()) }
     if p.only is .Some(names) {
         for name in names { asked.push(name.clone()) }
     }
@@ -83,7 +90,9 @@ pub fn pick_tools(mut pick: ToolPick, flag: str, value: str) fails { UsageError 
     }
     if changes < names.len() { fail UsageError { reason: "$flag takes plain names, or only +name and -name" } }
     for name in names {
-        if name.starts_with("-") { pick.dropped.push(name[1..name.len()].clone()) }
+        let bare: str = name[1..name.len()].clone()
+        if bare.is_empty() { fail UsageError { reason: "$flag needs a name after $name" } }
+        if name.starts_with("-") { pick.dropped.push(bare) } else { pick.added.push(bare) }
     }
 }
 
@@ -101,14 +110,19 @@ pub fn builtin_specs(hidden: [str]) -> str {
     "[\n${std.text.join(kept, ",\n")}\n]"
 }
 
-pub fn text_or_file(value: str) -> str needs { std.sys.Fs } {
-    let there: bool = try { std.sys.Fs.stat(value)?.kind is .File } catch { std.sys.IoError { .. } => false }
-    if !there { return value.clone() }
+pub fn text_of_option(flag: str, value: str, home: str) -> str needs { std.sys.Fs } fails { SessionError } {
+    if !value.starts_with("@") {
+        let path_like = !value.contains(" ") && !value.contains("\n")
+        let there: bool = path_like && (try { std.sys.Fs.stat(value)?.kind is .File } catch { std.sys.IoError { .. } => false })
+        if there { fail SessionError { reason: "$flag takes text; write @$value to use the file" } }
+        return value.clone()
+    }
+    let path = expand_home(value[1..value.len()].clone(), home)
     try {
-        let raw = std.sys.Fs.read(value)?
+        let raw = std.sys.Fs.read(path)?
         std.text.from_utf8_lossy(raw.view_of())
     } catch {
-        std.sys.IoError { .. } => value.clone(),
+        std.sys.IoError { kind, .. } => fail SessionError { reason: "$flag cannot read $path: ${kind.message()}" },
     }
 }
 
@@ -192,11 +206,22 @@ pub fn last_session(dir: str, cwd: str) -> Option<str> needs { std.sys.Fs } {
     .None
 }
 
+pub fn is_child_session(dir: str, id: str) -> bool needs { std.sys.Fs } {
+    let parts = id.split("-a")
+    let number = parts[parts.len() - 1].clone()
+    if parts.len() < 2 || (std.num.parse_u64(number) ?? 0) == 0 { return false }
+    let head: str = try { head_of(session_path(dir, id))? } catch { std.sys.IoError { .. } => return false }
+    for line in head.split("\n") {
+        if line.starts_with("{\"event\":\"child_of\"") { return true }
+    }
+    false
+}
+
 pub fn named_session(dir: str, start: str) -> str needs { std.sys.Fs } fails { SessionError } {
     let found: Vec<str> = []
     for id in session_ids(dir) {
         if id == start { return id.clone() }
-        if id.starts_with(start) && !id.contains("-a") { found.push(id.clone()) }
+        if id.starts_with(start) && !is_child_session(dir, id) { found.push(id.clone()) }
     }
     if found.len() == 0 { fail SessionError { reason: "no session starts with '$start'" } }
     if found.len() > 1 { fail SessionError { reason: "'$start' fits ${found.len()} sessions: ${std.text.join(found, ", ")}" } }
@@ -229,7 +254,10 @@ pub fn choose_session(args: Args, dir: str, cwd: str, fresh: str) -> Session nee
     }
     if wanted.is_empty() { return Session.start(dir, fresh, cwd)? }
     let session = Session.load(dir, wanted)?
-    if !session.cwd.is_empty() && session.cwd != cwd {
+    if session.cwd.is_empty() {
+        fail SessionError { reason: "session $wanted does not say which folder it belongs to. Bring it here with --resume $wanted" }
+    }
+    if session.cwd != cwd {
         fail SessionError { reason: "session $wanted belongs to ${session.cwd}. Run it there, or bring it here with --resume $wanted" }
     }
     session

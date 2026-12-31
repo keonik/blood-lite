@@ -142,7 +142,7 @@ pub fn claude_args(choice: Choice, policy: Policy, resume: str, context: str) ->
             args.push(rule.clone())
         }
     }
-    if policy.pick.hidden().len() > 0 {
+    if policy.pick.limits() {
         args.push("--tools")
         args.push(std.text.join(claude_tools(policy.pick), ","))
         args.push("--strict-mcp-config")
@@ -386,12 +386,10 @@ pub fn claude_turn(
     choice: Choice,
     echo: bool,
 ) -> Outcome needs { Observer, Interrupt, Mailbox, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    if session.path.is_empty() { session.claude_seen = 0 }
     let asked = claude_prompt(session, prompt)
     let args = claude_args(choice, policy, if session.path.is_empty() { "" } else { session.claude_id }, context)
-    if session.path.is_empty() {
-        args.push("--no-session-persistence")
-        session.claude_seen = 0
-    }
+    if session.path.is_empty() { args.push("--no-session-persistence") }
     let typed = Message { role: "user", content: prompt.clone(), images: std.mem.replace(mut session.attach, []) }
     Observer.user(typed)
     session.add(move typed)?
