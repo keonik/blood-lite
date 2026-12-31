@@ -7,6 +7,7 @@ layer Mailbox.Holding: Mailbox {
     fn recalled() -> Vec<u64> { [] }
     fn settle(id: u64, delivered: bool) {}
     fn give_back() {}
+    fn send(text: str) {}
 }
 
 layer Mailbox.Kept(dir: str, move first: Post): Mailbox needs { std.sys.Fs } {
@@ -28,6 +29,7 @@ layer Mailbox.Kept(dir: str, move first: Post): Mailbox needs { std.sys.Fs } {
         append(std.path.join(dir, "settled"), "$text $delivered\n")
     }
     fn give_back() {}
+    fn send(text: str) {}
 }
 
 fn next_text(mut post: Post) -> str {
@@ -93,6 +95,37 @@ test "plain: a typed line is queued, /back takes it back, exit waits for the tur
         plain_line(mut post, "exit")
         plain_line(mut post, "more")
         assert !post.waiting() && post.letters.len() == 2
+    }
+}
+
+layer Typist.Lines(move lines: Vec<str>): Typist {
+    let left: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new(move lines)
+    fn line() -> Option<str> {
+        left.with { mut l =>
+            let next: Option<str> = try { .Some(l.remove(0)?) } catch { std.NotFound { .. } => .None }
+            next
+        }
+    }
+}
+
+layer Mailbox.Posted: Mailbox needs { std.sys.Fs } {
+    fn waiting() -> bool { false }
+    fn take() -> Option<Letter> { .None }
+    fn hand_over() -> Vec<Letter> { [] }
+    fn recalled() -> Vec<u64> { [] }
+    fn settle(id: u64, delivered: bool) {}
+    fn give_back() {}
+    fn send(text: str) { append("posted", "$text\n") }
+}
+
+test "plain: a message sent at a question is queued, and the question asks again" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Mailbox.Posted, Typist.Lines(["add tests", "", "yes please", "y"]) } {
+        assert ask_by_line("allow it? [y]es / [n]o / [a]lways") is .Yes
+        assert std.sys.Fs.read_text("posted")? == "add tests\n\nyes please\n"
+    }
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Mailbox.Posted, Typist.Lines(["a"]) } {
+        assert ask_by_line("trust it? [y]es / [n]o") is .No
+        assert std.sys.Fs.read_text("posted")? == "a\n"
     }
 }
 

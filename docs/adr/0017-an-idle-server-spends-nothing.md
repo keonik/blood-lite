@@ -14,4 +14,5 @@ governs:
 - `load_schedules` reads only the user's own file. A repository must not be able to schedule anything.
 - `serve` opens its socket with mode 0600, so only this user may connect.
 - A socket nobody answers on is what a killed server left behind, so it is replaced.
+- `resident_args` copies every option `serve` was started with and changes only the prompt and the session, so a new option cannot be forgotten here.
 - `resident_run` cannot ask, so what would prompt is refused.

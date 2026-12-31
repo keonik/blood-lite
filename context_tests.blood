@@ -165,7 +165,7 @@ test "a server's model list gives ids and windows, and leaves embeddings out" {
 }
 
 test "context files: global first, then git root down to the working directory" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
         std.sys.Fs.make_dir_all("/h/.blood-lite")?
         std.sys.Fs.make_dir_all("/w/repo/a/b")?
         std.sys.Fs.make_dir_all("/w/repo/.git")?
@@ -188,7 +188,7 @@ test "context files: global first, then git root down to the working directory" 
 }
 
 test "outside a repository only the working directory counts" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
         std.sys.Fs.make_dir_all("/w/a")?
         std.sys.write_text("/w/AGENTS.md", "parent")?
         assert find_context_files("/w/a", "/h").len() == 0

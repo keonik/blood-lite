@@ -151,6 +151,41 @@ test "a picture too large to send is made smaller, in the sandbox when it is on"
     }
 }
 
+test "a picture is shrunk only inside the sandbox, and what comes out is a plain small picture or nothing" {
+    provide { std.sys.Host } {
+        provide { Interrupt.Never } {
+            let base = "/tmp/bl-test-boxed-${std.sys.Clock.now()}"
+            std.sys.Fs.make_dir_all(base)?
+            let cwd = std.sys.Fs.resolve(base)?
+            real_png("$cwd/wide.png", 2400)?
+            real_png("$cwd/small.png", 100)?
+            std.sys.write_text("$cwd/words", "words")?
+            let ways: [(str, bool); 6] = [
+                ("sh -c \"$$1\"", true),
+                ("true", false),
+                ("sh -c \"$$1\"; mv \"$$out\" $cwd/kept; ln -s $cwd/small.png \"$$out\"", false),
+                ("cp $cwd/words \"$$out\"", false),
+                ("cp $cwd/wide.png \"$$out\"", false),
+                ("mkfifo \"$$out\"", false),
+            ]
+            for (way, works) in ways {
+                std.sys.write_text("$cwd/run.sh", "echo \"$$1\" >> $cwd/asked\nout=$$(printf %s \"$$1\" | sed \"s/.*--out '//;s/'$$//\")\n$way\n")?
+                let _ = try std.sys.Fs.remove("$cwd/asked")
+                let box = open_sandbox(BoxPrefs { on: true, runner: ["/bin/sh", "$cwd/run.sh"] }, cwd, "/Users/nobody-at-all", "")
+                let shown = answer_message("1", run_tool("read", "{\"path\":\"$cwd/wide.png\"}", "", box), sees(), box)
+                assert std.sys.Fs.read_text("$cwd/asked")?.contains("sips -Z")
+                assert (shown.images.len() == 1) == works
+                assert works || shown.content.contains("could not be shrunk")
+                let _ = std.sys.Process.run_status(remove_dir(box.scratch))?
+            }
+            let shut = open_sandbox(BoxPrefs { on: true, runner: ["/no/such/runner"] }, cwd, "/Users/nobody-at-all", "")
+            shut.prefs.problem = ""
+            assert answer_message("1", Output { text: "", picture: .Some(Picture { path: "w", bytes: std.sys.Fs.read("$cwd/wide.png")? }) }, sees(), shut).images.len() == 0
+            let _ = std.sys.Process.run_status(remove_dir(base))?
+        }
+    }
+}
+
 test "a picture beyond the limits is refused with the limit, before it is read or decoded" {
     provide { std.sys.Host } {
         provide { Interrupt.Never } {
@@ -177,6 +212,48 @@ test "a picture leaves the history with its stub, and stays gone after a resume"
         session.stub(0, "cut")?
         assert session.messages[0].images.len() == 0
         assert Session.load("s", "p")?.messages[0].images.len() == 0
+    }
+}
+
+priv fn seen_picture(id: str, size: u64) -> Message {
+    let bytes = std.bytes.Bytes.new()
+    for _ in 0..size { bytes.push_byte('A') }
+    Message { role: "tool", content: "Read image file $id.png [image/png]", tool_call_id: id.clone(), images: [std.text.from_utf8_lossy(bytes.view_of())] }
+}
+
+priv fn kept_pictures(session: Session) -> str {
+    let kept: str = ""
+    for m in session.messages {
+        if m.images.len() > 0 { kept.push(m.tool_call_id) }
+    }
+    kept
+}
+
+test "over the limit for one request the oldest pictures go first, once, and stay gone after a resume" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, std.sys.Clock.Fixed, Model.Looking(sees(), []) } {
+        let session = Session.create("s", "p")?
+        for id in ["a", "b", "c", "d", "e"] { session.add(seen_picture(id, PICTURES_MOST / 5))? }
+        assert make_room(mut session, "sys", 131072)? && kept_pictures(session) == "abcde"
+        session.add(seen_picture("f", PICTURES_MOST / 5))?
+        assert make_room(mut session, "sys", 131072)? && kept_pictures(session) == "ef"
+        assert session.messages[0].content.contains("a.png") && session.messages[0].content.contains("read the file again")
+        assert kept_pictures(Session.load("s", "p")?) == "ef"
+    }
+}
+
+test "a request the server calls too large is asked again without the old pictures, and the next turn works" {
+    let refused = Reply { error: "HTTP 413: too large", too_large: true }
+    let script: Vec<Reply> = [refused.clone(), refused.clone(), Reply { content: "here", finish: "stop" }, refused.clone(), refused.clone(), Reply { content: "again", finish: "stop" }, refused.clone()]
+    provide { std.tasks.PoolTasks, Observer.Lines, std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Mailbox.Empty, Approver.Never, Model.Looking(sees(), move script) } {
+        let session = Session.create("s", "p")?
+        for id in ["a", "b", "c", "d"] { session.add(seen_picture(id, 1000))? }
+        let policy = Policy { mode: Mode.Yolo, cwd: "" }
+        assert run_turn(mut session, mut policy, "go", "sys", 1, 131072)? is .Done("here")
+        assert kept_pictures(session) == "d"
+        assert run_turn(mut session, mut policy, "more", "sys", 1, 131072)? is .Failed("HTTP 413: too large")
+        assert kept_pictures(session) == ""
+        assert run_turn(mut session, mut policy, "and", "sys", 1, 131072)? is .Done("again")
+        assert run_turn(mut session, mut policy, "last", "sys", 1, 131072)? is .Failed("HTTP 413: too large")
     }
 }
 

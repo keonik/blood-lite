@@ -23,6 +23,7 @@ A model server caches the start of a prompt. Each request must extend the one be
 - `stub_text` keeps both ends of an output, because totals, errors and exit codes come last.
 - `compaction_cut` keeps as many recent steps as fit in half of `trim_at`, and at least one.
 - `Meter.estimate` holds the measured rate between 2 and 6 bytes a token: a tiny request is mostly chat template, which skews it.
+- Pictures are the exception: `drop_pictures` may take one from the last three steps. See ADR 0023.
 - `IMAGE_BYTES` is about a thousand tokens. A picture costs what its pixels cost, not what its base64 weighs.
 - `IMAGE_LIMIT` and `IMAGE_SIDE` are pi's limits: 3.4 MB of file is 4.5 MB of base64.
 - Only a skill's name, or its name and description, is always sent. The model reads the rest when it needs it.

@@ -382,7 +382,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
             } else {
                 let echo = args.prompt.is_none()
                 provide { Model.Http(move choice, echo, false) } {
-                    run(args, home, catalog)
+                    if echo { provide { Mailbox.Plain } { run(args, home, catalog) } } else { run(args, home, catalog) }
                 }
             }
         }
@@ -526,10 +526,7 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     let settings = load_settings(home, root)
     let prefs = settings.skills.clone()
     apply_skills_flag(mut prefs, args.skills)
-    let skills: Vec<Skill> = []
-    for skill in load_skills(home, dirs, prefs.sources) {
-        if !skill.project || box_reads(base.sandbox, skill.path) { skills.push(skill.clone()) }
-    }
+    let skills = skills_within(load_skills(home, dirs, prefs.sources), root, base.sandbox)
     let templates = load_templates(home, root)
     if extensions.len() > 0 {
         std.sys.Stdio.eprintln("blood-lite: ${extensions.len()} extensions")
@@ -577,10 +574,7 @@ priv fn prepare(work: Workspace, mut session: Session, typed: str) -> str needs 
     if parse_command(typed) is .Some(c) {
         if extension_command(work.extensions, c.name, c.arg, work.cwd) is .Some(made) { return made.clone() }
     }
-    let skills: Vec<Skill> = []
-    for skill in work.skills {
-        if !skill.project || box_reads(work.base.sandbox, skill.path) { skills.push(skill.clone()) }
-    }
+    let skills = skills_within(work.skills, project_root(work.cwd), work.base.sandbox)
     if expand_command(typed, work.templates, skills) is .Some(expanded) {
         prompt = expanded.clone()
         std.sys.Stdio.eprintln("blood-lite: ${split_args(typed)[0]} stands for:\n${preview(expanded)}")
@@ -603,14 +597,14 @@ priv fn first_prompt_of(args: Args, work: Workspace, mut session: Session, typed
     std.text.join(parts, "\n")
 }
 
-priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tasks, Model, Mailbox, std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } {
+priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tasks, Model, Mailbox, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } {
     try {
         let Setup { work, session, policy } = provide { Approver.Tty, Interrupt.Signal } { set_up(args, home, catalog)? }
         if args.prompt is .Some(task) {
             let prompt = provide { Interrupt.Signal } { first_prompt_of(args, work, mut session, task)? }
             if prompt.is_empty() { 0u8 } else { one_shot(mut session, mut policy, prompt, work.system, args.max_turns)? }
         } else {
-            provide { Mailbox.Plain } { repl(work, mut session, mut policy, args.max_turns)? }
+            repl(work, mut session, mut policy, args.max_turns)?
         }
     } catch {
         std.sys.IoError { path, kind } => {

@@ -480,7 +480,7 @@ priv fn receive(mut handle: http.BodyHandle, status: u16, echo: bool, thoughts: 
     }
     if !ok {
         let detail = std.text.from_utf8_lossy(failure.view_of())
-        return Reply { error: "HTTP $status: ${detail.trim()}", retryable: passing_status(status.to_u64(), detail) }
+        return Reply { error: "HTTP $status: ${detail.trim()}", retryable: passing_status(status.to_u64(), detail), too_large: status == 413 }
     }
     state.finish()
 }

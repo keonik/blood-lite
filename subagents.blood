@@ -162,11 +162,7 @@ pub fn run_children(
             } else if !make_room(mut children[i].session, system, window)? {
                 end(mut children[i], "interrupted", spent)
             } else {
-                let history: Vec<Message> = [Message { role: "system", content: system.clone() }]
-                for m in children[i].session.messages {
-                    history.push(m.clone())
-                }
-                asks.push(ChildAsk { messages: history, wait_ns: limit_ns - spent })
+                asks.push(ChildAsk { messages: with_system(system, children[i].session.messages), wait_ns: limit_ns - spent })
                 asking.push(i)
             }
         }
@@ -210,6 +206,7 @@ priv fn child_reply(
         end(mut child, "interrupted", spent)
         return
     }
+    if reply.too_large && !late && lighten(mut child.session)? { return }
     if !reply.error.is_empty() {
         let why: str = if late || reply.error == TIME_UP { "cut off: time limit" } else { "failed: ${reply.error}" }
         end(mut child, why, spent)
