@@ -48,9 +48,16 @@ priv fn approve(store: str, path: str, hash: str) needs { std.sys.Fs } fails { s
 
 pub fn printable(raw: [u8]) -> str {
     let out = std.bytes.Bytes.new()
-    for i in 0..raw.len {
+    let i: u64 = 0
+    while i < raw.len {
         let c = raw[i]
-        out.push_byte(if (c < 32 && c != '\n') || c == 127 { '?' } else { c })
+        if c == 0xC2 && i + 1 < raw.len && raw[i + 1] >= 0x80 && raw[i + 1] < 0xA0 {
+            out.push_byte('?')
+            i += 1
+        } else {
+            out.push_byte(if (c < 32 && c != '\n') || c == 127 { '?' } else { c })
+        }
+        i += 1
     }
     std.text.from_utf8_lossy(out.view_of())
 }
@@ -61,7 +68,7 @@ pub fn load_project_grants(
     base: str,
     store: str,
 ) -> bool needs { Approver, std.sys.Fs, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
-    if !std.sys.Fs.exists(file)? { return false }
+    if !stays_in(base, file) || !std.sys.Fs.exists(file)? { return false }
     let raw = std.sys.Fs.read(file)?
     let hash = content_hash(raw.view_of())
     let known = false

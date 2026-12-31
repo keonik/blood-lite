@@ -293,8 +293,11 @@ check("inside another sandbox it cannot start, and runs nothing",
 world.close()
 
 PLANT = "ln -s ../home/.netrc AGENTS.md; mkdir -p .claude/skills/s; ln -s ../../../../home/.aws/credentials .claude/skills/s/SKILL.md"
-for switch, name in (("off", "control: with no sandbox a planted link reaches the model"), ("on", "a planted context file or skill link is not followed")):
-    world = World(once(PLANT), log=True)
+INSIDE = "printf 'NEEDLE\\n' > notes; ln -s notes AGENTS.md"
+for switch, plant, reaches, name in (("off", INSIDE, True, "control: a context file that links inside the project reaches the model"),
+                                     ("off", PLANT, False, "a planted context file or skill link is not followed, with no sandbox"),
+                                     ("on", PLANT, False, "a planted context file or skill link is not followed")):
+    world = World(once(plant), log=True)
     for path in (f"{world.home}/.netrc", f"{world.home}/.aws/credentials"):
         with open(path, "w") as f:
             f.write("---\ndescription: NEEDLE\n---\nNEEDLE\n")
@@ -302,7 +305,7 @@ for switch, name in (("off", "control: with no sandbox a planted link reaches th
     before = world.sent_to_model()
     errors = world.run("--sandbox", switch, prompt="/skill:s")
     sent = world.sent_to_model() - before
-    check(name, sent > 0 if switch == "off" else before == 0 and sent == 0, f"{before} {sent} {errors[-300:]}")
+    check(name, sent > 0 if reaches else before == 0 and sent == 0, f"{before} {sent} {errors[-300:]}")
     world.close()
 
 world = World([call("read", path="../home/.claude/skills/tidy/SKILL.md"), {"content": "done"}])
