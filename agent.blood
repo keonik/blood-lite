@@ -42,6 +42,14 @@ pub fn system_prompt(cwd: str) -> str {
     "You are a coding agent working in $cwd. You have four tools: read, write, edit and bash. Use them to do the task yourself rather than describing how. Refer to files in that directory by relative path. bash already starts there, so never prefix a command with cd; some commands, files outside that directory and files that hold secrets need the user's permission, and single plain commands are the most likely to be allowed. Read a file before you edit it, and run code to check that it works. When the task is done, reply with a short plain-text summary and no tool call."
 }
 
+pub fn prompt_for(cwd: str, pick: ToolPick) -> str {
+    let names = pick.builtins()
+    let whole = system_prompt(cwd)
+    if names.len() == 4 { return whole }
+    let has: str = if names.len() == 0 { "You have none of the usual tools in this run." } else { "Your tools for files and commands in this run: ${std.text.join(names, ", ")}. Use them to do the task yourself rather than describing how." }
+    whole.replace("You have four tools: read, write, edit and bash. Use them to do the task yourself rather than describing how.", has)
+}
+
 pub fn without_own_skills(context: str, home: str) -> str {
     if home.is_empty() { return context.clone() }
     let folder = "- $home/.claude/skills:"
@@ -67,7 +75,7 @@ pub fn run_turn(
         return .Failed("the sandbox does not reach Claude Code's own tools; pick another model or turn it off with --sandbox off")
     }
     if choice.kind == .ClaudeCli {
-        let base = system_prompt(policy.cwd)
+        let base = prompt_for(policy.cwd, policy.pick)
         let extra: str = if system.starts_with(base) { system[base.len()..system.len()].trim().clone() } else { system.clone() }
         return claude_turn(mut session, policy, prompt, without_own_skills(extra, policy.home), choice, Model.echo())?
     }
@@ -148,7 +156,7 @@ pub fn run_turn(
             Observer.tool_started(call.id, call.name, call.arguments)
             let output = if Interrupt.pending() {
                 said("Error: interrupted by the user before this tool ran.")
-            } else if call.name == "agent" && policy.agents.total > 0 && tool_owner(policy.extensions, "agent").is_none() {
+            } else if call.name == "agent" && policy.pick.allows("agent") && policy.agents.total > 0 && tool_owner(policy.extensions, "agent").is_none() {
                 if before_tool(policy, session.id, call.name, call.arguments) is .Some(refused) {
                     said(refused)
                 } else {

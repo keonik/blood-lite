@@ -11,6 +11,11 @@ pub service Model {
 
 pub const PICTURES_OPENED: str = "The pictures those reads opened, in the same order:"
 
+pub fn Choice.keep_tools(mut c: Choice, before: Choice) {
+    if c.extra_tools.is_empty() { c.extra_tools = before.extra_tools.clone() }
+    if c.hidden_tools.len() == 0 { c.hidden_tools = before.hidden_tools.clone() }
+}
+
 pub fn reply_limit(choice: Choice) -> u64 {
     std.num.min(8192, choice.window / 4)
 }
@@ -27,13 +32,15 @@ pub fn thinking_params(choice: Choice) -> str {
 pub fn request_body(choice: Choice, messages: [Message], tools: bool) -> str {
     let out: str = "{\"model\":${quote(choice.model)},\"stream\":true,\"stream_options\":{\"include_usage\":true},\"max_tokens\":${reply_limit(choice)}"
     out.push(thinking_params(choice))
-    if tools {
+    let own = builtin_specs(choice.hidden_tools)
+    let none = choice.hidden_tools.len() == BUILTINS.len()
+    if tools && !(none && choice.extra_tools.is_empty()) {
         out.push(",\"tools\":")
         if choice.extra_tools.is_empty() {
-            out.push(TOOL_SPECS)
+            out.push(own)
         } else {
-            out.push(TOOL_SPECS[0..TOOL_SPECS.len() - 2])
-            out.push(choice.extra_tools)
+            out.push(if none { "[" } else { own[0..own.len() - 2] })
+            out.push(choice.extra_tools[if none { 1 } else { 0 }..choice.extra_tools.len()])
             out.push("\n]")
         }
     }
@@ -64,9 +71,9 @@ pub layer Model.Http(move first: Choice, echo: bool, thoughts: bool): Model need
 
     fn choose(choice: Choice) {
         current.with { mut c =>
-            let tools = c.extra_tools.clone()
+            let before = c.clone()
             c = choice.clone()
-            if c.extra_tools.is_empty() { c.extra_tools = tools.clone() }
+            c.keep_tools(before)
         }
     }
 
@@ -131,9 +138,9 @@ pub layer Model.Worker(
 
     fn choose(choice: Choice) {
         current.with { mut c =>
-            let tools = c.extra_tools.clone()
+            let before = c.clone()
             c = choice.clone()
-            if c.extra_tools.is_empty() { c.extra_tools = tools.clone() }
+            c.keep_tools(before)
         }
     }
 

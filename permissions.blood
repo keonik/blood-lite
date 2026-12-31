@@ -22,6 +22,7 @@ pub struct Policy {
     pub agents: Limits = Limits { total: 0 }
     pub asker: str = ""
     pub sandbox: Sandbox = Sandbox {}
+    pub pick: ToolPick = ToolPick {}
 }
 
 pub enum Verdict {
@@ -369,6 +370,7 @@ pub fn gate(
     name: str,
     arguments: str,
 ) -> Gated needs { Approver, Interrupt, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if policy.pick.refusal(name) is .Some(off) { return Gated { allowed: false, refusal: off.clone() } }
     let bash = name == "bash"
     let reading = name == "read"
     if !bash && !reading && name != "write" && name != "edit" { return Gated { allowed: true } }

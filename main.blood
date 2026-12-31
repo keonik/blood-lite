@@ -3,7 +3,7 @@ namespace blood_lite
 const USAGE: str = """
     Blood Lite. A stupidly light agent for doing anything. Less filling.
 
-    usage: blood-lite [-p PROMPT] [--resume ID] [--model NAME] [--max-turns N]
+    usage: blood-lite [-p [@FILE...] PROMPT] [--resume ID] [--model NAME] [--max-turns N]
                        [--plain] [--no-context-files] [--permissions ask|auto|yolo]
                        [--allow-bash PREFIX]... [--allow-path DIR]...
 
@@ -11,17 +11,29 @@ const USAGE: str = """
       call METHOD [PROMPT]
                       ask a running server: prompt, status, reload or stop
 
-      -p PROMPT       run one task, print the final answer, exit 0 (done) or 1
+      -p PROMPT       run one task, print the final answer, exit 0 (done) or 1.
+                      Text on stdin goes in front of it; @FILE adds a file or image
       --mode json     with -p: print the run as pi's JSON event stream (or --json)
       --mode rpc      serve pi's JSON protocol on stdin and stdout
+      -c, --continue  go on with this folder's last session
       --resume ID     continue a saved session
+      --session ID    the same, by the start of its id, in the folder it belongs to
+      --session-id ID go on with the session of that name, or start it
+      --no-session    save nothing
+      -t, --tools LIST          only these tools, or +name,-name to change the usual ones
+      -xt, --exclude-tools LIST all but these (* matches anything)
+      -nt, --no-tools           none; -nbt, --no-builtin-tools: only those you added
+      --system-prompt TEXT|FILE         instead of the usual one
+      --append-system-prompt TEXT|FILE  after it (repeatable)
+      --list-models [TEXT]      print the models and exit
+      --provider NAME           which provider --model is from
       --worktree NAME work in a copy-on-write git worktree of this repository, made if missing
       --model NAME    a model id or provider/id (else BLOOD_LITE_MODEL, else the
                       default in ~/.blood-lite/models.json, else the
                       first the server lists)
       --max-turns N   model requests allowed per prompt (default 30)
       --plain         line-by-line REPL instead of the full-screen interface
-      --no-context-files
+      -nc, --no-context-files
                       don't load AGENTS.md / CLAUDE.md
       --permissions MODE
                       ask: prompt before every command and write (REPL default)
@@ -33,7 +45,8 @@ const USAGE: str = """
       --sandbox on|off    run tool calls where they cannot write outside the project,
                       read your secrets or use the network (macOS; off by default)
       --thinking L    off, minimal, low, medium, high or xhigh, for models that take it
-      --skills WHAT   off, names, full, or names and globs to offer (comma-separated)
+      --skills WHAT   off, names, full, or names and globs to offer (comma-separated);
+                      -ns, --no-skills is off
       --subagents WHAT
                       off, or limits for child agents: at_once=4,total=8,turns=10,
                       tokens=200000,seconds=300
@@ -80,6 +93,33 @@ pub struct Args {
     pub subagents: str = ""
     pub sandbox: str = ""
     pub me: str = ""
+    pub continued: bool = false
+    pub no_session: bool = false
+    pub session: Option<str> = .None
+    pub session_name: Option<str> = .None
+    pub pick: ToolPick = ToolPick {}
+    pub system_prompt: Option<str> = .None
+    pub append_system_prompt: Vec<str> = []
+    pub files: Vec<str> = []
+    pub piped: str = ""
+    pub provider: str = ""
+    pub list_models: Option<str> = .None
+}
+
+const VALUED: [str; 24] = ["--sandbox", "--subagents", "--socket", "--worktree", "--mode", "--thinking", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills", "--session", "--session-id", "-t", "--tools", "-xt", "--exclude-tools", "--system-prompt", "--append-system-prompt", "--provider", "-p", "--print"]
+const SWITCHES: [str; 15] = ["-h", "--help", "--json", "--plain", "-nc", "--no-context-files", "-ns", "--no-skills", "-c", "--continue", "--no-session", "-nt", "--no-tools", "-nbt", "--no-builtin-tools"]
+
+priv fn is_option(word: str) -> bool {
+    has(VALUED, word) || has(SWITCHES, word) || word == "--list-models" || word == "--"
+}
+
+priv fn take_word(mut args: Args, word: str) fails { UsageError } {
+    if word.starts_with("@") && word.len() > 1 {
+        args.files.push(word[1..word.len()].clone())
+        return
+    }
+    if (args.prompt ?? "").len() > 0 { fail UsageError { reason: "one prompt at a time; put it in quotes (the second starts '${preview(word)}')" } }
+    args.prompt = .Some(word.clone())
 }
 
 pub struct UsageError {
@@ -88,6 +128,7 @@ pub struct UsageError {
 
 pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
     let args = Args {}
+    let printing = false
     let i: u64 = 0
     while i < argv.len() {
         let flag = argv[i].clone()
@@ -121,25 +162,66 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
             i += 1
             continue
         }
-        if flag == "--no-context-files" {
-            args.context_files = false
+        if flag == "--" {
+            for word in argv.slice(i + 1, argv.len()) {
+                if (args.prompt ?? "").len() > 0 { fail UsageError { reason: "one prompt at a time; put it in quotes" } }
+                args.prompt = .Some(word.clone())
+            }
+            break
+        }
+        if flag == "-p" || flag == "--print" {
+            printing = true
+            i += 1
+            if i < argv.len() && !is_option(argv[i]) {
+                take_word(mut args, argv[i])?
+                i += 1
+            }
+            continue
+        }
+        if flag == "--list-models" {
+            i += 1
+            args.list_models = .Some("")
+            if i < argv.len() && !argv[i].starts_with("-") {
+                args.list_models = .Some(argv[i].clone())
+                i += 1
+            }
+            continue
+        }
+        if has(SWITCHES, flag) {
+            if flag == "-nc" || flag == "--no-context-files" { args.context_files = false }
+            if flag == "-ns" || flag == "--no-skills" { args.skills = "off" }
+            if flag == "-c" || flag == "--continue" { args.continued = true }
+            if flag == "--no-session" { args.no_session = true }
+            if flag == "-nt" || flag == "--no-tools" { args.pick.none = true }
+            if flag == "-nbt" || flag == "--no-builtin-tools" { args.pick.no_builtins = true }
             i += 1
             continue
         }
-        let known: [str; 14] = ["--sandbox", "--subagents", "--socket", "--worktree", "--mode", "--thinking", "-p", "--resume", "--model", "--max-turns", "--permissions", "--allow-bash", "--allow-path", "--skills"]
-        let found = false
-        for k in known {
-            if flag == k { found = true }
+        if !flag.starts_with("-") {
+            take_word(mut args, flag)?
+            i += 1
+            continue
         }
-        if !found {
+        if !has(VALUED, flag) {
             fail UsageError { reason: "unknown argument '$flag'" }
         }
         if i + 1 >= argv.len() {
             fail UsageError { reason: "$flag needs a value" }
         }
         let value = argv[i + 1].clone()
-        if flag == "-p" {
-            args.prompt = .Some(value)
+        if flag == "-t" || flag == "--tools" || flag == "-xt" || flag == "--exclude-tools" {
+            pick_tools(mut args.pick, flag, value)?
+        } else if flag == "--session" {
+            args.session = .Some(value)
+        } else if flag == "--session-id" {
+            if !is_session_name(value) { fail UsageError { reason: "--session-id takes letters, numbers, '.', '_' and '-', and starts and ends with a letter or number" } }
+            args.session_name = .Some(value)
+        } else if flag == "--system-prompt" {
+            args.system_prompt = .Some(value)
+        } else if flag == "--append-system-prompt" {
+            args.append_system_prompt.push(value)
+        } else if flag == "--provider" {
+            args.provider = value
         } else if flag == "--resume" {
             args.resume = .Some(value)
         } else if flag == "--socket" {
@@ -176,6 +258,19 @@ pub fn parse_args(argv: Vec<str>) -> Args fails { UsageError } {
         }
         i += 2
     }
+    if !args.call.is_empty() || args.serve || args.mode == "rpc" {
+        if args.files.len() > 0 { fail UsageError { reason: "@file goes with -p" } }
+    }
+    let worded = args.prompt.is_some() || args.files.len() > 0
+    if printing || (args.mode == "json" && worded) { args.prompt = .Some(args.prompt ?? "") }
+    if worded && !printing && args.mode == "text" && args.call.is_empty() { fail UsageError { reason: "a prompt on the command line needs -p" } }
+    let which: u64 = 0
+    for asked in [args.continued, args.no_session, args.resume.is_some(), args.session.is_some(), args.session_name.is_some()] {
+        if asked { which += 1 }
+    }
+    if which > 1 { fail UsageError { reason: "use one of --continue, --resume, --session, --session-id and --no-session" } }
+    if which > 0 && args.serve { fail UsageError { reason: "serve starts a session for each prompt; session options do not go with it" } }
+    if !args.provider.is_empty() && args.model.is_none() { fail UsageError { reason: "--provider needs --model" } }
     if args.mode == "json" && args.prompt.is_none() { fail UsageError { reason: "--mode json needs -p PROMPT" } }
     if args.mode == "rpc" && args.prompt.is_some() { fail UsageError { reason: "--mode rpc takes prompts on stdin, not -p" } }
     args
@@ -202,6 +297,13 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
         if args.help {
             std.sys.Stdio.eprintln(USAGE)
             return 0
+        }
+        if args.prompt.is_some() && args.call.is_empty() && !args.serve {
+            args.piped = try { read_piped()? } catch { std.sys.IoError { .. } => "" }
+            if args.piped.is_empty() && (args.prompt ?? "").trim().is_empty() && args.files.len() == 0 {
+                std.sys.Stdio.eprintln("blood-lite: -p needs a prompt: words after it, @file, or text on stdin")
+                return 2
+            }
         }
         let home = env_or("HOME", ".")
         args.me = this_program()
@@ -236,6 +338,14 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
         }
         let name = env_or("BLOOD_LITE_MODEL", catalog.default_model)
         if args.model is .Some(m) { name = m.clone() }
+        if !args.provider.is_empty() {
+            if !(catalog.providers.any { p => p.name == args.provider }) {
+                std.sys.Stdio.eprintln("blood-lite: there is no provider named '${args.provider}'")
+                return 2
+            }
+            name = "${args.provider}/$name"
+            args.model = .Some(name.clone())
+        }
         let (asked, _) = split_level(name)
         if !catalog.usable(asked) {
             std.sys.Stdio.eprintln(SETUP)
@@ -247,6 +357,10 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
                 if catalog.providers[i].kind != .OpenAi { continue }
                 let listed = fetch_models(catalog.providers[i].base_url, catalog.providers[i].api_key)
                 catalog.providers[i].merge(listed)
+            }
+            if args.list_models is .Some(search) {
+                let _ = try std.sys.Stdio.write_out(std.bytes.of_str(list_models(catalog, search)))
+                return 0
             }
             if name.is_empty() { name = catalog.providers[0].first_model() }
             if name.is_empty() {
@@ -338,12 +452,9 @@ priv fn project_root(cwd: str) -> str needs { std.sys.Fs } {
 
 priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approver, Model, Interrupt, std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
     let cwd = std.sys.Fs.resolve(".")?
-    let dir = std.path.join(home, ".blood-lite/sessions")
-    let session = if args.resume is .Some(id) {
-        Session.load(dir, id)?
-    } else {
-        Session.create(dir, stamp())?
-    }
+    let dir: str = if args.no_session { "" } else { std.path.join(home, ".blood-lite/sessions") }
+    let session = choose_session(args, dir, cwd, stamp())?
+    if args.serve { session.opening = "" }
     session.repair()?
     let settings_level = load_settings(home, project_root(cwd)).thinking
     let asked = Model.choice().thinking
@@ -354,10 +465,25 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     let servers = load_mcp(home)
     let limits = load_settings(home, project_root(cwd)).agents
     let _ = apply_agents_flag(mut limits, args.subagents)
-    if tool_owner(extensions, "agent").is_some() { limits.total = 0 }
+    if tool_owner(extensions, "agent").is_some() || !args.pick.allows("agent") { limits.total = 0 }
+    let known = BUILTINS.to_vec()
+    if servers.len() > 0 { known.push("mcp") }
+    if limits.total > 0 || !args.pick.allows("agent") { known.push("agent") }
+    for i in 0..extensions.len() {
+        for tool in extensions[i].tools { known.push(tool.name.clone()) }
+        extensions[i].tools.retain { tool => args.pick.allows(tool.name) }
+    }
+    if !args.pick.allows("mcp") { servers.clear() }
+    for name in args.pick.unknown(known) {
+        std.sys.Stdio.eprintln("blood-lite: there is no tool named '$name'; the tools are ${std.text.join(known, ", ")}")
+    }
+    choice.hidden_tools = args.pick.hidden()
     choice.extra_tools = "${extension_specs(extensions)}${mcp_spec(servers)}${agent_spec(limits)}"
     Model.choose(choice)
-    let system = system_prompt(cwd)
+    let system = if args.system_prompt is .Some(given) { text_or_file(given) } else { prompt_for(cwd, args.pick) }
+    for extra in args.append_system_prompt {
+        system.push("\n\n${text_or_file(extra)}")
+    }
     std.sys.Stdio.eprintln("blood-lite: session ${session.id}")
     let base = build_policy(args, cwd, home)?
     let dirs = project_dirs(cwd)
@@ -376,6 +502,7 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
         std.sys.Stdio.eprintln("blood-lite: sandbox $how")
     }
     base.sandbox = opened.clone()
+    base.pick = args.pick.clone()
     let window = Model.choice().window
     if args.context_files {
         let global = std.path.join(home, ".blood-lite/AGENTS.md")
@@ -465,11 +592,22 @@ priv fn prepare(work: Workspace, mut session: Session, typed: str) -> str needs 
     prompt
 }
 
+priv fn first_prompt_of(args: Args, work: Workspace, mut session: Session, typed: str) -> str needs { Model, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { SessionError } {
+    let files = file_parts(args.files, work.home, work.cwd, mut session, work.base.sandbox)?
+    let words: str = if typed.is_empty() { "" } else { prepare(work, mut session, typed) }
+    if words.is_empty() && !typed.is_empty() { return "" }
+    let parts: Vec<str> = []
+    for part in [args.piped.clone(), files, words] {
+        if !part.is_empty() { parts.push(part.clone()) }
+    }
+    std.text.join(parts, "\n")
+}
+
 priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tasks, Model, Mailbox, std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } {
     try {
         let Setup { work, session, policy } = provide { Approver.Tty, Interrupt.Signal } { set_up(args, home, catalog)? }
         if args.prompt is .Some(task) {
-            let prompt = provide { Interrupt.Signal } { prepare(work, mut session, task) }
+            let prompt = provide { Interrupt.Signal } { first_prompt_of(args, work, mut session, task)? }
             if prompt.is_empty() { 0u8 } else { one_shot(mut session, mut policy, prompt, work.system, args.max_turns)? }
         } else {
             provide { Mailbox.Plain } { repl(work, mut session, mut policy, args.max_turns)? }
@@ -628,7 +766,7 @@ priv fn open_session(work: Workspace, session: Session, mut policy: Policy) need
 }
 
 priv fn copy_session(work: Workspace, session: Session, count: u64) -> Session needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    let copy = Session.create(work.dir, stamp())?
+    let copy = Session.start(work.dir, stamp(), work.cwd)?
     for i in 0..count {
         copy.add(session.messages[i].clone())?
     }
@@ -690,7 +828,7 @@ priv fn run_command(
         if !compact_now(mut session, work.system, Model.choice().window)? { Screen.note("compaction interrupted") }
     } else if name == "/clear" {
         try {
-            let fresh = Session.create(work.dir, stamp())?
+            let fresh = Session.start(work.dir, stamp(), work.cwd)?
             fresh.model = session.model.clone()
             session = fresh
             open_session(work, session, mut policy)
@@ -1072,7 +1210,7 @@ priv fn repl(work: Workspace, mut session: Session, mut policy: Policy, max_turn
         report(outcome, max_turns)
     }
     report_usage(session)
-    std.sys.Stdio.eprintln("\nblood-lite: resume with --resume ${session.id}")
+    if !session.path.is_empty() { std.sys.Stdio.eprintln("\nblood-lite: resume with --resume ${session.id}") }
     0
 }
 
@@ -1114,7 +1252,7 @@ priv fn json_run(args: Args, home: str, catalog: Catalog, cwd: str) -> u8 needs 
         Observer.line(session_header(session, cwd))
         Observer.line("{\"type\":\"agent_start\"}")
         provide { Interrupt.Signal, Approver.Tty } {
-            let prompt = prepare(work, mut session, args.prompt ?? "")
+            let prompt = first_prompt_of(args, work, mut session, args.prompt ?? "")?
             let outcome: Outcome = if prompt.is_empty() { .Done("") } else { run_turn(mut session, mut policy, prompt, work.system, args.max_turns, Model.choice().window)? }
             let failed: str = if outcome is .Failed(why) { why.clone() } else { "" }
             Observer.run_end(outcome is .Interrupted, failed)

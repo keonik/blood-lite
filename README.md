@@ -47,7 +47,7 @@ The result is `./blood-lite`, one file you can put anywhere on your `PATH`. The 
 [Blood](https://github.com/anomalyco/blood) in `~/.blood` and makes this version your default; add
 the `export PATH` line to `~/.zshrc` to keep `blood` on your `PATH`. `package.blood` pins the same
 version, so a newer default still builds Blood Lite with 0.0.27. `BLOOD_CC` makes the build use Apple's clang,
-whatever other clang is first on `PATH`. `blood test` runs the 203 tests, with no model or `claude`
+whatever other clang is first on `PATH`. `blood test` runs the 211 tests, with no model or `claude`
 needed. `scripts/check-setup.sh` runs the block above from an empty `HOME`, and so does CI.
 
 ## Connect a model
@@ -71,6 +71,7 @@ blood-lite                          # full-screen interface
 blood-lite --plain                  # line-by-line REPL; Ctrl+C cancels the turn, at the prompt it quits
 blood-lite -p "fix the failing test" # one task; final answer on stdout, exit 0 or 1
 blood-lite --resume <id>            # continue a session (also with -p)
+blood-lite -c                       # go on with this folder's last session
 blood-lite serve                     # stay resident; see "Resident mode"
 blood-lite --model NAME --max-turns 50   # NAME is an id or provider/id
 blood-lite --permissions ask|auto|yolo
@@ -291,6 +292,39 @@ set `off`, `minimal`, `low`, `medium`, `high` or `xhigh` (sent as `high`). A mod
 entry in `models.json` says `"reasoning": true`. It is sent as `reasoning_effort`. Qwen's servers
 also need `"thinkingFormat": "qwen"` on the model, so that `off` sends `enable_thinking: false`.
 Claude Code gets `--effort`.
+
+## Options for scripts
+
+The names are pi's, and mean the same unless the table says otherwise.
+
+```sh
+git diff | blood-lite -p 'review this'
+blood-lite -p @notes.md @shot.png 'does the page match the notes?'
+blood-lite -p -c 'now fix it'
+blood-lite -p -t read --no-session 'where is the port set?'
+```
+
+| Option | What it does |
+|---|---|
+| `-p`, `--print` | Run one prompt, print the answer, exit. Text on stdin goes first, then `@file`s, then the prompt |
+| `@file` | Add a text file or an image. You named it, so nothing asks. A missing file, or an image for a text-only model, stops the run |
+| `-c`, `--continue` | Go on with the last session started in this folder, or start one. Sessions from before this option are not found |
+| `--session ID` | Open a session by the start of its id. One from another folder is refused; `--resume ID` still brings it here |
+| `--session-id ID` | Open the session with exactly that id, or start it. Good for a job that runs again and again |
+| `--no-session` | Save nothing |
+| `-t`, `--tools` | Only these tools: names, `*` patterns, or `+name,-name`. `mcp` and `agent` count too, so `-t read` turns them off |
+| `-xt`, `--exclude-tools` | All but these |
+| `-nt`, `-nbt` | No tools; no built-in tools, only extensions, MCP and child agents |
+| `--system-prompt`, `--append-system-prompt` | Text or a file. Claude Code keeps its own prompt and gets yours after it |
+| `--list-models [TEXT]` | Print the models and exit |
+| `--provider`, `-ns`, `-nc` | A provider for `--model`; no skills; no context files |
+
+A tool that is turned off is not offered to the model, and a call to it is refused. Claude Code gets the
+same limits, without its MCP servers. `-p` reads stdin until it closes, as pi does: in a script that
+leaves stdin open, add `< /dev/null`.
+
+Not here: several prompts in one run, `--fork`, `--name`, `--export`, `--session-dir`, `--models`, and
+pi's `-r`, which is `/resume`.
 
 ## Messages while it works
 

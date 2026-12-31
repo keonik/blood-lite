@@ -35,6 +35,7 @@ pub struct Choice {
     pub reasoning: bool = false
     pub qwen: bool = false
     pub extra_tools: str = ""
+    pub hidden_tools: Vec<str> = []
     pub thinking: str = ""
 }
 

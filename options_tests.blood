@@ -1,0 +1,158 @@
+namespace blood_lite
+
+priv fn refused(argv: Vec<str>) -> str {
+    try {
+        let _ = parse_args(argv)?
+        ""
+    } catch { UsageError { reason } => reason.clone() }
+}
+
+test "pi's names for a script's options" {
+    let long = parse_args(["--continue", "--tools", "read, edit", "--exclude-tools", "edit", "--no-skills", "--no-context-files", "--print", "@a.txt", "why"])?
+    let short = parse_args(["-c", "-t", "read, edit", "-xt", "edit", "-ns", "-nc", "@a.txt", "-p", "why"])?
+    for args in [long.clone(), short.clone()] {
+        assert args.continued && !args.context_files && args.skills == "off"
+        assert args.pick.builtins().len() == 1 && args.pick.allows("read")
+        assert args.clone().prompt.unwrap_or("") == "why" && args.files.len() == 1 && args.files[0] == "a.txt"
+    }
+    assert parse_args(["-p"])?.prompt.is_some()
+    assert parse_args(["-p", "--json"])?.mode == "json"
+    assert parse_args(["--mode", "json", "why"])?.prompt.unwrap_or("") == "why"
+    assert parse_args(["-p", "--", "--resume"])?.prompt.unwrap_or("") == "--resume"
+    assert parse_args(["--list-models", "qwen"])?.list_models.unwrap_or("") == "qwen"
+    assert parse_args(["--append-system-prompt", "a", "--append-system-prompt", "b"])?.append_system_prompt.len() == 2
+}
+
+test "options that would be guessed at are refused" {
+    assert refused(["why"]).contains("needs -p")
+    assert refused(["-p", "one", "two"]).contains("one prompt")
+    assert refused(["-c", "--no-session"]).contains("use one of")
+    assert refused(["--session-id", "../x"]).contains("letters")
+    assert refused(["-t", "read,-bash"]).contains("plain names")
+    assert refused(["-t", " , "]).contains("needs tool names")
+    assert refused(["--provider", "x"]).contains("needs --model")
+    assert refused(["--mode", "rpc", "@a"]).contains("goes with -p")
+    assert refused(["--contniue"]).contains("unknown argument")
+}
+
+test "tools: an allowlist, taking away, none, and a misspelled name" {
+    let pick = ToolPick {}
+    pick_tools(mut pick, "-t", "-bash,+read")?
+    assert pick.builtins().len() == 3 && pick.allows("mcp") && !pick.allows("bash")
+    let none = ToolPick { none: true }
+    assert none.builtins().len() == 0 && !none.allows("agent")
+    let own = ToolPick { no_builtins: true }
+    assert own.builtins().len() == 0 && own.allows("shout")
+    let some = ToolPick { only: .Some(["sh*", "raed"]) }
+    assert some.allows("shout") && !some.allows("read") && some.unknown(["read", "shout"])[0] == "raed"
+}
+
+test "tools turned off are not offered, and a call to one is refused" {
+    let asked: Vec<Message> = [user_message("x")]
+    let two = request_body(Choice { model: "m", window: 8000, hidden_tools: ["write", "bash"], extra_tools: ",{\"one\":1}" }, asked, true)
+    let sent = std.json.Cursor.new(std.bytes.of_str(two)).field("tools")?
+    let count: u64 = 0
+    while sent.next_elem()? is .Some(_) { count += 1 }
+    assert count == 3 && !two.contains("\"name\":\"bash\"") && two.contains("\"name\":\"edit\"")
+    let all: Vec<str> = ["read", "write", "edit", "bash"]
+    assert !request_body(Choice { model: "m", window: 8000, hidden_tools: all.clone() }, asked, true).contains("\"tools\"")
+    let only = request_body(Choice { model: "m", window: 8000, hidden_tools: all.clone(), extra_tools: ",{\"one\":1}" }, asked, true)
+    assert only.contains("\"tools\":[{\"one\":1}\n]")
+    assert request_body(Choice { model: "m", window: 8000 }, asked, true).contains(TOOL_SPECS)
+    let switched = Choice { model: "n" }
+    switched.keep_tools(Choice { hidden_tools: all.clone() })
+    assert switched.hidden_tools.len() == 4
+
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.tasks.PoolTasks, std.sys.Stdio.Null, Interrupt.Never, Approver.Never } {
+        let session = Session.create("s", "off")?
+        std.sys.write_text("a", "words")?
+        let policy = Policy { mode: Mode.Yolo, cwd: "", pick: ToolPick { only: .Some(["write"]) } }
+        for name in ["read", "bash", "edit", "mcp", "shout"] {
+            assert perform(mut policy, mut session, name, "{\"path\":\"a\",\"command\":\"ls\"}")?.text.contains("turned off")
+        }
+        let read = ToolCall { id: "r", name: "read", arguments: "{\"path\":\"a\"}" }
+        for done in perform_reads(mut policy, mut session, [read.clone(), read.clone()])? { assert done.text.contains("turned off") }
+        let bash = ToolCall { id: "b", name: "bash", arguments: "{\"command\":\"ls\"}" }
+        for done in perform_bash(mut policy, mut session, [bash.clone(), bash.clone()])? { assert done.contains("turned off") }
+        let _ = perform(mut policy, mut session, "write", "{\"path\":\"b\",\"content\":\"x\"}")?
+        assert std.sys.Fs.exists("b")?
+    }
+}
+
+test "the prompt and Claude Code are told which tools there are" {
+    assert prompt_for("/w", ToolPick {}) == system_prompt("/w")
+    let some = prompt_for("/w", ToolPick { only: .Some(["read"]) })
+    assert some.contains("in this run: read.") && !some.contains("four tools")
+    assert !prompt_for("/w", ToolPick { none: true }).contains("four tools")
+    let args = claude_args(Choice { command: "claude" }, Policy { mode: .Auto, cwd: "/w", pick: ToolPick { only: .Some(["read"]) } }, "", "")
+    assert args.contains("Read,Grep,Glob") && args.contains("--strict-mcp-config")
+    assert !claude_args(Choice { command: "claude" }, Policy { mode: .Auto, cwd: "/w" }, "", "").contains("--tools")
+}
+
+test "continue takes the newest session of this folder, and no other folder's or child's" {
+    provide { std.sys.Host } { provide { std.sys.Stdio.Null } {
+        let dir = "/tmp/bl-test-continue-${std.sys.Clock.now()}"
+        for row in [("old", "/here"), ("new", "/here"), ("elsewhere", "/there")] {
+            let session = Session.start(dir, row.0, row.1)?
+            session.add(user_message("in ${row.0}"))?
+            std.sys.Clock.sleep(std.time.millis(20))
+        }
+        let child = Session.create(dir, "new-a1")?
+        child.add(user_message("child"))?
+        let here = choose_session(Args { continued: true }, dir, "/here", "fresh")?
+        assert here.id == "new" && here.messages[0].content == "in new" && here.cwd == "/here"
+        here.add(user_message("more"))?
+        assert Session.load(dir, "new")?.messages.len() == 2
+        assert choose_session(Args { continued: true }, dir, "/nowhere", "fresh")?.id == "fresh"
+
+        assert choose_session(Args { session: .Some("ne") }, dir, "/here", "f")?.id == "new"
+        assert choose_session(Args { session_name: .Some("ci-7") }, dir, "/here", "f")?.messages.len() == 0
+        assert choose_session(Args { session_name: .Some("old") }, dir, "/here", "f")?.messages.len() == 1
+        for args in [Args { session: .Some("else") }, Args { session_name: .Some("elsewhere") }] {
+            let why: str = try {
+                let _ = choose_session(args, dir, "/here", "f")?
+                ""
+            } catch {
+                SessionError { reason } => reason.clone(),
+                std.sys.IoError { .. } => "io",
+            }
+            assert why.contains("belongs to /there")
+        }
+        let _ = std.sys.Process.run_status(remove_dir(dir))?
+    } }
+}
+
+test "a run without a session writes nothing, its child agents neither" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        let session = choose_session(Args { no_session: true }, "sessions", "/here", "f")?
+        session.add(user_message("secret"))?
+        session.record("{}")?
+        session.allow("bash", "ls", "/here")?
+        assert session.path.is_empty() && !std.sys.Fs.exists("sessions")?
+        let child = child_session(session)?
+        child.add(user_message("x"))?
+        assert child.path.is_empty()
+        for path in ["f.jsonl", "f-a.jsonl", "f-a1.jsonl", "/f.jsonl"] { assert !std.sys.Fs.exists(path)? }
+    }
+}
+
+test "files named with @ go in whole, images apart, and a missing one stops the run" {
+    provide { std.sys.MemFs, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never } {
+        std.sys.Fs.make_dir_all("/w")?
+        std.sys.write_text("/w/notes.md", "be brief")?
+        std.sys.write_text("/w/empty", "")?
+        std.sys.Fs.write("/w/shot.png", png_header(0, 10))?
+        let session = Session.create("", "f")?
+        provide { Model.Looking(sees(), []) } {
+            let text = file_parts(["notes.md", "empty", "shot.png"], "/home", "/w", mut session, Sandbox {})?
+            assert text == "<file name=\"/w/notes.md\">\nbe brief\n</file>\n<file name=\"/w/shot.png\"></file>\n"
+            assert session.attach.len() == 1
+        }
+        provide { Model.Looking(blind(), []) } {
+            for case in [("gone.md", "cannot read @gone.md"), ("shot.png", "takes only text")] {
+                let why: str = try { file_parts([case.0.clone()], "/home", "/w", mut session, Sandbox {})? } catch { SessionError { reason } => reason.clone() }
+                assert why.contains(case.1)
+            }
+        }
+    }
+}

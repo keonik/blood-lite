@@ -124,6 +124,15 @@ pub fn claude_rules(policy: Policy) -> (Vec<str>, Vec<str>) {
     (allow, deny)
 }
 
+priv fn claude_tools(pick: ToolPick) -> Vec<str> {
+    let out: Vec<str> = []
+    if pick.allows("read") { for name in ["Read", "Grep", "Glob"] { out.push(name.clone()) } }
+    if pick.allows("write") { out.push("Write") }
+    if pick.allows("edit") { out.push("Edit") }
+    if pick.allows("bash") { out.push("Bash") }
+    out
+}
+
 pub fn claude_args(choice: Choice, policy: Policy, resume: str, context: str) -> Vec<str> {
     let args: Vec<str> = ["-u", "BLOOD_LITE_API_KEY", choice.command.clone(), "-p", "--input-format", "stream-json", "--replay-user-messages", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--setting-sources", "user", "--permission-mode", claude_mode(policy.mode)]
     let (allow, deny) = claude_rules(policy)
@@ -132,6 +141,11 @@ pub fn claude_args(choice: Choice, policy: Policy, resume: str, context: str) ->
         for rule in allow {
             args.push(rule.clone())
         }
+    }
+    if policy.pick.hidden().len() > 0 {
+        args.push("--tools")
+        args.push(std.text.join(claude_tools(policy.pick), ","))
+        args.push("--strict-mcp-config")
     }
     args.push("--disallowedTools")
     for rule in deny {
@@ -373,7 +387,11 @@ pub fn claude_turn(
     echo: bool,
 ) -> Outcome needs { Observer, Interrupt, Mailbox, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let asked = claude_prompt(session, prompt)
-    let args = claude_args(choice, policy, session.claude_id, context)
+    let args = claude_args(choice, policy, if session.path.is_empty() { "" } else { session.claude_id }, context)
+    if session.path.is_empty() {
+        args.push("--no-session-persistence")
+        session.claude_seen = 0
+    }
     let typed = Message { role: "user", content: prompt.clone(), images: std.mem.replace(mut session.attach, []) }
     Observer.user(typed)
     session.add(move typed)?

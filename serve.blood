@@ -83,18 +83,9 @@ pub fn parse_rpc(line: str) -> RpcRequest {
 }
 
 priv fn resident_run(args: Args, home: str, catalog: Catalog, choice: Choice, prompt: str, resume: str) -> str needs { std.tasks.Tasks, http.Client, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
-    let asked = Args {
-        prompt: .Some(prompt.clone()),
-        resume: if resume.is_empty() { .None } else { .Some(resume.clone()) },
-        model: args.model.clone(),
-        max_turns: args.max_turns,
-        context_files: args.context_files,
-        permissions: args.permissions.clone(),
-        allow_bash: args.allow_bash.clone(),
-        allow_paths: args.allow_paths.clone(),
-        skills: args.skills.clone(),
-        thinking: args.thinking.clone(),
-    }
+    let asked = args.clone()
+    asked.prompt = .Some(prompt.clone())
+    asked.resume = if resume.is_empty() { .None } else { .Some(resume.clone()) }
     provide { Observer.Lines, Mailbox.Empty, Model.Http(choice.clone(), false, false) } {
         try {
             let Setup { work, session, policy } = provide { Approver.Tty, Interrupt.Signal } { set_up(asked, home, catalog)? }

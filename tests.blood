@@ -306,7 +306,7 @@ test "arguments" {
     assert args.prompt.unwrap_or("") == "do it"
     assert args.max_turns == 3
     let bad: bool = try {
-        let _ = parse_args(["-p"])?
+        let _ = parse_args(["--resume"])?
         false
     } catch {
         UsageError { .. } => true,
