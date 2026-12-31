@@ -561,7 +561,6 @@ What the gate does not cover:
 - `git diff` and `git log -p` can print tracked secrets, or files of a repository above the
   directory.
 - Secrets are recognised by name only. One in `config.yaml` is read like any file.
-- `AGENTS.md` is read at startup without the gate, even if it is a link elsewhere.
 - `auto` started in `$HOME` allows writes to all of it.
 - Claude Code turns follow Claude Code's rules, with the limits listed above.
 - Extensions, hooks and MCP servers are programs you installed; what they do is not checked.
@@ -689,6 +688,10 @@ and each parent up to the git root, and `~/.blood-lite/AGENTS.md`. They go into 
 with their paths, global first and nearest last. The cap is 32 KB (less for a small window); the
 nearest files get the room first, and truncation is stated in the prompt. Outside a repository only
 the working directory is searched.
+
+What comes with a project is judged by where it leads. Its `AGENTS.md`, `CLAUDE.md`, skills, prompts and
+`permissions.json` may be links inside the project. One that leads out of it, or to a file that looks
+like a secret, is left out, and a line says so. `~/.blood-lite/AGENTS.md` is yours and may lead anywhere.
 
 ## Context trimming
 
