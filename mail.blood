@@ -22,6 +22,7 @@ pub service Mailbox {
     fn recalled() -> Vec<u64>;
     fn settle(id: u64, delivered: bool);
     fn give_back();
+    fn send(text: str);
 }
 
 pub layer Mailbox.Empty: Mailbox {
@@ -31,6 +32,7 @@ pub layer Mailbox.Empty: Mailbox {
     fn recalled() -> Vec<u64> { [] }
     fn settle(id: u64, delivered: bool) {}
     fn give_back() {}
+    fn send(text: str) {}
 }
 
 pub fn Post.add(mut p: Post, text: str, images: Vec<str>, after_turn: bool, at: u64) {
@@ -197,6 +199,8 @@ pub layer Mailbox.Plain: Mailbox needs { std.os.Libc, std.sys.Stdio } {
             if back.len() > 0 { std.sys.Stdio.eprintln("blood-lite: not sent: ${letter_texts(back)}") }
         }
     }
+
+    fn send(text: str) { mail.with { mut b => plain_line(mut b.post, text) } }
 }
 
 pub layer Interrupt.Mail: Interrupt needs { Interrupt, Mailbox } {

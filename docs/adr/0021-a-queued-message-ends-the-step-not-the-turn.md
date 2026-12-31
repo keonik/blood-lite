@@ -23,10 +23,11 @@ A person or a coordinator corrects a running agent by typing. The message waits 
 - Every tool call of the step is answered first, because an API refuses a history with an open call.
 - One message goes in per step, oldest first, as pi does by default.
 - Blood Lite's own commands wait for the end of the turn. On screen, what was sent after one waits with it, so the order holds. Over RPC a `steer` passes a `follow_up`, as in pi.
-- After Esc or a failure the queue goes back to the input box. Sending it would undo the Esc, or meet the same failure.
+- After Esc or a failure the queue goes back to the input box. Sending it would undo the Esc, or meet the same failure. An RPC client has no box, so `rpc_run` keeps the queue and says so by `true`: it goes in with the next prompt, or `clear_queue` returns it. pi does the same after `abort`; after a failure it sends the queue at once, which we do not.
 - The program status stays "working" until the queue is empty. Otherwise Orca would report the turn as done while a message still waits.
-- `Chat.text_in`: text that arrives in one piece at a permission question is a message, unless it is exactly an answer. Read key by key, the "a" in "also" would grant "always".
-- `Mailbox.Plain` reads the terminal between steps and while a tool runs, never during a question, and never when stdin is not a terminal.
+- `answer_to`: only a whole line answers a question, on screen, in `--plain` and over RPC. A person types ahead, so a single key would let the "a" in "add tests" grant "always". Any other line is queued and the question stays.
+- "Always" answers only a question that offers it. A trust question does not, and takes nothing but a yes.
+- `Mailbox.Plain` reads the terminal between steps and while a tool runs, never during a question, when `ask_by_line` reads it and hands on what is no answer, and never when stdin is not a terminal.
 
 ## Claude Code
 

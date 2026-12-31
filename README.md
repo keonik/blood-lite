@@ -302,8 +302,9 @@ and does the same, and so does a turn that fails.
 - Commands such as `/compact`, and anything sent after one, wait for the end of the turn.
 - `--plain` works the same, with `/back` to take messages back. It has no input box to return them
   to, so after Ctrl+C it prints what was not sent.
-- Text pasted or sent by a program at a permission question is queued. Only `y`, `yes`, `n`, `no`,
-  `a` or `always` by itself answers it.
+- A permission question is answered by a whole line: `y`, `n` or `a` (or `yes`, `no`, `always`), then
+  Enter. Anything else is queued as a message, and the question stays. Trusting a project takes only
+  `y` or `n`.
 - Claude Code gets the message after its current tool call too, and it can be taken back until then
   (checked with 2.1.358). Text that starts with `/` waits for the end of its turn.
 
@@ -317,8 +318,14 @@ and does the same, and so does a turn that fails.
 `switch_session`, `export_html` and `get_commands`. A permission prompt arrives as
 `extension_ui_request` with the options `yes`, `no` and `always`. During a turn, `steer` goes in
 after the current step and `follow_up` after the turn; `clear_queue` takes both back, and
+<<<<<<< HEAD
 `queue_update` reports each change. Not implemented: `fork`,
 `clone`, `bash`, `cycle_model`, `set_auto_retry`, `abort_retry` (`abort` stops it), `set_auto_compaction` and session statistics.
+=======
+`queue_update` reports each change. After `abort` or a failure nothing more is sent: the queue waits
+for your next `prompt` or `clear_queue`, and `get_state` counts it in `pendingMessageCount`. Not implemented: `fork`,
+`clone`, `bash`, `cycle_model`, `set_auto_compaction` and session statistics.
+>>>>>>> keonik/queue
 
 ## Resident mode and schedules
 
@@ -581,7 +588,6 @@ What the gate does not cover:
 - `git diff` and `git log -p` can print tracked secrets, or files of a repository above the
   directory.
 - Secrets are recognised by name only. One in `config.yaml` is read like any file.
-- `AGENTS.md` is read at startup without the gate, even if it is a link elsewhere.
 - `auto` started in `$HOME` allows writes to all of it.
 - Claude Code turns follow Claude Code's rules, with the limits listed above.
 - Extensions, hooks and MCP servers are programs you installed; what they do is not checked.
@@ -709,6 +715,10 @@ and each parent up to the git root, and `~/.blood-lite/AGENTS.md`. They go into 
 with their paths, global first and nearest last. The cap is 32 KB (less for a small window); the
 nearest files get the room first, and truncation is stated in the prompt. Outside a repository only
 the working directory is searched.
+
+What comes with a project is judged by where it leads. Its `AGENTS.md`, `CLAUDE.md`, skills, prompts and
+`permissions.json` may be links inside the project. One that leads out of it, or to a file that looks
+like a secret, is left out, and a line says so. `~/.blood-lite/AGENTS.md` is yours and may lead anywhere.
 
 ## Context trimming
 

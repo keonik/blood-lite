@@ -29,6 +29,28 @@ test "retry: which failures pass by themselves" {
     assert !passing_problem("{\"error\":{\"message\":\"no such model\"}}")
 }
 
+test "retry: a spent quota is known by its code, and by words only without one" {
+    let see_billing = "Rate limit reached for m on tokens per min. Visit https://example.com/account/billing to add a payment method."
+    for body in [
+        "{\"error\":{\"message\":\"$see_billing\",\"type\":\"tokens\",\"code\":\"rate_limit_exceeded\"}}",
+        "{\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"$see_billing\"}}",
+        "{\"error\":{\"message\":\"$see_billing\",\"code\":429}}",
+        see_billing.clone(),
+        "slow down",
+    ] {
+        assert passing_status(429, body)
+    }
+    for body in [
+        "{\"error\":{\"message\":\"Rate limit reached\",\"type\":\"insufficient_quota\",\"code\":null}}",
+        "{\"error\":{\"message\":\"no\",\"code\":\"billing_hard_limit_reached\"}}",
+        "{\"error\":{\"message\":\"You exceeded your current quota, please check your plan and billing details.\"}}",
+        "Your credit balance is too low",
+    ] {
+        assert !passing_status(429, body) && !passing_problem(body)
+    }
+    assert passing_problem("{\"error\":{\"message\":\"$see_billing\",\"code\":\"rate_limit_exceeded\"}}")
+}
+
 test "retry: growing waits, a longer one if the server asks, and never more than a minute" {
     let bad = failed("HTTP 500")
     assert next_try(bad, 0, .None) is .Again(2)

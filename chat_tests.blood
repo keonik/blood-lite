@@ -104,25 +104,67 @@ test "history: up and down from the first and last line" {
     assert c.input.text() == "x\ny"
 }
 
-test "permission dialog: shown, answered, and the draft is left alone" {
+const MAY_RUN: str = "blood-lite: allow rm -rf build\n  [y]es / [n]o / [a]lways allow 'rm'?"
+const TRUSTS: str = "blood-lite: trust this project's permission file?\n  [y]es / [n]o"
+
+test "permission dialog: no single key answers, a whole line does" {
+    for (line, want) in [("y", "yes"), ("n", "no"), ("a", "always"), ("Yes", "yes"), ("always", "always")] {
+        let c = new_chat()
+        c.busy = true
+        c.question = MAY_RUN
+        assert screen(mut c).contains("allow rm -rf build") && screen(mut c).contains("y, n or a (always), then Enter | Esc stops")
+        type_text(mut c, line)
+        assert c.answer is .None
+        enter(mut c)
+        let got = match c.answer {
+            .Some(.Yes) => "yes",
+            .Some(.No) => "no",
+            .Some(.Always) => "always",
+            .None => "none",
+        }
+        assert got == want
+        assert c.input.is_empty() && c.post.letters.len() == 0
+    }
+}
+
+test "permission dialog: typing a message over it, key by key, grants nothing" {
+    for busy in [true, false] {
+        let c = new_chat()
+        c.busy = busy
+        c.question = MAY_RUN
+        type_text(mut c, "add tests")
+        assert screen(mut c).contains("Enter queues this as a message")
+        enter(mut c)
+        type_text(mut c, "yes please")
+        enter(mut c)
+        enter(mut c)
+        assert c.answer is .None && !c.question.is_empty() && c.submitted is .None
+        assert next_text(mut c.post) == "add tests" && next_text(mut c.post) == "yes please"
+        press(mut c, terminal.KEY_ESCAPE, 0)
+        assert c.interrupted && c.answer is .None
+    }
+}
+
+test "permission dialog: a draft in the box does not become part of an answer" {
     let c = new_chat()
-    type_text(mut c, "draft")
     c.busy = true
-    c.question = "blood-lite: allow rm -rf build\n  [y]es / [n]o / [a]lways allow 'rm'?"
-    let shown = screen(mut c)
-    assert shown.contains("allow rm -rf build")
-    assert shown.contains("y yes | n no | a always | Esc stop")
-    press(mut c, 'x', 0)
-    assert c.answer is .None
-    press(mut c, 'a', 0)
-    assert c.answer is .Some(.Always)
-    press(mut c, 'n', 0)
-    assert c.answer is .Some(.No)
-    press(mut c, 'y', 0)
+    type_text(mut c, "draft ")
+    c.question = MAY_RUN
+    type_text(mut c, "y")
+    enter(mut c)
+    assert c.answer is .None && next_text(mut c.post) == "draft y"
+}
+
+test "a trust question takes only y as yes, and always is no answer to it" {
+    let c = new_chat()
+    c.question = TRUSTS
+    assert screen(mut c).contains("y or n, then Enter")
+    type_text(mut c, "a")
+    enter(mut c)
+    assert c.answer is .None && next_text(mut c.post) == "a"
+    type_text(mut c, "y")
+    enter(mut c)
     assert c.answer is .Some(.Yes)
-    assert c.input.text() == "draft"
-    press(mut c, terminal.KEY_ESCAPE, 0)
-    assert c.interrupted
 }
 
 test "cancel and exit" {
@@ -255,24 +297,6 @@ test "a command queued while a turn runs waits for its end, and holds what follo
     assert !c.post.waiting()
     assert screen(mut c).contains("queued for after this turn: /compact")
     assert next_text(mut c.post) == "/compact" && next_text(mut c.post) == "then go on"
-}
-
-test "text sent at a question is a message, not an answer, unless it is one" {
-    let c = new_chat()
-    c.busy = true
-    c.question = "blood-lite: allow rm -rf build\n  [y]es / [n]o / [a]lways allow 'rm'?"
-    c.text_in("also handle errors")
-    assert c.answer is .None
-    enter(mut c)
-    assert c.answer is .None && c.post.waiting()
-    c.text_in("yes")
-    assert c.answer is .Some(.Yes)
-    let keys: Vec<terminal.Event> = [
-        terminal.Event.Key { code: 'n', mods: 0, kind: terminal.KEY_PRESS },
-        terminal.Event.Key { code: 'o', mods: 0, kind: terminal.KEY_PRESS },
-        terminal.Event.Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_PRESS },
-    ]
-    assert typed_text(keys) == "no"
 }
 
 test "a long question does not push the input box off the screen" {
