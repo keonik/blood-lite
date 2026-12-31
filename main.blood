@@ -268,7 +268,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Proc
             } else {
                 let echo = args.prompt.is_none()
                 provide { Model.Http(move choice, echo, false) } {
-                    run(args, home, catalog)
+                    if echo { provide { Mailbox.Plain } { run(args, home, catalog) } } else { run(args, home, catalog) }
                 }
             }
         }
@@ -465,14 +465,14 @@ priv fn prepare(work: Workspace, mut session: Session, typed: str) -> str needs 
     prompt
 }
 
-priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tasks, Model, Mailbox, std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } {
+priv fn run(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tasks, Model, Mailbox, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Env } {
     try {
         let Setup { work, session, policy } = provide { Approver.Tty, Interrupt.Signal } { set_up(args, home, catalog)? }
         if args.prompt is .Some(task) {
             let prompt = provide { Interrupt.Signal } { prepare(work, mut session, task) }
             if prompt.is_empty() { 0u8 } else { one_shot(mut session, mut policy, prompt, work.system, args.max_turns)? }
         } else {
-            provide { Mailbox.Plain } { repl(work, mut session, mut policy, args.max_turns)? }
+            repl(work, mut session, mut policy, args.max_turns)?
         }
     } catch {
         std.sys.IoError { path, kind } => {

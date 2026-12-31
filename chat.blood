@@ -53,7 +53,6 @@ pub struct Chat {
     pub files: Option<Vec<str>> = .None
     pub theme: Theme = Theme { name: "blood" }
     pub post: Post = Post {}
-    pub sent_in: bool = false
 }
 
 pub fn new_chat() -> Chat {
@@ -185,8 +184,7 @@ priv fn submit(mut c: Chat) {
     }
     c.history.push(text.clone())
     c.history_at = c.history.len()
-    c.sent_in = false
-    if c.busy {
+    if c.busy || !c.question.is_empty() {
         let command = parse_command(text)
         let last = c.post.letters.len()
         let behind = last > 0 && c.post.letters[last - 1].after_turn
@@ -212,25 +210,6 @@ pub fn Chat.back_to_box(mut c: Chat, letters: [Letter]) {
     let draft = c.input.text().clone()
     if !draft.is_empty() { text.push("\n$draft") }
     c.input.set_text(text)
-}
-
-priv fn as_answer(text: str) -> Option<Answer> {
-    let word = text.trim()
-    if word == "y" || word == "yes" { return .Some(Answer.Yes) }
-    if word == "n" || word == "no" { return .Some(Answer.No) }
-    if word == "a" || word == "always" { return .Some(Answer.Always) }
-    .None
-}
-
-pub fn Chat.text_in(mut c: Chat, text: str) {
-    if !c.question.is_empty() {
-        if as_answer(text) is .Some(answer) {
-            c.answer = .Some(answer)
-            return
-        }
-        c.sent_in = true
-    }
-    let _ = c.input.paste(text)
 }
 
 priv fn recall(mut c: Chat, back: bool) {
@@ -346,7 +325,7 @@ priv fn page(rows: u64) -> u64 {
 
 pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
     if event is .Paste { .. } {
-        c.text_in(pasted)
+        let _ = c.input.paste(pasted)
         return
     }
     let .Key { code: typed, mods: held, kind, .. } = event else { return }
@@ -404,16 +383,15 @@ pub fn Chat.handle(mut c: Chat, event: terminal.Event, pasted: str, rows: u64) {
         c.quit = true
         return
     }
-    if !c.question.is_empty() {
-        if code == 'y' {
-            c.answer = .Some(Answer.Yes)
-        } else if code == 'n' {
-            c.answer = .Some(Answer.No)
-        } else if code == 'a' {
-            c.answer = .Some(Answer.Always)
-        } else if code == terminal.KEY_ESCAPE {
-            c.interrupted = true
-        } else if code == terminal.KEY_ENTER && c.sent_in {
+    if !c.question.is_empty() && code == terminal.KEY_ESCAPE {
+        c.interrupted = true
+        return
+    }
+    if !c.question.is_empty() && code == terminal.KEY_ENTER && mods == 0u8 {
+        if answer_to(c.question, c.input.text()) is .Some(answer) {
+            c.answer = .Some(answer)
+            c.input.clear()
+        } else {
             submit(mut c)
         }
         return
@@ -566,7 +544,12 @@ priv fn spinner(tick: u64) -> str {
 
 priv fn state_line(c: Chat) -> str {
     if c.armed && !c.busy { return "Ctrl+C again to exit" }
-    if !c.question.is_empty() { return "y yes | n no | a always | Esc stop" }
+    if !c.question.is_empty() {
+        let answers: str = if offers_always(c.question) { "y, n or a (always)" } else { "y or n" }
+        let typed = c.input.text().trim().clone()
+        if typed.is_empty() || answer_to(c.question, typed).is_some() { return "$answers, then Enter | Esc stops" }
+        return "Enter queues this as a message; $answers alone answers | Esc stops"
+    }
     if !c.picker.is_empty() { return "Up/Down choose | Enter select | Esc cancel" }
     if c.scroll_back > 0 { return "scrolled up | PgDn for newer" }
     if c.busy {

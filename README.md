@@ -298,8 +298,9 @@ and does the same, and so does a turn that fails.
 - Commands such as `/compact`, and anything sent after one, wait for the end of the turn.
 - `--plain` works the same, with `/back` to take messages back. It has no input box to return them
   to, so after Ctrl+C it prints what was not sent.
-- Text pasted or sent by a program at a permission question is queued. Only `y`, `yes`, `n`, `no`,
-  `a` or `always` by itself answers it.
+- A permission question is answered by a whole line: `y`, `n` or `a` (or `yes`, `no`, `always`), then
+  Enter. Anything else is queued as a message, and the question stays. Trusting a project takes only
+  `y` or `n`.
 - Claude Code gets the message after its current tool call too, and it can be taken back until then
   (checked with 2.1.358). Text that starts with `/` waits for the end of its turn.
 
@@ -313,7 +314,8 @@ and does the same, and so does a turn that fails.
 `switch_session`, `export_html` and `get_commands`. A permission prompt arrives as
 `extension_ui_request` with the options `yes`, `no` and `always`. During a turn, `steer` goes in
 after the current step and `follow_up` after the turn; `clear_queue` takes both back, and
-`queue_update` reports each change. Not implemented: `fork`,
+`queue_update` reports each change. After `abort` or a failure nothing more is sent: the queue waits
+for your next `prompt` or `clear_queue`, and `get_state` counts it in `pendingMessageCount`. Not implemented: `fork`,
 `clone`, `bash`, `cycle_model`, `set_auto_compaction` and session statistics.
 
 ## Resident mode and schedules
