@@ -47,7 +47,7 @@ The result is `./blood-lite`, one file you can put anywhere on your `PATH`. The 
 [Blood](https://github.com/anomalyco/blood) in `~/.blood` and makes this version your default; add
 the `export PATH` line to `~/.zshrc` to keep `blood` on your `PATH`. `package.blood` pins the same
 version, so a newer default still builds Blood Lite with 0.0.27. `BLOOD_CC` makes the build use Apple's clang,
-whatever other clang is first on `PATH`. `blood test` runs the 186 tests, with no model or `claude`
+whatever other clang is first on `PATH`. `blood test` runs the 195 tests, with no model or `claude`
 needed. `scripts/check-setup.sh` runs the block above from an empty `HOME`, and so does CI.
 
 ## Connect a model
@@ -308,15 +308,16 @@ and does the same, and so does a turn that fails.
 
 `-p "..." --mode json` prints pi's event stream, one JSON object per line: `session`,
 `agent_start`, `turn_start`, `message_start`/`update`/`end`, `tool_execution_start`/`end`,
-`turn_end`, `agent_end`, `agent_settled`. `--mode rpc` serves pi's protocol on stdin and stdout:
+`turn_end`, `agent_end`, `agent_settled`, and `auto_retry_start`/`end`. `--mode rpc` serves pi's protocol on stdin and stdout:
 `prompt`, `steer`, `follow_up`, `abort`, `get_state`, `get_messages`, `get_last_assistant_text`,
 `get_available_models`, `set_model`, `set_thinking_level`, `compact`, `new_session`,
 `switch_session`, `export_html` and `get_commands`. A permission prompt arrives as
 `extension_ui_request` with the options `yes`, `no` and `always`. During a turn, `steer` goes in
 after the current step and `follow_up` after the turn; `clear_queue` takes both back, and
 `queue_update` reports each change. After `abort` or a failure nothing more is sent: the queue waits
-for your next `prompt` or `clear_queue`, and `get_state` counts it in `pendingMessageCount`. Not implemented: `fork`,
-`clone`, `bash`, `cycle_model`, `set_auto_compaction` and session statistics.
+for your next `prompt` or `clear_queue`, and `get_state` counts it in `pendingMessageCount`. Not
+implemented: `fork`, `clone`, `bash`, `cycle_model`, `set_auto_retry`, `abort_retry` (`abort` stops
+it), `set_auto_compaction` and session statistics.
 
 ## Resident mode and schedules
 
@@ -770,8 +771,10 @@ Choices worth knowing:
   stream, in bounded memory.
 - `bash` runs in its own process group, stdin closed, 120 s default timeout. The group is killed
   when the command ends, so `server &` does not outlive the call.
-- A request that fails before any reply (connection refused, 429, 502-504) is retried after 2, 5
-  and 15 s.
+- A request that fails for a passing reason (connection refused, a rate limit, a server error, a
+  reply cut off partway) is sent again after 2, 5 and 15 s, or later if `Retry-After` says so, up to
+  60 s. It says so each time, and Esc stops it. Half a reply is dropped, and its tool calls never
+  run. A refused request, a bad key or a spent quota is not retried.
 - Neighbouring `bash` calls in one reply run at once, 16 at most, and results return in call order.
   Ctrl+C kills every process group. `write`, `edit`, `read` and MCP or extension tools are barriers,
   and with a `tool_call` or `tool_result` hook everything is serial.
@@ -789,7 +792,7 @@ Choices worth knowing:
 
 ## Verified
 
-`blood test`: 186 passed. The model is scripted and `claude` is a shell script in the tests. Live,
+`blood test`: 195 passed. The model is scripted and `claude` is a shell script in the tests. Live,
 this pass:
 
 - A local model: the example extension's tool and command; MCP over stdio and HTTP with the example

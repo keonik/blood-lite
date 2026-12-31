@@ -120,7 +120,7 @@ test "sse: tool calls arrive in pieces, two at once" {
 
 test "sse: errors and cut streams are not answers" {
     assert parse("data: {\"error\":{\"message\":\"no such model\"}}\n\n", 64).error == "no such model"
-    assert parse(chunk(r#"{"content":"half"}"#), 64).error == "the stream ended early"
+    assert parse(chunk(r#"{"content":"half"}"#), 64).error == "the reply was cut off"
     assert parse("data: {nonsense\n\n", 64).error == "malformed chunk from the model"
 }
 

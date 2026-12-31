@@ -15,6 +15,9 @@ pub service Observer {
     fn user(m: Message);
     fn reply_start();
     fn reply_end(m: Message);
+    fn reply_dropped(why: str);
+    fn retrying(attempt: u64, most: u64, wait: u64, why: str);
+    fn retried(ok: bool, attempts: u64, why: str);
     fn turn_end();
     fn run_end(aborted: bool, error: str);
     fn line(text: str);
@@ -27,6 +30,9 @@ pub layer Observer.Lines: Observer needs { std.sys.Stdio } {
     fn user(m: Message) {}
     fn reply_start() {}
     fn reply_end(m: Message) {}
+    fn reply_dropped(why: str) {}
+    fn retrying(attempt: u64, most: u64, wait: u64, why: str) { std.sys.Stdio.eprintln(retry_line(attempt, most, wait, why)) }
+    fn retried(ok: bool, attempts: u64, why: str) {}
     fn turn_end() {}
     fn run_end(aborted: bool, error: str) {}
     fn line(text: str) {}
@@ -80,8 +86,7 @@ pub fn run_turn(
         }
         let sent = request_bytes(system, session.messages)
         Observer.context(session.meter.estimate(sent), window)
-        Observer.reply_start()
-        let reply = Model.complete(history)
+        let reply = complete_patiently(history)
         if reply.prompt_tokens > 0 {
             session.meter = Meter { tokens: reply.prompt_tokens, bytes: sent }
             session.prompt_tokens += reply.prompt_tokens

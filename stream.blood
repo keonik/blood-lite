@@ -10,6 +10,7 @@ pub struct Reply {
     pub cached_tokens: u64 = 0
     pub error: str = ""
     pub retryable: bool = false
+    pub retry_after: str = ""
     pub interrupted: bool = false
 }
 
@@ -30,6 +31,7 @@ pub fn StreamState.feed(mut s: StreamState, bytes: [u8]) -> str {
         let event: Option<http.SseEvent> = try { s.parser.step(bytes, mut at)? } catch {
             http.BadReply { .. } => {
                 s.reply.error = "malformed event stream"
+                s.reply.retryable = true
                 s.done = true
                 .None
             },
@@ -41,6 +43,7 @@ pub fn StreamState.feed(mut s: StreamState, bytes: [u8]) -> str {
             try { apply_chunk(mut s.reply, ev.data, mut added)? } catch {
                 std.json.Bad { .. } => {
                     s.reply.error = "malformed chunk from the model"
+                    s.reply.retryable = true
                     s.done = true
                 },
             }
@@ -56,6 +59,8 @@ priv fn apply_chunk(mut reply: Reply, data: str, mut added: str) fails { std.jso
         if !(problem.kind()? is .Null) {
             let text = text_field(problem, "message")
             reply.error = if text.is_empty() { data.clone() } else { text }
+            let code = if problem.kind()? is .Object { problem.u64_or("code", 0) ?? 0 } else { 0 }
+            reply.retryable = if code >= 400 { passing_status(code, data) } else { passing_problem(data) }
             return
         }
     }
@@ -112,7 +117,8 @@ priv fn apply_tool_delta(mut calls: Vec<ToolCall>, entry: std.json.Cursor) fails
 pub fn StreamState.finish(move s: StreamState) -> Reply {
     let reply = std.mem.replace(mut s.reply, Reply {})
     if reply.error.is_empty() && !s.done && reply.finish.is_empty() {
-        reply.error = "the stream ended early"
+        reply.error = "the reply was cut off"
+        reply.retryable = true
     }
     for i in 0..reply.tool_calls.len() {
         if reply.tool_calls[i].id.is_empty() { reply.tool_calls[i].id = "call_$i" }

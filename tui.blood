@@ -38,6 +38,8 @@ pub service Screen {
     fn set_commands(extra: [(str, str)]);
     fn set_theme(theme: Theme);
     fn attached(count: u64);
+    fn reply_started();
+    fn reply_dropped();
     fn mail_waiting() -> bool;
     fn take_mail() -> Option<Letter>;
     fn hand_over_mail() -> Vec<Letter>;
@@ -213,6 +215,16 @@ pub layer Screen.Terminal(move inbox: std.sync.Channel<UiEvent>): Screen needs {
     fn attached(count: u64) {
         ui.with { mut u =>
             u.chat.attached = count
+            u.dirty = true
+        }
+    }
+
+    fn reply_started() { ui.with { mut u => u.chat.reply_from = u.chat.log.len() } }
+
+    fn reply_dropped() {
+        ui.with { mut u =>
+            receive_events(mut u)
+            u.chat.drop_reply()
             u.dirty = true
         }
     }
@@ -416,8 +428,11 @@ pub layer Observer.Screen: Observer needs { Screen } {
     fn tool_started(id: str, name: str, arguments: str) { Screen.tool_started(id, name, arguments) }
     fn tool_finished(id: str, output: str) { Screen.tool_finished(id, output) }
     fn user(m: Message) {}
-    fn reply_start() {}
+    fn reply_start() { Screen.reply_started() }
     fn reply_end(m: Message) {}
+    fn reply_dropped(why: str) { Screen.reply_dropped() }
+    fn retrying(attempt: u64, most: u64, wait: u64, why: str) { Screen.note("${retry_line(attempt, most, wait, why)}. Esc stops") }
+    fn retried(ok: bool, attempts: u64, why: str) {}
     fn turn_end() {}
     fn run_end(aborted: bool, error: str) {}
     fn line(text: str) {}

@@ -157,7 +157,7 @@ pub fn make_room(
     mut session: Session,
     system: str,
     window: u64,
-) -> bool needs { Model, Interrupt, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+) -> bool needs { Model, Interrupt, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let limit = trim_at(window)
     let before = size_of(session, system)
     if before <= limit { return true }
@@ -182,7 +182,7 @@ pub fn compact_now(
     mut session: Session,
     system: str,
     window: u64,
-) -> bool needs { Model, Interrupt, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+) -> bool needs { Model, Interrupt, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let cut = tail_start(session.messages, 1)
     if cut < 2 {
         std.sys.Stdio.eprintln("blood-lite: nothing old enough to summarise yet")
@@ -197,9 +197,9 @@ priv fn summarise_first(
     system: str,
     window: u64,
     cut: u64,
-) -> bool needs { Model, Interrupt, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+) -> bool needs { Model, Interrupt, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let transcript = render_transcript(session.messages.view_of()[0..cut], window * 2)
-    let reply = Model.summarise(transcript)
+    let reply = summarise_patiently(transcript)
     if reply.interrupted || Interrupt.pending() { return false }
     let summary = reply.content.trim().clone()
     if !reply.error.is_empty() || summary.is_empty() {

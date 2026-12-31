@@ -276,9 +276,10 @@ priv fn time_up(wait_ns: u64) -> Reply needs { std.tasks.Tasks } {
 
 priv fn ask_retrying(url: str, key: str, body: str) -> Reply needs { http.Client, std.sys.Stdio, std.tasks.Tasks } {
     let reply = send(url, key, body, false, false, 0)
-    let waits: [u64; 3] = [2, 5, 15]
-    for wait in waits {
-        if !reply.retryable { break }
+    let failures: u64 = 0
+    while next_try(reply, failures, asked_seconds(reply.retry_after)) is .Again(wait) {
+        failures += 1
+        std.sys.Stdio.eprintln(retry_line(failures, RETRY_WAITS.len, wait, "a child: ${why_failed(reply)}"))
         reply = send(url, key, body, false, false, wait)
     }
     reply
@@ -345,15 +346,10 @@ priv fn summary_messages(transcript: str) -> Vec<Message> {
 }
 
 priv fn ask(base_url: str, key: str, body: str, echo: bool, thoughts: bool) -> Reply needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
-    let url = "$base_url/chat/completions"
-    let reply = send_cancellable(url, key, body, echo, thoughts, 0)
-    let waits: [u64; 3] = [2, 5, 15]
-    for wait in waits {
-        if !reply.retryable { break }
-        std.sys.Stdio.eprintln("blood-lite: ${reply.error}; retrying in ${wait}s")
-        reply = send_cancellable(url, key, body, echo, thoughts, wait)
+    race {
+        send("$base_url/chat/completions", key, body, echo, thoughts, 0),
+        watch_interrupt(),
     }
-    reply
 }
 
 pub fn fetch_models(base_url: str, key: str) -> Vec<ModelSpec> needs { http.Client, std.sys.Stdio } {
@@ -373,13 +369,6 @@ pub fn fetch_models(base_url: str, key: str) -> Vec<ModelSpec> needs { http.Clie
             std.sys.Stdio.eprintln("blood-lite: cannot list the models at $base_url: $e")
             []
         },
-    }
-}
-
-priv fn send_cancellable(url: str, key: str, body: str, echo: bool, thoughts: bool, delay_s: u64) -> Reply needs { http.Client, std.sys.Stdio, std.tasks.Tasks, std.sys.Signals } {
-    race {
-        send(url, key, body, echo, thoughts, delay_s),
-        watch_interrupt(),
     }
 }
 
@@ -422,12 +411,22 @@ priv fn send(url: str, key: str, body: str, echo: bool, thoughts: bool, delay_s:
         let response = http.Client.open(req)?
         let (status, headers, handle): (u16, http.ClientHeaders, http.BodyHandle) = http.OpenedResponse.into_parts(move response)
         let reply = receive(mut handle, status, echo, thoughts)
+        reply.retry_after = headers.get("retry-after") ?? ""
         http.Client.close_body_quiet(move handle)
         reply
     } catch {
-        http.ClientError.Request { kind, .. } => Reply { error: "request failed: $kind", retryable: true },
+        http.ClientError.Request { kind, .. } => Reply { error: "request failed: $kind", retryable: passing_fault(kind) },
         http.ClientError.Response { status, .. } => Reply { error: "HTTP $status" },
         e => Reply { error: "BLOOD_LITE_API_KEY is not a valid header value: $e" },
+    }
+}
+
+priv fn nobody_reads() -> Reply { Reply { error: "stdout is closed" } }
+
+priv fn passing_fault(kind: http.RequestError) -> bool {
+    match kind {
+        .Connect { .. } | .Dns { .. } | .Timeout { .. } | .Transport { .. } | .BodyRead { .. } => true,
+        _ => false,
     }
 }
 
@@ -443,10 +442,10 @@ priv fn receive(mut handle: http.BodyHandle, status: u16, echo: bool, thoughts: 
                 let added = state.feed(chunk.data)
                 if thoughts && state.reply.reasoning.len() > thought {
                     let more: str = state.reply.reasoning[thought..state.reply.reasoning.len()].clone()
-                    try { std.sys.Stdio.write_err_bytes(std.bytes.of_str(more).view_of())? } catch { std.sys.IoError { .. } => break }
+                    try { std.sys.Stdio.write_err_bytes(std.bytes.of_str(more).view_of())? } catch { std.sys.IoError { .. } => return nobody_reads() }
                 }
                 if echo && !added.is_empty() {
-                    try { std.sys.Stdio.write_out(std.bytes.of_str(added))? } catch { std.sys.IoError { .. } => break }
+                    try { std.sys.Stdio.write_out(std.bytes.of_str(added))? } catch { std.sys.IoError { .. } => return nobody_reads() }
                 }
             } else if failure.len() < 2000 {
                 failure.push_bytes(chunk.data)
@@ -455,15 +454,17 @@ priv fn receive(mut handle: http.BodyHandle, status: u16, echo: bool, thoughts: 
         }
     } catch {
         http.ClientError.Request { kind, .. } => {
-            state.reply.error = "reading the reply failed: $kind"
+            state.reply.error = "the reply was cut off: $kind"
+            state.reply.retryable = true
         },
         http.ClientError.Response { .. } => {
-            state.reply.error = "reading the reply failed"
+            state.reply.error = "the reply was cut off"
+            state.reply.retryable = true
         },
     }
     if !ok {
         let detail = std.text.from_utf8_lossy(failure.view_of())
-        return Reply { error: "HTTP $status: ${detail.trim()}", retryable: status == 429 || status == 502 || status == 503 || status == 504 }
+        return Reply { error: "HTTP $status: ${detail.trim()}", retryable: passing_status(status.to_u64(), detail) }
     }
     state.finish()
 }
