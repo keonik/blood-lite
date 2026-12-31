@@ -1,0 +1,131 @@
+namespace blood_lite
+
+pub const RETRY_WAITS: [u64; 3] = [2, 5, 15]
+pub const RETRY_WAIT_MOST: u64 = 60
+
+const SPENT: [str; 4] = ["insufficient_quota", "billing", "credit balance", "payment"]
+const PASSING: [str; 10] = ["overloaded", "rate limit", "rate_limit", "too many requests", "server_error", "server error", "internal error", "api_error", "timed out", "unavailable"]
+
+pub fn passing_status(status: u64, detail: str) -> bool {
+    if status == 408 { return true }
+    if status == 429 { return !mentions(detail, SPENT) }
+    status >= 500 && status != 501 && status != 505
+}
+
+pub fn passing_problem(text: str) -> bool { mentions(text, PASSING) && !mentions(text, SPENT) }
+
+priv fn mentions(text: str, words: [str]) -> bool {
+    let low = lower_case(text)
+    for i in 0..words.len {
+        if low.contains(words[i]) { return true }
+    }
+    false
+}
+
+pub fn asked_seconds(header: str) -> Option<u64> {
+    let text = header.trim()
+    if text.is_empty() { return .None }
+    let whole: str = text.split(".")[0].clone()
+    let n: u64 = try { std.num.parse_u64(whole)? } catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .Some(std.u64.MAX),
+    }
+    .Some(if whole.len() < text.len() { n + 1 } else { n })
+}
+
+pub fn asked_until(header: str, now: std.time.Timestamp) -> Option<u64> {
+    let words = split_args(header)
+    if words.len() != 6 { return .None }
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let month: u64 = 0
+    for i in 0..12 {
+        if months[i] == words[2] { month = i + 1 }
+    }
+    let number: str = if month < 10 { "0$month" } else { "$month" }
+    let at = try { std.time.parse_rfc3339("${words[3]}-$number-${words[1]}T${words[4]}Z")? } catch { std.Malformed { .. } => return .None }
+    if at.ns <= now.ns { return .Some(0) }
+    .Some((at.ns - now.ns).to_u64() / 1_000_000_000 + 1)
+}
+
+pub enum Next {
+    Again(u64)
+    Stop
+    TooLong(u64)
+}
+
+pub fn next_try(reply: Reply, failures: u64, asked: Option<u64>) -> Next {
+    if !reply.retryable || failures >= RETRY_WAITS.len { return .Stop }
+    let own = RETRY_WAITS[failures]
+    let wait = std.num.max(own, asked ?? 0)
+    if wait > RETRY_WAIT_MOST { return .TooLong(wait) }
+    .Again(wait)
+}
+
+priv fn asked_wait(reply: Reply) -> Option<u64> needs { std.sys.Clock } {
+    if asked_seconds(reply.retry_after) is .Some(n) { return .Some(n) }
+    asked_until(reply.retry_after, std.sys.Clock.wall())
+}
+
+priv fn sit_out(seconds: u64) -> bool needs { Interrupt, std.sys.Clock } {
+    let until = std.sys.Clock.now() + seconds * 1_000_000_000
+    for _ in 0..seconds * 20 {
+        if Interrupt.pending() { return false }
+        if std.sys.Clock.now() >= until { return true }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    !Interrupt.pending()
+}
+
+pub fn why_failed(reply: Reply) -> str {
+    let flat = reply.error.replace("\n", " ")
+    let short: str = if flat.len() > 200 { "${flat[0..flat.floor_char_boundary(200)]}..." } else { flat }
+    if reply.content.is_empty() { short } else { "$short; the half reply is dropped" }
+}
+
+pub fn complete_patiently(history: [Message]) -> Reply needs { Model, Interrupt, Observer, std.sys.Clock } {
+    let failures: u64 = 0
+    while true {
+        Observer.reply_start()
+        let reply = Model.complete(history)
+        if reply.interrupted { return reply }
+        if reply.error.is_empty() {
+            if failures > 0 { Observer.retried(true, failures, "") }
+            return reply
+        }
+        if Interrupt.pending() { return Reply { interrupted: true } }
+        Observer.reply_dropped(reply.error)
+        let wait = match next_try(reply, failures, asked_wait(reply)) {
+            .Again(seconds) => seconds,
+            .Stop => {
+                if failures > 0 { Observer.retried(false, failures, reply.error) }
+                return reply
+            },
+            .TooLong(seconds) => {
+                reply.error = "${reply.error} (the server asks to wait ${seconds}s, more than the ${RETRY_WAIT_MOST}s Blood Lite waits)"
+                if failures > 0 { Observer.retried(false, failures, reply.error) }
+                return reply
+            },
+        }
+        failures += 1
+        Observer.retrying(failures, RETRY_WAITS.len, wait, why_failed(reply))
+        if !sit_out(wait) { return Reply { interrupted: true } }
+    }
+    Reply { interrupted: true }
+}
+
+pub fn summarise_patiently(transcript: str) -> Reply needs { Model, Interrupt, std.sys.Clock, std.sys.Stdio } {
+    let failures: u64 = 0
+    while true {
+        let reply = Model.summarise(transcript)
+        if reply.interrupted || reply.error.is_empty() { return reply }
+        let .Again(wait) = next_try(reply, failures, asked_wait(reply)) else { return reply }
+        failures += 1
+        std.sys.Stdio.eprintln(retry_line(failures, RETRY_WAITS.len, wait, why_failed(reply)))
+        if !sit_out(wait) { return Reply { interrupted: true } }
+    }
+    Reply { interrupted: true }
+}
+
+pub fn retry_line(attempt: u64, most: u64, wait: u64, why: str) -> str {
+    "blood-lite: $why; trying again in ${wait}s ($attempt of $most)"
+}

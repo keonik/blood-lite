@@ -54,6 +54,7 @@ pub struct Chat {
     pub theme: Theme = Theme { name: "blood" }
     pub post: Post = Post {}
     pub sent_in: bool = false
+    pub reply_from: u64 = 0
 }
 
 pub fn new_chat() -> Chat {
@@ -119,6 +120,13 @@ pub fn Chat.stream(mut c: Chat, kind: EntryKind, text: str) {
 pub fn Chat.close_stream(mut c: Chat) {
     let n = c.log.len()
     if n > 0 && c.log[n - 1].kind != .Tool { c.log[n - 1].done = true }
+}
+
+pub fn Chat.drop_reply(mut c: Chat) {
+    c.close_stream()
+    for i in c.reply_from..c.log.len() {
+        if c.log[i].kind == .Reply { c.log[i].kind = .Note }
+    }
 }
 
 pub fn tool_title(name: str, arguments: str) -> str {

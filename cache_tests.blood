@@ -45,7 +45,7 @@ test "the tool list keeps its order and what is always sent stays small" {
 
 test "a trim goes to half the window, so the next turns do not rewrite history again" {
     let script: Vec<Reply> = [Reply { content: "short", finish: "stop" }]
-    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Model.Script(move script) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Model.Script(move script) } {
         let session = Session.create("s", "half")?
         history(mut session, 6, 4000)?
         assert make_room(mut session, "sys", 5000)?

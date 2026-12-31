@@ -71,6 +71,19 @@ pub layer Observer.Json: Observer needs { std.sys.Stdio } {
         }
     }
 
+    fn reply_dropped(why: str) {
+        emit("{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[],\"stopReason\":\"error\",\"errorMessage\":${quote(why)}}}")
+    }
+
+    fn retrying(attempt: u64, most: u64, wait: u64, why: str) {
+        emit("{\"type\":\"auto_retry_start\",\"attempt\":$attempt,\"maxAttempts\":$most,\"delayMs\":${wait * 1000},\"errorMessage\":${quote(why)}}")
+    }
+
+    fn retried(ok: bool, attempts: u64, why: str) {
+        let last: str = if ok { "" } else { ",\"finalError\":${quote(why)}" }
+        emit("{\"type\":\"auto_retry_end\",\"success\":$ok,\"attempt\":$attempts$last}")
+    }
+
     fn tool_started(id: str, name: str, arguments: str) {
         emit("{\"type\":\"tool_execution_start\",\"toolCallId\":${quote(id)},\"toolName\":${quote(name)},\"args\":${json_object(arguments)}}")
     }

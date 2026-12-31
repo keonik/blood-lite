@@ -19,7 +19,7 @@ A layer that needs both `Screen` and `http.Client` fails the build's thread-safe
 - `watch_interrupt` polls: a wait for a signal cannot be cancelled, so a finished request waits out the slice in progress. Slices are short while a reply may be quick, and longer after.
 - `Interrupt.Signal` holds SIGINT for as long as it is provided, so Ctrl+C ends the turn and not the process. Once seen it stays seen.
 - `client_config` allows plain HTTP, because model servers often run on this machine and the client refuses it by default. Idle connections are dropped after two seconds: a gateway may close one after a few, and reusing it costs a failed request and a retry.
-- `Reply.retryable` means nothing arrived and the fault looks passing. The waits of 2, 5 and 15 seconds outlast a gateway restart or a key rotation.
+- `Reply.retryable` means the fault looks passing. What happens then is in 0022.
 - `receive` stops when stdout is gone, because nobody is reading.
 - `Catalog.resolve`: ids may hold a slash, so a listed id wins over reading the name as provider and id.
 - `run_screen` keeps the screen on its thread. Leaving the inner block drops the senders, which is what ends the worker.

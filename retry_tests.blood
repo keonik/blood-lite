@@ -1,0 +1,118 @@
+namespace blood_lite
+
+priv fn failed(error: str) -> Reply { Reply { error: error.clone(), retryable: true } }
+
+layer Observer.Kept: Observer needs { std.sys.Fs } {
+    fn context(used: u64, window: u64) {}
+    fn tool_started(id: str, name: str, arguments: str) { append("seen", "tool $id\n") }
+    fn tool_finished(id: str, output: str) {}
+    fn user(m: Message) {}
+    fn reply_start() {}
+    fn reply_end(m: Message) { append("seen", "whole ${m.content}\n") }
+    fn reply_dropped(why: str) { append("seen", "dropped $why\n") }
+    fn retrying(attempt: u64, most: u64, wait: u64, why: str) { append("seen", "wait $wait $attempt/$most\n") }
+    fn retried(ok: bool, attempts: u64, why: str) { append("seen", "retried $ok $attempts\n") }
+    fn turn_end() {}
+    fn run_end(aborted: bool, error: str) {}
+    fn line(text: str) {}
+}
+
+test "retry: which failures pass by themselves" {
+    for status in [408u64, 429, 500, 502, 503, 504, 529] {
+        assert passing_status(status, "")
+    }
+    for status in [400u64, 401, 402, 403, 404, 413, 422, 501] {
+        assert !passing_status(status, "overloaded")
+    }
+    assert !passing_status(429, "{\"error\":{\"code\":\"insufficient_quota\"}}")
+    assert passing_problem("{\"error\":{\"type\":\"overloaded_error\"}}")
+    assert !passing_problem("{\"error\":{\"message\":\"no such model\"}}")
+}
+
+test "retry: growing waits, a longer one if the server asks, and never more than a minute" {
+    let bad = failed("HTTP 500")
+    assert next_try(bad, 0, .None) is .Again(2)
+    assert next_try(bad, 1, .None) is .Again(5)
+    assert next_try(bad, 2, .None) is .Again(15)
+    assert next_try(bad, 3, .None) is .Stop
+    assert next_try(bad, 0, .Some(7)) is .Again(7)
+    assert next_try(bad, 2, .Some(1)) is .Again(15)
+    assert next_try(bad, 0, .Some(61)) is .TooLong(61)
+    assert next_try(Reply { error: "HTTP 401" }, 0, .Some(1)) is .Stop
+}
+
+test "retry: Retry-After as seconds and as a date" {
+    assert asked_seconds("7") is .Some(7)
+    assert asked_seconds(" 1.5 ") is .Some(2)
+    assert asked_seconds("99999999999999999999999") is .Some(18446744073709551615)
+    assert asked_seconds("") is .None && asked_seconds("soon") is .None
+    let now = std.time.parse_rfc3339("2026-12-31T00:00:00Z")?
+    assert asked_until("Thu, 31 Dec 2026 00:00:30 GMT", now) is .Some(31)
+    assert asked_until("Wed, 30 Dec 2026 00:00:30 GMT", now) is .Some(0)
+    assert asked_until("soon", now) is .None
+}
+
+test "retry: a reply cut off in a tool call runs no tool, and the whole one runs it once" {
+    let half = failed("the reply was cut off")
+    half.content = "I will"
+    half.tool_calls = [ToolCall { id: "half", name: "write", arguments: "{\"path\":\"a\",\"con" }]
+    let whole = Reply { finish: "tool_calls", tool_calls: [ToolCall { id: "whole", name: "write", arguments: "{\"path\":\"a\",\"content\":\"x\"}" }] }
+    let script: Vec<Reply> = [move half, move whole, Reply { content: "written", finish: "stop" }]
+    provide { std.tasks.PoolTasks, std.sys.MemFs, Observer.Kept, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Mailbox.Empty, Approver.Never, Model.Script(move script) } {
+        let session = Session.create("s", "r")?
+        let policy = Policy { mode: Mode.Yolo, cwd: "/" }
+        assert run_turn(mut session, mut policy, "go", "sys", 2, 131072)? is .Done("written")
+        assert std.sys.Fs.read_text("seen")? == "dropped the reply was cut off\nwait 2 1/3\nretried true 1\nwhole \ntool whole\nwhole written\n"
+        for m in session.messages {
+            assert !m.content.contains("I will")
+        }
+    }
+}
+
+test "retry: it gives up after three, and never retries what will not pass" {
+    let script: Vec<Reply> = [failed("one"), failed("two"), failed("three"), failed("four"), Reply { error: "HTTP 401" }, Reply { content: "never asked", finish: "stop" }]
+    provide { std.tasks.PoolTasks, std.sys.MemFs, Observer.Kept, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Mailbox.Empty, Approver.Never, Model.Script(move script) } {
+        let session = Session.create("s", "r")?
+        let policy = Policy { mode: Mode.Yolo, cwd: "/" }
+        assert run_turn(mut session, mut policy, "go", "sys", 5, 131072)? is .Failed("four")
+        assert std.sys.Fs.read_text("seen")?.ends_with("wait 15 3/3\ndropped four\nretried false 3\n")
+        assert run_turn(mut session, mut policy, "go", "sys", 5, 131072)? is .Failed("HTTP 401")
+    }
+}
+
+test "retry: Esc ends the wait" {
+    let script: Vec<Reply> = [failed("HTTP 503"), Reply { content: "never asked", finish: "stop" }]
+    provide { std.tasks.PoolTasks, std.sys.MemFs, Observer.Kept, std.sys.Process.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.After(8), Mailbox.Empty, Approver.Never, Model.Script(move script) } {
+        let session = Session.create("s", "r")?
+        let policy = Policy { mode: Mode.Yolo, cwd: "/" }
+        assert run_turn(mut session, mut policy, "go", "sys", 5, 131072)? is .Interrupted
+        assert std.sys.Fs.read_text("seen")?.contains("wait 2 1/3")
+    }
+}
+
+test "retry: a summary is tried again too" {
+    let script: Vec<Reply> = [failed("HTTP 500"), Reply { content: "short", finish: "stop" }]
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Model.Script(move script) } {
+        assert summarise_patiently("long").content == "short"
+    }
+}
+
+test "sse: a cut stream and a passing error may be tried again, a refusal may not" {
+    let cut = parse(chunk("{\"content\":\"hal\"}"), 7)
+    assert cut.retryable && cut.error == "the reply was cut off"
+    assert parse("data: {\"error\":{\"message\":\"Overloaded\",\"type\":\"overloaded_error\"}}\n\n", 9).retryable
+    assert parse("data: {\"error\":{\"message\":\"slow down\",\"code\":429}}\n\n", 9).retryable
+    assert !parse("data: {\"error\":{\"message\":\"overloaded with images\",\"code\":400}}\n\n", 9).retryable
+}
+
+test "screen: a dropped half reply is no longer shown as a reply" {
+    let c = new_chat()
+    c.stream(.Reply, "the last answer")
+    c.close_stream()
+    c.reply_from = c.log.len()
+    c.stream(.Reply, "half of")
+    c.drop_reply()
+    assert c.log[0].kind == .Reply && c.log[1].kind == .Note
+    c.stream(.Reply, "whole")
+    assert c.log.len() == 3
+}
