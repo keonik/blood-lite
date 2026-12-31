@@ -314,14 +314,10 @@ and does the same, and so does a turn that fails.
 `switch_session`, `export_html` and `get_commands`. A permission prompt arrives as
 `extension_ui_request` with the options `yes`, `no` and `always`. During a turn, `steer` goes in
 after the current step and `follow_up` after the turn; `clear_queue` takes both back, and
-<<<<<<< HEAD
-`queue_update` reports each change. Not implemented: `fork`,
-`clone`, `bash`, `cycle_model`, `set_auto_retry`, `abort_retry` (`abort` stops it), `set_auto_compaction` and session statistics.
-=======
 `queue_update` reports each change. After `abort` or a failure nothing more is sent: the queue waits
-for your next `prompt` or `clear_queue`, and `get_state` counts it in `pendingMessageCount`. Not implemented: `fork`,
-`clone`, `bash`, `cycle_model`, `set_auto_compaction` and session statistics.
->>>>>>> keonik/queue
+for your next `prompt` or `clear_queue`, and `get_state` counts it in `pendingMessageCount`. Not
+implemented: `fork`, `clone`, `bash`, `cycle_model`, `set_auto_retry`, `abort_retry` (`abort` stops
+it), `set_auto_compaction` and session statistics.
 
 ## Resident mode and schedules
 
