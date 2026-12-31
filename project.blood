@@ -21,6 +21,32 @@ pub struct ContextFile {
     pub size: u64
 }
 
+pub fn astray(root: str, file: str) -> str needs { std.sys.Fs } {
+    let real = canonical("/", file)
+    if real.is_empty() { return "it leads round in a loop of links" }
+    if is_secret(real) { return "it leads to $real, which looks like it holds a secret" }
+    if below(canonical("/", root), real).is_none() { return "it leads out of the project, to $real" }
+    ""
+}
+
+pub fn stays_in(root: str, file: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let there: bool = try {
+        let _ = std.sys.Fs.lstat(file)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !there { return true }
+    let why = astray(root, file)
+    if why.is_empty() { return true }
+    std.sys.Stdio.eprintln("blood-lite: ${shown_path(file)} left unread: ${shown_path(why)}")
+    false
+}
+
+priv fn shown_path(path: str) -> str {
+    printable(std.bytes.of_str(path.replace("\n", " ")).view_of())
+}
+
 priv fn read_context(path: str) -> Option<ContextFile> needs { std.sys.Fs } {
     try {
         if !std.sys.Fs.exists(path)? { return .None }
@@ -33,10 +59,14 @@ priv fn read_context(path: str) -> Option<ContextFile> needs { std.sys.Fs } {
     }
 }
 
-priv fn in_dir(dir: str) -> Option<ContextFile> needs { std.sys.Fs } {
-    let found = read_context(std.path.join(dir, "AGENTS.md"))
-    if found.is_some() { return found }
-    read_context(std.path.join(dir, "CLAUDE.md"))
+priv fn in_dir(root: str, dir: str) -> Option<ContextFile> needs { std.sys.Fs, std.sys.Stdio } {
+    for name in ["AGENTS.md", "CLAUDE.md"] {
+        let path = std.path.join(dir, name)
+        if !stays_in(root, path) { continue }
+        let found = read_context(path)
+        if found.is_some() { return found }
+    }
+    .None
 }
 
 pub fn project_dirs(cwd: str) -> Vec<str> needs { std.sys.Fs } {
@@ -53,7 +83,7 @@ pub fn project_dirs(cwd: str) -> Vec<str> needs { std.sys.Fs } {
     [cwd.clone()]
 }
 
-pub fn find_context_files(cwd: str, home: str) -> Vec<ContextFile> needs { std.sys.Fs } {
+pub fn find_context_files(cwd: str, home: str) -> Vec<ContextFile> needs { std.sys.Fs, std.sys.Stdio } {
     let files: Vec<ContextFile> = []
     let global = std.path.join(home, ".blood-lite/AGENTS.md")
     if read_context(global) is .Some(file) { files.push(file.clone()) }
@@ -61,7 +91,7 @@ pub fn find_context_files(cwd: str, home: str) -> Vec<ContextFile> needs { std.s
     let i = dirs.len()
     while i > 0 {
         i -= 1
-        if in_dir(dirs[i]) is .Some(file) {
+        if in_dir(dirs[dirs.len() - 1], dirs[i]) is .Some(file) {
             if file.path != global { files.push(file.clone()) }
         }
     }
