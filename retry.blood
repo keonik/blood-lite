@@ -3,16 +3,29 @@ namespace blood_lite
 pub const RETRY_WAITS: [u64; 3] = [2, 5, 15]
 pub const RETRY_WAIT_MOST: u64 = 60
 
-const SPENT: [str; 4] = ["insufficient_quota", "billing", "credit balance", "payment"]
+const SPENT_CODES: [str; 5] = ["insufficient_quota", "billing", "credit", "payment", "quota_exceeded"]
+const SPENT_WORDS: [str; 5] = ["insufficient_quota", "billing", "credit balance", "payment", "current quota"]
+const LIMITED_WORDS: [str; 3] = ["rate limit", "rate_limit", "too many requests"]
 const PASSING: [str; 10] = ["overloaded", "rate limit", "rate_limit", "too many requests", "server_error", "server error", "internal error", "api_error", "timed out", "unavailable"]
 
 pub fn passing_status(status: u64, detail: str) -> bool {
     if status == 408 { return true }
-    if status == 429 { return !mentions(detail, SPENT) }
+    if status == 429 { return !quota_spent(detail) }
     status >= 500 && status != 501 && status != 505
 }
 
-pub fn passing_problem(text: str) -> bool { mentions(text, PASSING) && !mentions(text, SPENT) }
+pub fn passing_problem(text: str) -> bool { mentions(text, PASSING) && !quota_spent(text) }
+
+priv fn error_code(body: str) -> str {
+    let error: std.json.Cursor = try { std.json.Cursor.new(std.bytes.of_str(body)).field("error")? } catch { std.json.Bad { .. } => return "" }
+    "${text_field(error, "code")} ${text_field(error, "type")}".trim().clone()
+}
+
+pub fn quota_spent(body: str) -> bool {
+    let code = error_code(body)
+    if !code.is_empty() { return mentions(code, SPENT_CODES) }
+    mentions(body, SPENT_WORDS) && !mentions(body, LIMITED_WORDS)
+}
 
 priv fn mentions(text: str, words: [str]) -> bool {
     let low = lower_case(text)

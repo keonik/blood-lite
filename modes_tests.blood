@@ -68,6 +68,8 @@ layer Commands.Script(move lines: Vec<str>): Commands needs { std.sys.Fs } {
     fn aborted() -> bool { false }
     fn reset() {}
     fn closed() -> bool { queue.with { mut q => q.len() == 0 } }
+    fn queued() -> u64 { 0 }
+    fn clear_queue() -> str { "" }
     fn say(line: str) { append("said", "$line\n") }
 }
 
@@ -76,7 +78,7 @@ test "rpc: an approval is asked and answered" {
     provide { std.sys.MemFs } {
         provide { Commands.Script(move lines) } {
             provide { Approver.Rpc } {
-                assert Approver.ask("allow it?") is .Always
+                assert Approver.ask("allow it? [a]lways") is .Always
                 assert Approver.ask("and this?") is .No
             }
             assert Commands.next(0) == .Some("{\"type\":\"get_state\"}")
@@ -84,6 +86,44 @@ test "rpc: an approval is asked and answered" {
         let said = std.sys.Fs.read_text("said")?
         assert said.contains("extension_ui_request") && said.contains("allow it?")
         assert said.split("\n").len() == 3
+    }
+}
+
+test "rpc: a trust question offers no always, and always is not a yes to it" {
+    let lines: Vec<str> = ["{\"type\":\"extension_ui_response\",\"id\":\"ui-0\",\"value\":\"always\"}"]
+    provide { std.sys.MemFs } {
+        provide { Commands.Script(move lines), Approver.Rpc } { assert Approver.ask("trust it? [y]es / [n]o") is .No }
+        assert std.sys.Fs.read_text("said")?.contains("\"options\":[\"yes\",\"no\"]")
+    }
+}
+
+layer Commands.Aborting(aborts: bool): Commands {
+    fn next(millis: u64) -> Option<str> { .None }
+    fn put_back(lines: Vec<str>) {}
+    fn poll() {}
+    fn aborted() -> bool { aborts }
+    fn reset() {}
+    fn closed() -> bool { true }
+    fn queued() -> u64 { 0 }
+    fn clear_queue() -> str { "" }
+    fn say(line: str) {}
+}
+
+test "rpc: an abort or a failure ends the run and keeps the queue, a finished turn sends it" {
+    for (aborts, replies, want) in [(false, 2u64, "false nothing"), (true, 2u64, "true then the docs"), (false, 0u64, "true then the docs")] {
+        let script: Vec<Reply> = []
+        for _ in 0..replies {
+            script.push(Reply { content: "done", finish: "stop" })
+        }
+        let post = Post {}
+        post.add("then the docs", [], true, 0)
+        provide { std.tasks.PoolTasks, std.sys.MemFs, std.sys.Process.Test, std.sys.Env.Test, std.sys.Clock.Fixed, std.sys.Stdio.Null, Interrupt.Never, Observer.Lines, Approver.Never, Model.Script(move script), Commands.Aborting(aborts), Mailbox.Kept("s", move post) } {
+            let session = Session.create("s", "q")?
+            let policy = Policy { mode: Mode.Yolo, cwd: "/" }
+            let work = Workspace { extensions: [], dir: "s", home: "/h", cwd: "/", system: "sys", preamble: "", prefs: default_settings().skills, catalog: Catalog {}, base: policy.clone(), templates: [], skills: [] }
+            let held = rpc_run("go", work, mut session, mut policy, 5)?
+            assert "$held ${if Mailbox.take() is .Some(letter) { letter.text } else { "nothing" }}" == want
+        }
     }
 }
 

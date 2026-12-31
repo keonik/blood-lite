@@ -15,6 +15,8 @@ pub service Commands {
     fn aborted() -> bool;
     fn reset();
     fn closed() -> bool;
+    fn queued() -> u64;
+    fn clear_queue() -> str;
     fn say(line: str);
 }
 
@@ -158,11 +160,26 @@ pub layer Commands.Stdin: Commands, Mailbox needs { std.os.Libc, std.sys.Stdio }
 
     fn give_back() {}
 
+    fn send(text: str) {}
+
     fn aborted() -> bool { inbox.with { mut i => i.aborted } }
 
     fn reset() { inbox.with { mut i => i.aborted = false } }
 
     fn closed() -> bool { inbox.with { mut i => i.closed && i.queue.len() == 0 } }
+
+    fn queued() -> u64 { inbox.with { mut i => i.post.letters.len() } }
+
+    fn clear_queue() -> str {
+        let (before, after): (str, str) = inbox.with { mut i =>
+            i.post.turn_over()
+            let before = queue_update(i.post)
+            let _ = i.post.take_back()
+            (before, queue_update(i.post))
+        }
+        let _ = try std.sys.Stdio.write_out(std.bytes.of_str("{\"type\":\"queue_update\",$after}\n"))
+        before
+    }
 
     fn say(line: str) {
         let _ = try std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))
@@ -190,7 +207,7 @@ pub layer Approver.Rpc: Approver needs { Commands } {
 
     fn ask(question: str) -> Answer {
         let id = "ui-${asked.fetch_add(1, std.sync.Ordering.SeqCst)}"
-        let request = "{\"type\":\"extension_ui_request\",\"id\":\"$id\",\"method\":\"select\",\"title\":${quote(question)},\"options\":[\"yes\",\"no\",\"always\"]}"
+        let request = "{\"type\":\"extension_ui_request\",\"id\":\"$id\",\"method\":\"select\",\"title\":${quote(question)},\"options\":[\"yes\",\"no\"${if offers_always(question) { ",\"always\"" } else { "" }}]}"
         Commands.say(request)
         let later: Vec<str> = []
         let answer = loop {
@@ -202,7 +219,7 @@ pub layer Approver.Rpc: Approver needs { Commands } {
                 continue
             }
             let value = command_field(line, "value")
-            break if value == "yes" { Answer.Yes } else if value == "always" { Answer.Always } else { Answer.No }
+            break answer_to(question, value) ?? Answer.No
         }
         Commands.put_back(later)
         answer

@@ -48,9 +48,16 @@ priv fn approve(store: str, path: str, hash: str) needs { std.sys.Fs } fails { s
 
 pub fn printable(raw: [u8]) -> str {
     let out = std.bytes.Bytes.new()
-    for i in 0..raw.len {
+    let i: u64 = 0
+    while i < raw.len {
         let c = raw[i]
-        out.push_byte(if (c < 32 && c != '\n') || c == 127 { '?' } else { c })
+        if c == 0xC2 && i + 1 < raw.len && raw[i + 1] >= 0x80 && raw[i + 1] < 0xA0 {
+            out.push_byte('?')
+            i += 1
+        } else {
+            out.push_byte(if (c < 32 && c != '\n') || c == 127 { '?' } else { c })
+        }
+        i += 1
     }
     std.text.from_utf8_lossy(out.view_of())
 }
@@ -119,13 +126,14 @@ pub fn trusted_skills(
     let shown: str = "blood-lite: this project brings $count, new or changed since you last looked:"
     for i in 0..std.num.min(strange.len(), SKILLS_SHOWN) {
         let skill = strange[i].clone()
-        let away: str = if below(root, skill.real).is_none() { ", leads to ${on_one_line(skill.real, 200)}" } else { "" }
+        let straight = skill.leads == std.path.join(skill.real, "SKILL.md") && below(root, skill.leads).is_some()
+        let away: str = if straight { "" } else { ", leads to ${on_one_line(skill.leads, 200)}" }
         shown.push("\n  ${on_one_line(skill.name, 60)}: ${on_one_line(skill.description, 160)}\n    (${on_one_line(skill.path, 200)}$away)")
     }
     if strange.len() > SKILLS_SHOWN { shown.push("\n  and ${strange.len() - SKILLS_SHOWN} more, in ${on_one_line(std.text.join(new_places, ", "), 400)}") }
     std.sys.Stdio.eprintln(shown)
     let answer = Approver.ask("blood-lite: trust this project's skills? They tell the model what to do.\n  [y]es / [n]o")
-    if answer is .No {
+    let .Yes = answer else {
         std.sys.Stdio.eprintln("blood-lite: not trusted; left out")
         return fine
     }
@@ -141,7 +149,7 @@ pub fn load_project_grants(
     base: str,
     store: str,
 ) -> bool needs { Approver, std.sys.Fs, std.sys.Stdio } fails { SessionError, std.sys.IoError } {
-    if !std.sys.Fs.exists(file)? { return false }
+    if !stays_in(base, file) || !std.sys.Fs.exists(file)? { return false }
     let raw = std.sys.Fs.read(file)?
     let hash = content_hash(raw.view_of())
     let known = false
@@ -159,7 +167,7 @@ pub fn load_project_grants(
         }
         std.sys.Stdio.eprintln("blood-lite: $file asks for these permissions:\n${printable(raw.view_of())}")
         let answer = Approver.ask("blood-lite: trust this project's permission file?\n  [y]es / [n]o")
-        if answer is .No {
+        let .Yes = answer else {
             std.sys.Stdio.eprintln("blood-lite: not trusted; ignoring it")
             return false
         }

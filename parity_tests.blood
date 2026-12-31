@@ -101,7 +101,7 @@ test "templates: arguments as pi fills them" {
 }
 
 test "skills and templates: found, preferred, offered and expanded" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
         std.sys.Fs.make_dir_all("/h/.claude/skills/tidy")?
         std.sys.Fs.make_dir_all("/h/.agents/skills/tidy")?
         std.sys.Fs.make_dir_all("/h/.agents/skills/deep/er/hid")?

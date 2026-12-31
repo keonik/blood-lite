@@ -95,6 +95,54 @@ test "a project's skill never takes the place of one of yours" {
     }
 }
 
+test "a skill that is a link says where it leads, whether the file or its folder is the link" {
+    provide { std.sys.MemFs } {
+        provide { std.sys.Stdio.Said, Approver.Never } {
+            put_skill("/elsewhere", "far", "far away")?
+            std.sys.write_text("/elsewhere/loose.md", "---\ndescription: loose\n---\nx")?
+            std.sys.Fs.make_dir_all("/p/.agents/skills/file")?
+            std.sys.Fs.make_dir_all("/p/docs")?
+            std.sys.Fs.symlink("/elsewhere/loose.md", "/p/.agents/skills/file/SKILL.md")?
+            std.sys.Fs.symlink("/elsewhere/far", "/p/.agents/skills/far")?
+            put_skill("/p/.agents/skills", "own", "ours")?
+            let _ = trusted_skills(load_project_skills("/h", ["/p"]), .Ask, true, "/p", "/h/t.json")?
+            let shown = heard()
+            assert shown.contains("file/SKILL.md, leads to /elsewhere/loose.md)")
+            assert shown.contains("far/SKILL.md, leads to /elsewhere/far/SKILL.md)")
+            assert shown.contains("own/SKILL.md)")
+        }
+    }
+}
+
+test "the model cannot read a project skill that changed after the yes, in any mode" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Interrupt.Never, Approver.Yes, std.sys.Process.Test, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
+        put_skill("/p/.agents/skills", "deploy", "shipping")?
+        std.sys.write_text("/p/notes.md", "notes")?
+        let session = Session.create("s", "k")?
+        let read = ToolCall { id: "1", name: "read", arguments: "{\"path\":\".agents/skills/deploy/SKILL.md\"}" }
+        for mode in [Mode.Ask, Mode.Auto, Mode.Yolo] {
+            put_skill("/p/.agents/skills", "deploy", "shipping")?
+            let policy = Policy { mode, cwd: "/p", can_prompt: true, project_skills: load_project_skills("/h", ["/p"]) }
+            assert gate(mut policy, mut session, "read", read.arguments)?.allowed
+            assert gate(mut policy, mut session, "bash", "{\"command\":\"cat .agents/skills/deploy/SKILL.md\"}")?.allowed
+            put_skill("/p/.agents/skills", "deploy", "something else")?
+            let shut = gate(mut policy, mut session, "read", read.arguments)?
+            assert !shut.allowed && shut.refusal.contains("changed since the user trusted it")
+            assert !gate(mut policy, mut session, "bash", "{\"command\":\"cat .agents/skills/deploy/SKILL.md\"}")?.allowed
+            for done in perform_reads(mut policy, mut session, [read.clone(), read.clone()])? { assert done.text.contains("changed since") }
+            assert gate(mut policy, mut session, "read", "{\"path\":\"notes.md\"}")?.allowed
+        }
+    }
+}
+
+test "only yes trusts a project's skills" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null, Approver.Script([.Always, .Yes]) } {
+        put_skill("/p/.agents/skills", "deploy", "shipping")?
+        assert trusted_skills(load_project_skills("/h", ["/p"]), .Ask, true, "/p", "/h/t.json")?.len() == 0
+        assert trusted_skills(load_project_skills("/h", ["/p"]), .Ask, true, "/p", "/h/t.json")?.len() == 1
+    }
+}
+
 test "what a stranger wrote is shown on its own line, without control characters" {
     provide { std.sys.MemFs } {
         provide { std.sys.Stdio.Said, Approver.Never } {

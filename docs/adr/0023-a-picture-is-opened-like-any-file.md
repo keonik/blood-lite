@@ -8,6 +8,8 @@ governs:
   - extensions.blood
   - subagents.blood
   - session.blood
+  - context.blood
+  - agent.blood
   - read_images_tests.blood
 ---
 
@@ -22,6 +24,9 @@ governs:
 - A text-only model is told so in the result and the picture is dropped. Sending it later, after a switch of model, would put a picture under a result that says there is none.
 - `oversized_picture` looks at the length and the first bytes before the file is read. `PICTURE_SIDE_MOST` is checked before `sips` decodes anything: a file of a few KB can unpack to gigabytes.
 - `sips` parses a file a repository may have brought, so with the sandbox on it runs inside it. It gets a copy of the bytes that were judged, not the path, which could lead elsewhere by then.
+- What `sips` wrote lies in a folder that sandboxed commands can write. `shrunk_picture` opens it without following a link, and takes only a plain file that is a picture within `IMAGE_LIMIT` and `IMAGE_SIDE`.
+- `PICTURES_MOST` limits what one request carries, because `IMAGE_BYTES` counts tokens and not weight. `drop_pictures` cuts the oldest first, down to half, so the prompt cache is lost rarely. It may reach into the last steps, which stubs never do.
+- After a 413, `lighten` halves the pictures, then cuts old outputs, and the request is asked again. Without that every later turn would fail the same way.
 - Shrinking happens after parallel reads have joined, one picture at a time.
 - An extension that rewrites the text of a read takes the picture away. It meant to hide what was read.
 - `Session.stub` drops the pictures of the message it cuts.

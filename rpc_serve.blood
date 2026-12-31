@@ -4,15 +4,18 @@ priv fn model_object(c: Choice) -> str {
     "{\"provider\":${quote(c.provider)},\"id\":${quote(c.model)},\"contextWindow\":${c.window},\"reasoning\":${c.reasoning},\"input\":[\"text\"${if c.images { ",\"image\"" } else { "" }}]}"
 }
 
-priv fn rpc_run(message: str, work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { std.tasks.Tasks, Commands, Model, Approver, Interrupt, Mailbox, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn rpc_run(message: str, work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) -> bool needs { std.tasks.Tasks, Commands, Model, Approver, Interrupt, Mailbox, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     Commands.reset()
     Commands.say("{\"type\":\"agent_start\"}")
     let prompt = prepare(work, mut session, message)
     let outcome: Outcome = .Done("")
+    let aborted = false
     while true {
         if !prompt.is_empty() || outcome is .Steered {
             outcome = run_turn(mut session, mut policy, prompt, work.system, max_turns, Model.choice().window)?
         }
+        aborted = outcome is .Interrupted || Commands.aborted()
+        if aborted || outcome is .Failed(_) { break }
         let .Some(letter) = Mailbox.take() else {
             if outcome is .Steered {
                 prompt = ""
@@ -20,17 +23,17 @@ priv fn rpc_run(message: str, work: Workspace, mut session: Session, mut policy:
             }
             break
         }
-        Commands.reset()
         for url in letter.images {
             session.attach.push(url.clone())
         }
         prompt = prepare(work, mut session, letter.text)
     }
     let failed: str = if outcome is .Failed(why) { why.clone() } else { "" }
-    Observer.run_end(outcome is .Interrupted, failed)
+    Observer.run_end(aborted, failed)
+    aborted || !failed.is_empty()
 }
 
-priv fn act(line: str, mut work: Workspace, mut session: Session, mut policy: Policy, max_turns: u64) needs { std.tasks.Tasks, Commands, Model, Approver, Interrupt, Mailbox, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn act(line: str, mut work: Workspace, mut session: Session, mut policy: Policy, mut held: bool, max_turns: u64) needs { std.tasks.Tasks, Commands, Model, Approver, Interrupt, Mailbox, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let id = command_field(line, "id")
     let kind = command_field(line, "type")
     if kind == "prompt" || kind == "steer" || kind == "follow_up" {
@@ -43,14 +46,14 @@ priv fn act(line: str, mut work: Workspace, mut session: Session, mut policy: Po
             return
         }
         Commands.say(response(id, kind, "{\"disposition\":\"started\"}"))
-        rpc_run(message, work, mut session, mut policy, max_turns)?
+        held = rpc_run(message, work, mut session, mut policy, max_turns)?
     } else if kind == "clear_queue" {
-        Commands.say(response(id, kind, "{\"steering\":[],\"followUp\":[]}"))
+        Commands.say(response(id, kind, "{${Commands.clear_queue()}}"))
     } else if kind == "abort" {
         Commands.say(response(id, kind, ""))
     } else if kind == "get_state" {
         let c = Model.choice()
-        Commands.say(response(id, kind, "{\"model\":${model_object(c)},\"thinkingLevel\":${quote(c.thinking)},\"permissionMode\":${quote(policy.mode.label())},\"isStreaming\":false,\"isCompacting\":false,\"sessionId\":${quote(session.id)},\"sessionFile\":${quote(session.path)},\"messageCount\":${session.messages.len()}}"))
+        Commands.say(response(id, kind, "{\"model\":${model_object(c)},\"thinkingLevel\":${quote(c.thinking)},\"permissionMode\":${quote(policy.mode.label())},\"isStreaming\":false,\"isCompacting\":false,\"pendingMessageCount\":${Commands.queued()},\"sessionId\":${quote(session.id)},\"sessionFile\":${quote(session.path)},\"messageCount\":${session.messages.len()}}"))
     } else if kind == "get_messages" {
         let all: Vec<str> = []
         for m in session.messages {
@@ -160,16 +163,18 @@ pub fn rpc_images(line: str) -> Vec<str> {
 priv fn serve_rpc(args: Args, home: str, catalog: Catalog) -> u8 needs { std.tasks.Tasks, Commands, Model, Approver, Interrupt, Mailbox, Observer, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
     try {
         let Setup { work, session, policy } = set_up(args, home, catalog)?
+        let held = false
         while !Commands.closed() {
-            if Mailbox.take() is .Some(letter) {
+            let next: Option<Letter> = if held { .None } else { Mailbox.take() }
+            if next is .Some(letter) {
                 for url in letter.images {
                     session.attach.push(url.clone())
                 }
-                rpc_run(letter.text, work, mut session, mut policy, args.max_turns)?
+                held = rpc_run(letter.text, work, mut session, mut policy, args.max_turns)?
                 continue
             }
             let .Some(line) = Commands.next(200) else { continue }
-            act(line, mut work, mut session, mut policy, args.max_turns)?
+            act(line, mut work, mut session, mut policy, mut held, args.max_turns)?
         }
         0u8
     } catch {

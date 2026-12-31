@@ -39,6 +39,10 @@ test "tools: an allowlist, taking away, none, and a misspelled name" {
     let pick = ToolPick {}
     pick_tools(mut pick, "-t", "-bash,+read")?
     assert pick.builtins().len() == 3 && pick.allows("mcp") && !pick.allows("bash")
+    let back = ToolPick { none: true }
+    pick_tools(mut back, "-t", "+read,+raed")?
+    assert back.builtins().len() == 1 && back.allows("read") && !back.allows("mcp")
+    assert back.unknown(["read"]).len() == 1
     let none = ToolPick { none: true }
     assert none.builtins().len() == 0 && !none.allows("agent")
     let own = ToolPick { no_builtins: true }
@@ -89,6 +93,83 @@ test "the prompt and Claude Code are told which tools there are" {
     assert !claude_args(Choice { command: "claude" }, Policy { mode: .Auto, cwd: "/w" }, "", "").contains("--tools")
 }
 
+test "Claude Code loses its own extras and MCP servers whenever a tool is limited" {
+    for (flag, value) in [("-xt", "mcp"), ("-xt", "agent"), ("-t", "read,write,edit,bash"), ("-t", "mcp"), ("-xt", "bash")] {
+        let pick = ToolPick {}
+        pick_tools(mut pick, flag, value)?
+        let args = claude_args(Choice { command: "claude" }, Policy { mode: .Auto, cwd: "/w", pick }, "", "")
+        assert args.contains("--strict-mcp-config") && args.contains("--tools")
+    }
+    let other = ToolPick {}
+    pick_tools(mut other, "-xt", "shout")?
+    assert !claude_args(Choice { command: "claude" }, Policy { mode: .Auto, cwd: "/w", pick: other }, "", "").contains("--tools")
+}
+
+const LISTENING_CLAUDE: str = r#"#!/bin/sh
+IFS= read -r first
+printf '%s\n' "$first" >> "${0%/*}/heard"
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"ok"}'
+"#
+
+test "without a session Claude Code is told the whole conversation each turn" {
+    provide { std.sys.Host } {
+        let dir = "/tmp/bl-test-forgets-${std.sys.Clock.now()}"
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.write_text("$dir/claude", LISTENING_CLAUDE)?
+        let chmod = std.sys.command("chmod")
+        chmod.args = ["+x", "$dir/claude"]
+        let _ = std.sys.run_bytes(chmod, 100)?
+        let choice = Choice { kind: ProviderKind.ClaudeCli, command: "$dir/claude", model: "haiku", window: 200000 }
+        let session = Session.start("", "f", "/w")?
+        provide { Observer.Lines, std.sys.Stdio.Null, Interrupt.Never, Mailbox.Empty } {
+            for prompt in ["the word is plum", "second", "third"] {
+                assert claude_turn(mut session, Policy { mode: .Auto, cwd: "/w" }, prompt, "", choice, false)? is .Done("ok")
+            }
+        }
+        let heard = std.sys.Fs.read_text("$dir/heard")?.split("\n")
+        assert heard[1].contains("the word is plum") && heard[2].contains("the word is plum") && heard[2].contains("second")
+        let _ = std.sys.Process.run_status(remove_dir(dir))?
+    }
+}
+
+test "a file is used as a system prompt only when it is asked for with @" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("Be brief", "PLANTED")?
+        std.sys.write_text("rules.md", "from the file")?
+        assert text_of_option("--system-prompt", "Be brief", "/h")? == "Be brief"
+        assert text_of_option("--system-prompt", "@rules.md", "/h")? == "from the file"
+        for (value, why) in [("rules.md", "write @rules.md"), ("@gone.md", "cannot read gone.md")] {
+            let said: str = try { text_of_option("--system-prompt", value, "/h")? } catch { SessionError { reason } => reason.clone() }
+            assert said.contains(why)
+        }
+    }
+}
+
+test "a session is hidden as a child's only if it is one, and one with no folder is not taken by name" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        for id in ["ci-api", "ci-a1", "20260101-a"] {
+            let one = Session.start("s", id, "/here")?
+            one.add(user_message("x"))?
+        }
+        let parent = Session.load("s", "ci-api")?
+        let child = child_session(parent)?
+        child.add(user_message("x"))?
+        let shown = sessions("s", 10)
+        assert shown.len() == 3
+        assert named_session("s", "ci-a1")? == "ci-a1" && named_session("s", "ci-ap")? == "ci-api" && named_session("s", "2026")? == "20260101-a"
+        let old = Session.create("s", "old")?
+        old.add(user_message("x"))?
+        for args in [Args { session: .Some("ol") }, Args { session_name: .Some("old") }] {
+            let why: str = try { choose_session(args, "s", "/here", "f")?.id } catch {
+                SessionError { reason } => reason.clone(),
+                std.sys.IoError { .. } => "io",
+            }
+            assert why.contains("does not say which folder") && why.contains("--resume old")
+        }
+        assert choose_session(Args { resume: .Some("old") }, "s", "/here", "f")?.id == "old"
+    }
+}
+
 test "continue takes the newest session of this folder, and no other folder's or child's" {
     provide { std.sys.Host } { provide { std.sys.Stdio.Null } {
         let dir = "/tmp/bl-test-continue-${std.sys.Clock.now()}"
@@ -97,7 +178,7 @@ test "continue takes the newest session of this folder, and no other folder's or
             session.add(user_message("in ${row.0}"))?
             std.sys.Clock.sleep(std.time.millis(20))
         }
-        let child = Session.create(dir, "new-a1")?
+        let child = child_session(Session.load(dir, "new")?)?
         child.add(user_message("child"))?
         let here = choose_session(Args { continued: true }, dir, "/here", "fresh")?
         assert here.id == "new" && here.messages[0].content == "in new" && here.cwd == "/here"

@@ -10,6 +10,7 @@ pub struct Skill {
     pub stamp: str = ""
     pub place: str = ""
     pub digest: str = ""
+    pub leads: str = ""
 }
 
 const PROJECT_PLACES: [str; 3] = [".blood-lite/skills", ".agents/skills", ".claude/skills"]
@@ -150,6 +151,7 @@ priv fn scan_skills(mut scan: Scan, dir: str, depth: u64, project: bool, root: s
             let fresh = read_skill(file, name, text)
             if project { fresh.digest = content_hash(std.bytes.of_str(text).view_of()) }
             fresh.real = canonical(root, child)
+            if project { fresh.leads = canonical(root, file) }
             fresh.stamp = stamp.clone()
             fresh
         }
@@ -261,6 +263,14 @@ pub fn beside_own(own: [Skill], project: [Skill]) -> (Vec<Skill>, Vec<Skill>) {
     (all, shadowed)
 }
 
+pub fn skills_within(skills: [Skill], root: str, box: Sandbox) -> Vec<Skill> needs { std.sys.Fs, std.sys.Stdio } {
+    let kept: Vec<Skill> = []
+    for i in 0..skills.len {
+        if !skills[i].project || (box_reads(box, skills[i].path) && stays_in(root, skills[i].path)) { kept.push(skills[i].clone()) }
+    }
+    kept
+}
+
 pub fn skill_status(skills: [Skill], prefs: SkillPrefs) -> Vec<str> {
     let status: Vec<str> = []
     let offered: u64 = 0
@@ -346,7 +356,7 @@ pub fn skill_section(skills: [Skill], mode: SkillPrompt) -> str {
     "\n\nSkills are instructions for particular kinds of work. When a task matches one of these, read its file with the read tool before starting and follow it; paths in it are relative to its directory.$lines"
 }
 
-priv fn scan_templates(dir: str, mut found: Vec<Template>) needs { std.sys.Fs } {
+priv fn scan_templates(dir: str, root: str, mut found: Vec<Template>) needs { std.sys.Fs, std.sys.Stdio } {
     for file in names_in(dir) {
         if !file.ends_with(".md") { continue }
         let name: str = file[0..file.len() - 3].clone()
@@ -355,6 +365,7 @@ priv fn scan_templates(dir: str, mut found: Vec<Template>) needs { std.sys.Fs } 
             if old.name == name { taken = true }
         }
         if taken || name.contains(" ") { continue }
+        if !root.is_empty() && !stays_in(root, std.path.join(dir, file)) { continue }
         if text_of(std.path.join(dir, file)) is .Some(text) {
             let meta = front_matter(text)
             let description = meta.get("description")
@@ -372,10 +383,10 @@ priv fn scan_templates(dir: str, mut found: Vec<Template>) needs { std.sys.Fs } 
     }
 }
 
-pub fn load_templates(home: str, root: str) -> Vec<Template> needs { std.sys.Fs } {
+pub fn load_templates(home: str, root: str) -> Vec<Template> needs { std.sys.Fs, std.sys.Stdio } {
     let found: Vec<Template> = []
-    scan_templates(std.path.join(home, ".blood-lite/prompts"), mut found)
-    if root != home { scan_templates(std.path.join(root, ".blood-lite/prompts"), mut found) }
+    scan_templates(std.path.join(home, ".blood-lite/prompts"), "", mut found)
+    if root != home { scan_templates(std.path.join(root, ".blood-lite/prompts"), root, mut found) }
     found
 }
 
