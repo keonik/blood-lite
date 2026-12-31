@@ -161,11 +161,7 @@ pub fn run_children(
             } else if !make_room(mut children[i].session, system, window)? {
                 end(mut children[i], "interrupted", spent)
             } else {
-                let history: Vec<Message> = [Message { role: "system", content: system.clone() }]
-                for m in children[i].session.messages {
-                    history.push(m.clone())
-                }
-                asks.push(ChildAsk { messages: history, wait_ns: limit_ns - spent })
+                asks.push(ChildAsk { messages: with_system(system, children[i].session.messages), wait_ns: limit_ns - spent })
                 asking.push(i)
             }
         }
@@ -202,13 +198,14 @@ priv fn child_reply(
     mut child: Child,
     mut shared: Shared,
     move reply: Reply,
-) needs { Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+) needs { Model, Approver, Interrupt, Observer, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let spent = std.sys.Clock.now() - child.started - shared.waited
     let late = spent >= policy.agents.seconds * 1_000_000_000
     if reply.interrupted || Interrupt.pending() {
         end(mut child, "interrupted", spent)
         return
     }
+    if reply.too_large && !late && lighten(mut child.session)? { return }
     if !reply.error.is_empty() {
         let why: str = if late || reply.error == TIME_UP { "cut off: time limit" } else { "failed: ${reply.error}" }
         end(mut child, why, spent)
@@ -228,18 +225,20 @@ priv fn child_reply(
     }
     let over = child.tokens >= policy.agents.tokens
     for call in calls {
-        let output = if Interrupt.pending() {
-            "Error: interrupted by the user before this tool ran."
+        let answer = if Interrupt.pending() {
+            tool_message(call.id, "Error: interrupted by the user before this tool ran.")
         } else if over {
-            "Error: the token limit was reached before this tool ran."
+            tool_message(call.id, "Error: the token limit was reached before this tool ran.")
         } else {
             let id = "a${child.number}:${call.id}"
             Observer.tool_started(id, "child ${child.number} ${call.name}", call.arguments)
             let done = child_call(mut policy, mut session, mut child, mut shared, call.name, call.arguments)?
-            Observer.tool_finished(id, done)
-            done
+            let shown = answer_message(id, done, Model.choice(), policy.sandbox)
+            Observer.tool_finished(shown)
+            shown.tool_call_id = call.id.clone()
+            shown
         }
-        child.session.add(tool_message(call.id, output))?
+        child.session.add(move answer)?
     }
     if over { end(mut child, "cut off: token limit", spent) }
 }
@@ -286,15 +285,15 @@ priv fn child_call(
     mut shared: Shared,
     name: str,
     arguments: str,
-) -> str needs { Approver, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+) -> Output needs { Approver, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     if name != "read" && name != "write" && name != "edit" && name != "bash" {
-        return "Error: a child agent has only read, write, edit and bash."
+        return said("Error: a child agent has only read, write, edit and bash.")
     }
     policy.asker = "child ${child.number} (${label(child.task)})"
     let before = std.sys.Clock.now()
     let grants = child.session.grants.len()
     let owned = tool_owner(policy.extensions, name).is_some()
-    let done: str = ""
+    let done = said("")
     let refused: Option<str> = .None
     let gated = Gated { allowed: false }
     if owned {
@@ -310,25 +309,25 @@ priv fn child_call(
     }
     policy.asker = ""
     if owned { return done }
-    if refused is .Some(why) { return why.clone() }
-    if !gated.allowed { return gated.refusal.clone() }
+    if refused is .Some(why) { return said(why) }
+    if !gated.allowed { return said(gated.refusal) }
     let (version, writer) = written(shared, gated.path)
     if name == "write" && writer != 0 && writer != child.number && seen_version(child, gated.path) < version {
-        return "Error: another child agent changed ${gated.path}. Read it again before writing."
+        return said("Error: another child agent changed ${gated.path}. Read it again before writing.")
     }
     let output = if name == "bash" {
         let spent = std.sys.Clock.now() - child.started - shared.waited
         let left = std.num.max(policy.agents.seconds - std.num.min(spent / 1_000_000_000, policy.agents.seconds), 1)
         try {
             let job = bash_job(arguments)?
-            boxed_bash(policy.sandbox, BashJob { command: job.command.clone(), timeout: std.num.min(if job.timeout == 0 { left } else { job.timeout }, left) })
+            said(boxed_bash(policy.sandbox, BashJob { command: job.command.clone(), timeout: std.num.min(if job.timeout == 0 { left } else { job.timeout }, left) }))
         } catch {
-            BadArgs { reason } => "Error: $reason",
+            BadArgs { reason } => said("Error: $reason"),
         }
     } else {
         run_tool(name, arguments, gated.path, policy.sandbox)
     }
-    if !gated.path.is_empty() && !output.starts_with("Error") {
+    if !gated.path.is_empty() && !output.text.starts_with("Error") {
         if name == "read" {
             see(mut child, gated.path, version)
         } else {
@@ -337,7 +336,7 @@ priv fn child_call(
             if name == "write" || current { see(mut child, gated.path, version + 1) }
         }
     }
-    after_tool(policy, child.session.id, name, output)
+    seen_by_extensions(policy, child.session.id, name, move output)
 }
 
 priv fn report_of(children: Vec<Child>, shared: Shared, refused: u64, limits: Limits) -> str {

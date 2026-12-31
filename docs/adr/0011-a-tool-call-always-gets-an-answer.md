@@ -16,6 +16,7 @@ An API refuses a history with an unanswered call, and a model can often fix a mi
 ## Rules
 
 - `run_tool` and `run_read` use the path the permission gate judged, not the one in the arguments.
+- A picture that cannot be shown is an answer too: `answer_message` puts the reason in the result.
 - `bash_wave` watches all commands from one thread, because a subprocess cannot be handed to another task. A command alone may wait on its pipe. With others running, no wait may hold up the rest.
 - A closed pipe answers at once, so the loop sleeps when nothing came. Otherwise it would spin while processes finish.
 - `drain` treats a timeout as the quiet case, not as a fault.

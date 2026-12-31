@@ -22,6 +22,7 @@ pub struct Sandbox {
     pub project: str = ""
     pub home: str = ""
     pub scratch: str = ""
+    pub temp: str = "/tmp"
     pub gitdir: str = ""
     pub common: str = ""
     pub environment: Vec<str> = []
@@ -231,13 +232,13 @@ pub fn confine(box: Sandbox, job: BashJob) -> BashJob {
 const PLAIN_ENV: [str; 8] = ["PATH", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "USER", "LOGNAME", "SHELL"]
 
 pub fn open_sandbox(prefs: BoxPrefs, project: str, home: str, me: str) -> Sandbox needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
-    if !prefs.on { return Sandbox {} }
-    let box = Sandbox { prefs: prefs.clone(), project: canonical("/", project), home: canonical("/", home) }
+    let temp: str = if std.sys.Env.var("TMPDIR") is .Some(t) { t.clone() } else { "/tmp" }
+    if !prefs.on { return Sandbox { temp } }
+    let box = Sandbox { prefs: prefs.clone(), project: canonical("/", project), home: canonical("/", home), temp: temp.clone() }
     if below(box.project, box.home).is_some() {
         box.prefs.problem = "$project holds your home folder; start Blood Lite inside a project"
         return box
     }
-    let temp: str = if std.sys.Env.var("TMPDIR") is .Some(t) { t.clone() } else { "/tmp" }
     let scratch = std.path.join(temp, "blood-lite-box-${std.sys.Clock.now()}")
     try {
         std.sys.Fs.make_dir_all("$scratch/home")?

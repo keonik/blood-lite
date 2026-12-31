@@ -5,7 +5,7 @@ priv fn failed(error: str) -> Reply { Reply { error: error.clone(), retryable: t
 layer Observer.Kept: Observer needs { std.sys.Fs } {
     fn context(used: u64, window: u64) {}
     fn tool_started(id: str, name: str, arguments: str) { append("seen", "tool $id\n") }
-    fn tool_finished(id: str, output: str) {}
+    fn tool_finished(done: Message) {}
     fn user(m: Message) {}
     fn reply_start() {}
     fn reply_end(m: Message) { append("seen", "whole ${m.content}\n") }

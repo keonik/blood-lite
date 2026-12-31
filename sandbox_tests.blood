@@ -26,7 +26,7 @@ priv fn shell(box: Sandbox, command: str) -> str needs { std.sys.Process, std.sy
 }
 
 priv fn tool(box: Sandbox, name: str, arguments: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
-    provide { Interrupt.Never } { run_tool(name, arguments, "", box) }
+    provide { Interrupt.Never } { run_tool(name, arguments, "", box).text }
 }
 
 test "sandbox: bash writes the project and nothing else" {

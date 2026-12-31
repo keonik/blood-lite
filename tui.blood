@@ -30,7 +30,7 @@ pub service Screen {
     fn status(status: Status);
     fn note(text: str);
     fn tool_started(id: str, name: str, arguments: str);
-    fn tool_finished(id: str, output: str);
+    fn tool_finished(done: Message);
     fn show(messages: [Message]);
     fn toggle_expanded();
     fn pick(title: str, items: [str]) -> Option<u64>;
@@ -145,10 +145,10 @@ pub layer Screen.Terminal(move inbox: std.sync.Channel<UiEvent>): Screen needs {
         }
     }
 
-    fn tool_finished(id: str, output: str) {
+    fn tool_finished(done: Message) {
         ui.with { mut u =>
             receive_events(mut u)
-            u.chat.tool_finished(id, output)
+            u.chat.tool_finished(done.tool_call_id, done.content)
             u.dirty = true
             step(mut u, 1)
         }
@@ -426,7 +426,7 @@ pub layer Approver.Screen: Approver needs { Screen } {
 pub layer Observer.Screen: Observer needs { Screen } {
     fn context(used: u64, window: u64) { Screen.context(used) }
     fn tool_started(id: str, name: str, arguments: str) { Screen.tool_started(id, name, arguments) }
-    fn tool_finished(id: str, output: str) { Screen.tool_finished(id, output) }
+    fn tool_finished(done: Message) { Screen.tool_finished(done) }
     fn user(m: Message) {}
     fn reply_start() { Screen.reply_started() }
     fn reply_end(m: Message) {}

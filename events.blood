@@ -88,9 +88,9 @@ pub layer Observer.Json: Observer needs { std.sys.Stdio } {
         emit("{\"type\":\"tool_execution_start\",\"toolCallId\":${quote(id)},\"toolName\":${quote(name)},\"args\":${json_object(arguments)}}")
     }
 
-    fn tool_finished(id: str, output: str) {
-        emit("{\"type\":\"tool_execution_end\",\"toolCallId\":${quote(id)},\"result\":{\"content\":[{\"type\":\"text\",\"text\":${quote(output)}}]},\"isError\":${output.starts_with("Error")}}")
-        let body = event_message(tool_message(id, output))
+    fn tool_finished(done: Message) {
+        emit("{\"type\":\"tool_execution_end\",\"toolCallId\":${quote(done.tool_call_id)},\"result\":{\"content\":${blocks(done)}},\"isError\":${done.content.starts_with("Error")}}")
+        let body = event_message(done)
         emit("{\"type\":\"message_start\",\"message\":$body}")
         emit("{\"type\":\"message_end\",\"message\":$body}")
         log.with { mut l =>

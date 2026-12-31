@@ -313,7 +313,7 @@ pub fn perform_reads(
     mut policy: Policy,
     mut session: Session,
     calls: Vec<ToolCall>,
-) -> Vec<str> needs { Approver, Interrupt, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+) -> Vec<Output> needs { Approver, Interrupt, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
     let jobs: Vec<(str, str)> = []
     let refused: Vec<str> = []
     for call in calls {
@@ -323,7 +323,7 @@ pub fn perform_reads(
     }
     let out = read_all(jobs, policy.sandbox)
     for i in 0..out.len() {
-        if !refused[i].is_empty() { out[i] = refused[i].clone() }
+        if !refused[i].is_empty() { out[i] = said(refused[i]) }
     }
     out
 }
@@ -333,25 +333,30 @@ pub fn perform(
     mut session: Session,
     name: str,
     arguments: str,
-) -> str needs { Approver, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
-    if before_tool(policy, session.id, name, arguments) is .Some(refused) { return refused.clone() }
-    let output: str = ""
+) -> Output needs { Approver, Interrupt, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    if before_tool(policy, session.id, name, arguments) is .Some(refused) { return said(refused) }
+    let output = said("")
     let outside = (name == "mcp" && policy.mcp.len() > 0) || tool_owner(policy.extensions, name).is_some()
     if outside {
-        if box_bars_tool(policy.sandbox, name) is .Some(no) { return no.clone() }
+        if box_bars_tool(policy.sandbox, name) is .Some(no) { return said(no) }
     }
     if name == "mcp" && policy.mcp.len() > 0 {
-        output = mcp_tool(mut policy, mut session, arguments)?
+        output.text = mcp_tool(mut policy, mut session, arguments)?
     } else if tool_owner(policy.extensions, name) is .Some(at) {
         let ext = policy.extensions[at].clone()
         let gated = gate_extra(mut policy, mut session, name, "the extension ${ext.name}'s tool $name ${preview(arguments)}", ext.safe)?
-        if !gated.allowed { return gated.refusal.clone() }
+        if !gated.allowed { return said(gated.refusal) }
         let reply = call_extension(ext, "{\"type\":\"tool\",\"name\":${quote(name)},\"arguments\":${json_object_or_null(arguments)},\"cwd\":${quote(policy.cwd)}}")
-        output = if !reply.failed.is_empty() { "Error: the extension ${ext.name} ${reply.failed}" } else { bounded(reply.content) }
+        output.text = if !reply.failed.is_empty() { "Error: the extension ${ext.name} ${reply.failed}" } else { bounded(reply.content) }
     } else {
         let gated = gate(mut policy, mut session, name, arguments)?
-        if !gated.allowed { return gated.refusal.clone() }
+        if !gated.allowed { return said(gated.refusal) }
         output = run_tool(name, arguments, gated.path, policy.sandbox)
     }
-    after_tool(policy, session.id, name, output)
+    seen_by_extensions(policy, session.id, name, move output)
+}
+
+pub fn seen_by_extensions(policy: Policy, session: str, name: str, move output: Output) -> Output needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, Interrupt } {
+    let text = after_tool(policy, session, name, output.text)
+    if text == output.text { output } else { said(text) }
 }

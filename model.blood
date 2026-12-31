@@ -9,6 +9,8 @@ pub service Model {
     fn echo() -> bool;
 }
 
+pub const PICTURES_OPENED: str = "The pictures those reads opened, in the same order:"
+
 pub fn reply_limit(choice: Choice) -> u64 {
     std.num.min(8192, choice.window / 4)
 }
@@ -36,9 +38,16 @@ pub fn request_body(choice: Choice, messages: [Message], tools: bool) -> str {
         }
     }
     out.push(",\"messages\":[")
+    let opened: Vec<str> = []
     for i in 0..messages.len {
         if i > 0 { out.push(",") }
-        out.push(encode_message(if choice.images { messages[i].clone() } else { without_images(messages[i]) }))
+        let m = if choice.images { messages[i].clone() } else { without_images(messages[i]) }
+        if m.role == "tool" { opened.append_move(move std.mem.replace(mut m.images, [])) }
+        out.push(encode_message(m))
+        if opened.len() > 0 && (i + 1 == messages.len || messages[i + 1].role != "tool") {
+            out.push(",")
+            out.push(encode_message(Message { role: "user", content: PICTURES_OPENED, images: std.mem.replace(mut opened, []) }))
+        }
     }
     out.push("]}")
     out
@@ -464,7 +473,7 @@ priv fn receive(mut handle: http.BodyHandle, status: u16, echo: bool, thoughts: 
     }
     if !ok {
         let detail = std.text.from_utf8_lossy(failure.view_of())
-        return Reply { error: "HTTP $status: ${detail.trim()}", retryable: passing_status(status.to_u64(), detail) }
+        return Reply { error: "HTTP $status: ${detail.trim()}", retryable: passing_status(status.to_u64(), detail), too_large: status == 413 }
     }
     state.finish()
 }

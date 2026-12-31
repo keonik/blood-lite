@@ -33,14 +33,14 @@ test "extensions: manifest, tool, hook, command and the gate" {
 
         let session = Session.create("$home/sessions", "s1")?
         let policy = Policy { mode: .Yolo, cwd: home.clone(), extensions: extensions.clone() }
-        assert perform(mut policy, mut session, "shout", "{}")? == "LOUD"
-        assert perform(mut policy, mut session, "bash", "{\"command\":\"echo forbidden\"}")?.contains("blocked by the extension demo: not that")
+        assert perform(mut policy, mut session, "shout", "{}")?.text == "LOUD"
+        assert perform(mut policy, mut session, "bash", "{\"command\":\"echo forbidden\"}")?.text.contains("blocked by the extension demo: not that")
         policy.mode = .Auto
-        assert perform(mut policy, mut session, "shout", "{}")?.contains("permission denied")
+        assert perform(mut policy, mut session, "shout", "{}")?.text.contains("permission denied")
 
         std.sys.write_text("$home/.blood-lite/extensions/demo/run.sh", "exit 3\n")?
         policy.mode = .Yolo
-        assert perform(mut policy, mut session, "bash", "{\"command\":\"echo ran\"}")?.contains("not run")
+        assert perform(mut policy, mut session, "bash", "{\"command\":\"echo ran\"}")?.text.contains("not run")
         let _ = std.sys.Process.run_status(remove_dir(home))?
     }
     }
@@ -63,14 +63,14 @@ test "mcp: one lazy tool over a stdio server, gated" {
             assert mcp_spec(servers).contains("demo, gone") && mcp_spec([]) == ""
             let session = Session.create("$home/sessions", "s1")?
             let policy = Policy { mode: .Auto, cwd: home.clone(), mcp: servers.clone() }
-            let listed = perform(mut policy, mut session, "mcp", "{\"action\":\"list\"}")?
+            let listed = perform(mut policy, mut session, "mcp", "{\"action\":\"list\"}")?.text
             assert listed.contains("demo shout: Loud.") && listed.contains("gone: ")
-            assert perform(mut policy, mut session, "mcp", "{\"action\":\"describe\",\"server\":\"demo\",\"tool\":\"shout\"}")?.contains("\"type\":\"object\"")
+            assert perform(mut policy, mut session, "mcp", "{\"action\":\"describe\",\"server\":\"demo\",\"tool\":\"shout\"}")?.text.contains("\"type\":\"object\"")
             let call = "{\"action\":\"call\",\"server\":\"demo\",\"tool\":\"shout\",\"arguments\":{\"text\":\"hi\"}}"
-            assert perform(mut policy, mut session, "mcp", call)?.contains("permission denied")
+            assert perform(mut policy, mut session, "mcp", call)?.text.contains("permission denied")
             policy.allow_tools.push("mcp:demo/shout")
-            assert perform(mut policy, mut session, "mcp", call)? == "HI"
-            assert perform(mut policy, mut session, "mcp", "{\"action\":\"call\",\"server\":\"x\",\"tool\":\"y\"}")?.contains("no MCP server")
+            assert perform(mut policy, mut session, "mcp", call)?.text == "HI"
+            assert perform(mut policy, mut session, "mcp", "{\"action\":\"call\",\"server\":\"x\",\"tool\":\"y\"}")?.text.contains("no MCP server")
             let _ = std.sys.Process.run_status(remove_dir(home))?
         }
     }
@@ -91,8 +91,8 @@ test "consecutive reads run together and answer in order, refusals in place" {
             }
             assert parallel_reads(policy, calls)
             let out = perform_reads(mut policy, mut session, calls)?
-            assert out.len() == 5 && out[0] == "second\n" && out[2] == "first\n" && out[4] == "first\n"
-            assert out[1].contains("permission denied") && out[3].starts_with("Error: ")
+            assert out.len() == 5 && out[0].text == "second\n" && out[2].text == "first\n" && out[4].text == "first\n"
+            assert out[1].text.contains("permission denied") && out[3].text.starts_with("Error: ")
             calls.push(ToolCall { id: "d", name: "bash", arguments: "{}" })
             assert !parallel_reads(policy, calls)
             let _ = std.sys.Process.run_status(remove_dir(home))?
@@ -119,7 +119,7 @@ test "mcp: arguments sent as a string are read as the object, and a server's cha
             let session = Session.create("$home/sessions", "s1")?
             let policy = Policy { mode: .Yolo, cwd: home.clone(), mcp: [McpServer { name: "demo", command: "sh", args: ["server.sh"] }] }
             let call = "{\"action\":\"call\",\"server\":\"demo\",\"tool\":\"shout\",\"arguments\":\"{\\\"text\\\":\\\"hi\\\"}\"}"
-            assert perform(mut policy, mut session, "mcp", call)? == "HI"
+            assert perform(mut policy, mut session, "mcp", call)?.text == "HI"
             let _ = std.sys.Process.run_status(remove_dir(home))?
         }
     }

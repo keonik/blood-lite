@@ -424,7 +424,7 @@ priv fn set_up(args: Args, home: str, catalog: Catalog) -> Setup needs { Approve
     Setup { work: Workspace { dir, home: home.clone(), cwd, system, preamble, prefs, catalog: catalog.clone(), base, templates, skills, extensions }, session, policy }
 }
 
-priv fn attach(mut session: Session, path: str) needs { Model, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
+priv fn attach(mut session: Session, path: str, box: Sandbox) needs { Model, std.sys.Fs, std.sys.Process, std.sys.Clock, Interrupt, std.sys.Stdio } {
     let choice = Model.choice()
     if !choice.images {
         std.sys.Stdio.eprintln("blood-lite: not attached: ${choice.provider}/${choice.model} takes only text. Switch models with /model, or add \"input\": [\"text\", \"image\"] to it in models.json if it does see images.")
@@ -435,7 +435,7 @@ priv fn attach(mut session: Session, path: str) needs { Model, std.sys.Fs, std.s
             std.sys.Stdio.eprintln("blood-lite: Claude Code reads $path itself")
             return
         }
-        session.attach.push(load_image(path)?)
+        session.attach.push(load_image(path, box)?)
         std.sys.Stdio.eprintln("blood-lite: attached $path")
     } catch {
         ImageError { reason } => std.sys.Stdio.eprintln("blood-lite: not attached: $reason"),
@@ -454,7 +454,7 @@ priv fn prepare(work: Workspace, mut session: Session, typed: str) -> str needs 
     }
     for path in image_paths(typed, work.home) {
         let there: bool = try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
-        if there { attach(mut session, path) }
+        if there { attach(mut session, path, work.base.sandbox) }
     }
     prompt
 }
@@ -802,12 +802,12 @@ priv fn run_command(
         if words.len() == 0 {
             Screen.note("/image PATH attaches it to your next prompt")
         } else {
-            attach(mut session, expand_home(words[0], work.home))
+            attach(mut session, expand_home(words[0], work.home), work.base.sandbox)
         }
     } else if name == "/paste" {
         try {
             let path = clipboard_image("osascript")?
-            attach(mut session, path)
+            attach(mut session, path, work.base.sandbox)
             let _ = try std.sys.Fs.remove(path)
         } catch {
             ImageError { reason } => Screen.note(reason),

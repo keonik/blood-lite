@@ -11,7 +11,7 @@ pub enum Outcome {
 pub service Observer {
     fn context(used: u64, window: u64);
     fn tool_started(id: str, name: str, arguments: str);
-    fn tool_finished(id: str, output: str);
+    fn tool_finished(done: Message);
     fn user(m: Message);
     fn reply_start();
     fn reply_end(m: Message);
@@ -26,7 +26,7 @@ pub service Observer {
 pub layer Observer.Lines: Observer needs { std.sys.Stdio } {
     fn context(used: u64, window: u64) {}
     fn tool_started(id: str, name: str, arguments: str) { std.sys.Stdio.eprintln("-> $name ${preview(arguments)}") }
-    fn tool_finished(id: str, output: str) {}
+    fn tool_finished(done: Message) {}
     fn user(m: Message) {}
     fn reply_start() {}
     fn reply_end(m: Message) {}
@@ -52,6 +52,14 @@ pub fn without_own_skills(context: str, home: str) -> str {
         kept.push(line.clone())
     }
     std.text.join(kept, "\n")
+}
+
+pub fn with_system(system: str, messages: [Message]) -> Vec<Message> {
+    let all: Vec<Message> = [Message { role: "system", content: system.clone() }]
+    for i in 0..messages.len {
+        all.push(messages[i].clone())
+    }
+    all
 }
 
 pub fn run_turn(
@@ -80,13 +88,13 @@ pub fn run_turn(
     let spawned: u64 = 0
     for turn in 0..max_turns {
         if Interrupt.pending() || !make_room(mut session, system, window)? { return .Interrupted }
-        let history: Vec<Message> = [Message { role: "system", content: system.clone() }]
-        for m in session.messages {
-            history.push(m.clone())
-        }
         let sent = request_bytes(system, session.messages)
         Observer.context(session.meter.estimate(sent), window)
-        let reply = complete_patiently(history)
+        let reply = complete_patiently(with_system(system, session.messages))
+        while reply.too_large && !Interrupt.pending() && lighten(mut session)? {
+            sent = request_bytes(system, session.messages)
+            reply = complete_patiently(with_system(system, session.messages))
+        }
         if reply.prompt_tokens > 0 {
             session.meter = Meter { tokens: reply.prompt_tokens, bytes: sent }
             session.prompt_tokens += reply.prompt_tokens
@@ -119,8 +127,9 @@ pub fn run_turn(
             }
             let outputs = perform_reads(mut policy, mut session, calls)?
             for i in 0..calls.len() {
-                Observer.tool_finished(calls[i].id, outputs[i])
-                session.add(tool_message(calls[i].id, outputs[i]))?
+                let done = answer_message(calls[i].id, outputs[i], choice, policy.sandbox)
+                Observer.tool_finished(done)
+                session.add(move done)?
             }
             Observer.turn_end()
             if Interrupt.pending() { return .Interrupted }
@@ -136,8 +145,9 @@ pub fn run_turn(
                 }
                 let outputs = perform_bash(mut policy, mut session, calls.slice(at, end))?
                 for i in at..end {
-                    Observer.tool_finished(calls[i].id, outputs[i - at])
-                    session.add(tool_message(calls[i].id, outputs[i - at]))?
+                    let done = tool_message(calls[i].id, outputs[i - at])
+                    Observer.tool_finished(done)
+                    session.add(move done)?
                 }
                 at = end
                 continue
@@ -145,19 +155,20 @@ pub fn run_turn(
             let call = calls[at].clone()
             Observer.tool_started(call.id, call.name, call.arguments)
             let output = if Interrupt.pending() {
-                "Error: interrupted by the user before this tool ran."
+                said("Error: interrupted by the user before this tool ran.")
             } else if call.name == "agent" && policy.agents.total > 0 && tool_owner(policy.extensions, "agent").is_none() {
                 if before_tool(policy, session.id, call.name, call.arguments) is .Some(refused) {
-                    refused.clone()
+                    said(refused)
                 } else {
                     let reports = run_children(mut policy, mut session, call.arguments, window, mut spawned)?
-                    after_tool(policy, session.id, call.name, reports)
+                    said(after_tool(policy, session.id, call.name, reports))
                 }
             } else {
                 perform(mut policy, mut session, call.name, call.arguments)?
             }
-            Observer.tool_finished(call.id, output)
-            session.add(tool_message(call.id, output))?
+            let done = answer_message(call.id, output, choice, policy.sandbox)
+            Observer.tool_finished(done)
+            session.add(move done)?
             at += 1
         }
         Observer.turn_end()
