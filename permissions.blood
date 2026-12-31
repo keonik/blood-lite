@@ -269,13 +269,25 @@ pub service Approver {
     fn ask(question: str) -> Answer;
 }
 
-pub layer Approver.Tty: Approver needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } {
-    fn ask(question: str) -> Answer {
-        std.sys.Stdio.eprintln(question)
-        report_status(.Blocked(asked_about(question)))
-        let line = try {
+pub fn offers_always(question: str) -> bool { question.contains("[a]lways") }
+
+pub fn answer_to(question: str, line: str) -> Option<Answer> {
+    let word = lower_case(line.trim())
+    if word == "y" || word == "yes" { return .Some(Answer.Yes) }
+    if word == "n" || word == "no" { return .Some(Answer.No) }
+    if (word == "a" || word == "always") && offers_always(question) { return .Some(Answer.Always) }
+    .None
+}
+
+pub service Typist {
+    fn line() -> Option<str>;
+}
+
+pub layer Typist.Tty: Typist needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    fn line() -> Option<str> {
+        try {
             let cmd = std.sys.command("bash")
-            cmd.args = ["-c", "IFS= read -r answer && printf %s \"$$answer\""]
+            cmd.args = ["-c", "IFS= read -r answer && printf '%s\\n' \"$$answer\""]
             let options = std.sys.SpawnOptions.piped()
             options.stdin = std.sys.StdinMode.Inherit
             options.own_group = false
@@ -286,21 +298,31 @@ pub layer Approver.Tty: Approver needs { std.sys.Process, std.sys.Stdio, std.sys
                 std.sys.Clock.sleep(std.time.millis(20))
             }
             let out = std.sys.IoChild.close(move child)?
-            out.stdout.trim().clone()
+            if out.stdout.is_empty() { .None } else { .Some(out.stdout.trim().clone()) }
         } catch {
             std.sys.IoError { path, kind } => {
                 std.sys.Stdio.eprintln("blood-lite: cannot read the answer: ${kind.message()}")
-                "no"
+                .None
             },
         }
-        report_status(.Working)
-        if line == "y" || line == "yes" {
-            Answer.Yes
-        } else if line == "a" || line == "always" {
-            Answer.Always
-        } else {
-            Answer.No
-        }
+    }
+}
+
+pub fn ask_by_line(question: str) -> Answer needs { Typist, Mailbox, std.sys.Stdio } {
+    report_status(.Blocked(asked_about(question)))
+    let answer = loop {
+        std.sys.Stdio.eprintln(question)
+        let .Some(line) = Typist.line() else { break Answer.No }
+        if answer_to(question, line) is .Some(said) { break said }
+        Mailbox.send(line)
+    }
+    report_status(.Working)
+    answer
+}
+
+pub layer Approver.Tty: Approver needs { Mailbox, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    fn ask(question: str) -> Answer {
+        provide { Typist.Tty } { ask_by_line(question) }
     }
 }
 
