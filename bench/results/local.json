@@ -1,1472 +1,4068 @@
 [
  {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "lookup",
+  "repeat": -1,
+  "warmup": true,
+  "wall_s": 1.55,
+  "exit": 0,
+  "passed": true,
+  "requests": 2,
+  "prompt": 1629,
+  "cached": 818,
+  "completion": 45,
+  "tool_calls": 1,
+  "tool_names": [
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 1.53,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 780,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "lookup",
+  "repeat": -1,
+  "warmup": true,
+  "wall_s": 12.44,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 35973,
+  "cached": 24015,
+  "completion": 135,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Read"
+  ],
+  "failed_requests": 0,
+  "model_s": 12.33,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11905,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
   "agent": "blood-lite",
   "task": "lookup",
   "repeat": 0,
-  "wall_s": 1.75,
+  "wall_s": 0.67,
   "exit": 0,
+  "passed": true,
   "requests": 2,
-  "prompt": 1458,
-  "completion": 32,
-  "cached": 728,
-  "cpu_s": 0.01,
-  "peak_tree_mb": 4.8,
-  "peak_main_mb": 4.8,
-  "interference": [],
-  "server_rss_mb": 26202,
-  "server_cpu_s": 4.69,
-  "load": 2.76,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:20:43",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
+  "prompt": 1619,
+  "cached": 1587,
+  "completion": 38,
+  "tool_calls": 1,
+  "tool_names": [
+   "bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 0.65,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 780,
+  "first_request_cached": 776,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "A",
   "agent": "claude-code",
   "task": "lookup",
   "repeat": 0,
-  "wall_s": 12.92,
+  "wall_s": 2.5,
   "exit": 0,
+  "passed": true,
   "requests": 3,
-  "prompt": 36168,
-  "completion": 125,
-  "cached": 24143,
-  "cpu_s": 0.15,
-  "peak_tree_mb": 144.6,
-  "peak_main_mb": 144.6,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 28264,
-  "server_cpu_s": 52.71,
-  "load": 2.76,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:20:56",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "prompt": 35979,
+  "cached": 35922,
+  "completion": 153,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Read"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 2.39,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11905,
+  "first_request_cached": 11901,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "A",
   "agent": "claude-code",
   "task": "write",
+  "repeat": 0,
+  "wall_s": 7.09,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 36231,
+  "cached": 33774,
+  "completion": 326,
+  "tool_calls": 2,
+  "tool_names": [
+   "Write",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 6.95,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11918,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "write",
+  "repeat": 0,
+  "wall_s": 3.1,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2747,
+  "cached": 2514,
+  "completion": 193,
+  "tool_calls": 2,
+  "tool_names": [
+   "write",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 3.05,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 793,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "fix",
+  "repeat": 0,
+  "wall_s": 3.17,
+  "exit": 0,
+  "passed": true,
+  "requests": 4,
+  "prompt": 3884,
+  "cached": 3623,
+  "completion": 189,
+  "tool_calls": 3,
+  "tool_names": [
+   "bash",
+   "edit",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 3.07,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 779,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "fix",
+  "repeat": 0,
+  "wall_s": 9.39,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 60698,
+  "cached": 58102,
+  "completion": 478,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 9.26,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11904,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "search",
+  "repeat": 0,
+  "wall_s": 4.62,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 35992,
+  "cached": 33593,
+  "completion": 159,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 4.5,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11908,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "search",
+  "repeat": 0,
+  "wall_s": 0.82,
+  "exit": 0,
+  "passed": true,
+  "requests": 2,
+  "prompt": 1634,
+  "cached": 1578,
+  "completion": 43,
+  "tool_calls": 1,
+  "tool_names": [
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 0.81,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 783,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "rename",
+  "repeat": 0,
+  "wall_s": 2.04,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2646,
+  "cached": 2511,
+  "completion": 123,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 2.02,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 780,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "rename",
+  "repeat": 0,
+  "wall_s": 9.48,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 61320,
+  "cached": 58484,
+  "completion": 471,
+  "tool_calls": 6,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 9.35,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11905,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "slow",
+  "repeat": 0,
+  "thrown": true,
+  "wall_s": 33.98,
+  "exit": 0,
+  "passed": true,
+  "requests": 4,
+  "prompt": 48759,
+  "cached": 46201,
+  "completion": 520,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Read",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 9.79,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11920,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "slow",
+  "repeat": 0,
+  "wall_s": 12.56,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 36653,
+  "cached": 36359,
+  "completion": 289,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 4.44,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11920,
+  "first_request_cached": 11916,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "slow",
+  "repeat": 0,
+  "thrown": true,
+  "wall_s": 26.89,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2711,
+  "cached": 2425,
+  "completion": 169,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 2.8,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 795,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "slow",
+  "repeat": 0,
+  "wall_s": 26.25,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2735,
+  "cached": 2547,
+  "completion": 135,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 2.17,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 795,
+  "first_request_cached": 791,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "bigfile",
+  "repeat": 0,
+  "wall_s": 8.26,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 16681,
+  "cached": 9557,
+  "completion": 147,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 8.18,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 784,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "bigfile",
+  "repeat": 0,
+  "wall_s": 24.14,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 100744,
+  "cached": 84769,
+  "completion": 692,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 23.97,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11909,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "twobugs",
   "repeat": 0,
   "wall_s": 15.65,
   "exit": 0,
-  "requests": 3,
-  "prompt": 36633,
-  "completion": 357,
-  "cached": 24543,
-  "cpu_s": 0.165,
-  "peak_tree_mb": 145.0,
-  "peak_main_mb": 145.0,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 28308,
-  "server_cpu_s": 50.48,
-  "load": 3.02,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:21:12",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "write",
-  "repeat": 0,
-  "wall_s": 4.45,
-  "exit": 0,
-  "requests": 3,
-  "prompt": 2535,
-  "completion": 240,
-  "cached": 1726,
-  "cpu_s": 0.032,
-  "peak_tree_mb": 4.9,
-  "peak_main_mb": 4.9,
-  "interference": [],
-  "server_rss_mb": 28326,
-  "server_cpu_s": 5.38,
-  "load": 3.17,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:21:17",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "fix",
-  "repeat": 0,
-  "wall_s": 4.25,
-  "exit": 0,
-  "requests": 5,
-  "prompt": 4600,
-  "completion": 214,
-  "cached": 3683,
-  "cpu_s": 0.056,
-  "peak_tree_mb": 5.1,
-  "peak_main_mb": 5.1,
-  "interference": [],
-  "server_rss_mb": 28610,
-  "server_cpu_s": 5.22,
-  "load": 3.4,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:21:21",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
-  "agent": "claude-code",
-  "task": "fix",
-  "repeat": 0,
-  "wall_s": 16.81,
-  "exit": 0,
-  "requests": 5,
-  "prompt": 61507,
-  "completion": 408,
-  "cached": 49196,
-  "cpu_s": 0.214,
-  "peak_tree_mb": 158.8,
-  "peak_main_mb": 145.8,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 28603,
-  "server_cpu_s": 52.94,
-  "load": 3.52,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:21:38",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
-  "agent": "claude-code",
-  "task": "search",
-  "repeat": 0,
-  "wall_s": 14.31,
-  "exit": 0,
-  "requests": 3,
-  "prompt": 36286,
-  "completion": 262,
-  "cached": 24254,
-  "cpu_s": 0.165,
-  "peak_tree_mb": 144.5,
-  "peak_main_mb": 144.5,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 28439,
-  "server_cpu_s": 50.08,
-  "load": 3.34,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:21:53",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "search",
-  "repeat": 0,
-  "wall_s": 1.86,
-  "exit": 0,
-  "requests": 2,
-  "prompt": 1507,
-  "completion": 64,
-  "cached": 762,
-  "cpu_s": 0.015,
-  "peak_tree_mb": 4.9,
-  "peak_main_mb": 4.9,
-  "interference": [],
-  "server_rss_mb": 28319,
-  "server_cpu_s": 4.64,
-  "load": 3.12,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:21:55",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "rename",
-  "repeat": 0,
-  "wall_s": 3.09,
-  "exit": 0,
-  "requests": 3,
-  "prompt": 2379,
-  "completion": 149,
-  "cached": 1554,
-  "cpu_s": 0.041,
-  "peak_tree_mb": 4.9,
-  "peak_main_mb": 4.9,
-  "interference": [],
-  "server_rss_mb": 28403,
-  "server_cpu_s": 4.96,
-  "load": 3.12,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:21:59",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
-  "agent": "claude-code",
-  "task": "rename",
-  "repeat": 0,
-  "wall_s": 30.95,
-  "exit": 0,
-  "requests": 7,
-  "prompt": 90156,
-  "completion": 1361,
-  "cached": 77413,
-  "cpu_s": 0.35,
-  "peak_tree_mb": 147.7,
-  "peak_main_mb": 147.7,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 29048,
-  "server_cpu_s": 58.73,
-  "load": 3.11,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:22:30",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
-  "agent": "claude-code",
-  "task": "slow",
-  "repeat": 0,
-  "wall_s": 24.79,
-  "exit": 0,
-  "requests": 3,
-  "prompt": 37118,
-  "completion": 419,
-  "cached": 24816,
-  "cpu_s": 0.261,
-  "peak_tree_mb": 185.4,
-  "peak_main_mb": 146.2,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 28648,
-  "server_cpu_s": 53.01,
-  "load": 3.09,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:22:55",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "slow",
-  "repeat": 0,
-  "wall_s": 26.53,
-  "exit": 0,
-  "requests": 2,
-  "prompt": 1525,
-  "completion": 109,
-  "cached": 764,
-  "cpu_s": 0.157,
-  "peak_tree_mb": 19.0,
-  "peak_main_mb": 5.1,
-  "interference": [],
-  "server_rss_mb": 28533,
-  "server_cpu_s": 4.97,
-  "load": 3.24,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:23:22",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "bigfile",
-  "repeat": 0,
-  "wall_s": 19.23,
-  "exit": 0,
+  "passed": true,
   "requests": 6,
-  "prompt": 59771,
-  "completion": 444,
-  "cached": 45114,
-  "cpu_s": 0.082,
-  "peak_tree_mb": 5.7,
-  "peak_main_mb": 5.7,
-  "interference": [],
-  "server_rss_mb": 28858,
-  "server_cpu_s": 66.28,
-  "load": 3.36,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:23:41",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
+  "prompt": 74389,
+  "cached": 71288,
+  "completion": 887,
+  "tool_calls": 8,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Edit",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 15.47,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11904,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
-  "agent": "claude-code",
-  "task": "bigfile",
-  "repeat": 0,
-  "wall_s": 39.17,
-  "exit": 0,
-  "requests": 5,
-  "prompt": 125381,
-  "completion": 641,
-  "cached": 91690,
-  "cpu_s": 0.258,
-  "peak_tree_mb": 148.6,
-  "peak_main_mb": 148.6,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 28955,
-  "server_cpu_s": 145.13,
-  "load": 3.8,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:24:21",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
-  "agent": "claude-code",
-  "task": "twobugs",
-  "repeat": 0,
-  "wall_s": 25.29,
-  "exit": 0,
-  "requests": 5,
-  "prompt": 63892,
-  "completion": 966,
-  "cached": 50768,
-  "cpu_s": 0.278,
-  "peak_tree_mb": 146.6,
-  "peak_main_mb": 146.5,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 29284,
-  "server_cpu_s": 59.35,
-  "load": 3.3,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:24:46",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
+  "series": "A",
   "agent": "blood-lite",
   "task": "twobugs",
   "repeat": 0,
-  "wall_s": 7.26,
+  "wall_s": 6.1,
   "exit": 0,
+  "passed": true,
   "requests": 5,
-  "prompt": 5237,
-  "completion": 409,
-  "cached": 4015,
-  "cpu_s": 0.073,
-  "peak_tree_mb": 5.3,
-  "peak_main_mb": 5.3,
-  "interference": [],
-  "server_rss_mb": 29243,
-  "server_cpu_s": 10.47,
-  "load": 3.87,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:24:54",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
+  "prompt": 5443,
+  "cached": 5112,
+  "completion": 393,
+  "tool_calls": 5,
+  "tool_names": [
+   "bash",
+   "bash",
+   "edit",
+   "edit",
+   "bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 5.99,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 779,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "A",
   "agent": "blood-lite",
   "task": "spec",
   "repeat": 0,
-  "wall_s": 7.42,
+  "wall_s": 14.32,
   "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 6780,
+  "cached": 5898,
+  "completion": 964,
+  "tool_calls": 4,
+  "tool_names": [
+   "bash",
+   "write",
+   "edit",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 14.24,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 775,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "spec",
+  "repeat": 0,
+  "thrown": true,
+  "wall_s": 101.86,
+  "exit": 0,
+  "passed": true,
   "requests": 4,
-  "prompt": 3816,
-  "completion": 450,
-  "cached": 2936,
-  "cpu_s": 0.042,
-  "peak_tree_mb": 15.5,
-  "peak_main_mb": 5.1,
-  "interference": [],
-  "server_rss_mb": 29246,
-  "server_cpu_s": 6.04,
-  "load": 5.27,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:25:02",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
+  "prompt": 61283,
+  "cached": 58731,
+  "completion": 7128,
+  "tool_calls": 3,
+  "tool_names": [
+   "Read",
+   "Write",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 101.72,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11900,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "A",
   "agent": "claude-code",
   "task": "spec",
   "repeat": 0,
-  "wall_s": 82.73,
+  "thrown": true,
+  "wall_s": 143.0,
   "exit": 0,
-  "requests": 8,
-  "prompt": 116158,
-  "completion": 4970,
-  "cached": 103281,
-  "cpu_s": 0.574,
-  "peak_tree_mb": 149.6,
-  "peak_main_mb": 149.6,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 30069,
-  "server_cpu_s": 73.87,
-  "load": 5.24,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:26:25",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
-  "agent": "claude-code",
-  "task": "manyfiles",
-  "repeat": 0,
-  "wall_s": 107.27,
-  "exit": 0,
+  "passed": true,
   "requests": 9,
-  "prompt": 150464,
-  "completion": 6204,
-  "cached": 130355,
-  "cpu_s": 0.672,
-  "peak_tree_mb": 154.1,
-  "peak_main_mb": 154.1,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 29851,
-  "server_cpu_s": 101.12,
-  "load": 3.95,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:28:12",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "prompt": 163818,
+  "cached": 163087,
+  "completion": 10125,
+  "tool_calls": 8,
+  "tool_names": [
+   "Read",
+   "Bash",
+   "Write",
+   "Bash",
+   "Bash",
+   "Edit",
+   "Bash",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 142.65,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11900,
+  "first_request_cached": 11896,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "spec",
+  "repeat": 0,
+  "wall_s": 87.78,
+  "exit": 0,
+  "passed": true,
+  "requests": 9,
+  "prompt": 135061,
+  "cached": 131751,
+  "completion": 5988,
+  "tool_calls": 9,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Write",
+   "Bash",
+   "Write",
+   "Bash",
+   "Bash",
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 86.66,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11900,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "manyfiles",
+  "repeat": 0,
+  "wall_s": 12.56,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 64474,
+  "cached": 61008,
+  "completion": 655,
+  "tool_calls": 4,
+  "tool_names": [
+   "Bash",
+   "Bash",
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 12.39,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11911,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
   "agent": "blood-lite",
   "task": "manyfiles",
   "repeat": 0,
-  "wall_s": 5.09,
+  "wall_s": 4.3,
   "exit": 0,
-  "requests": 3,
-  "prompt": 4122,
-  "completion": 225,
-  "cached": 2224,
-  "cpu_s": 0.035,
-  "peak_tree_mb": 5.0,
-  "peak_main_mb": 5.0,
-  "interference": [],
-  "server_rss_mb": 29550,
-  "server_cpu_s": 11.96,
-  "load": 3.34,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:28:17",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
-  "agent": "claude-code",
-  "task": "lookup",
-  "repeat": 1,
-  "wall_s": 13.99,
-  "exit": 0,
-  "requests": 3,
-  "prompt": 36368,
-  "completion": 243,
-  "cached": 24335,
-  "cpu_s": 0.169,
-  "peak_tree_mb": 144.1,
-  "peak_main_mb": 144.1,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 29627,
-  "server_cpu_s": 50.05,
-  "load": 3.56,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:28:32",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "lookup",
-  "repeat": 1,
-  "wall_s": 1.48,
-  "exit": 0,
-  "requests": 2,
-  "prompt": 1475,
-  "completion": 45,
-  "cached": 741,
-  "cpu_s": 0.012,
-  "peak_tree_mb": 4.9,
-  "peak_main_mb": 4.9,
-  "interference": [],
-  "server_rss_mb": 29502,
-  "server_cpu_s": 4.55,
-  "load": 3.82,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:28:34",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "write",
-  "repeat": 1,
-  "wall_s": 3.75,
-  "exit": 0,
-  "requests": 3,
-  "prompt": 2535,
-  "completion": 188,
-  "cached": 1726,
-  "cpu_s": 0.029,
-  "peak_tree_mb": 5.0,
-  "peak_main_mb": 5.0,
-  "interference": [],
-  "server_rss_mb": 29632,
-  "server_cpu_s": 5.15,
-  "load": 3.82,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:28:38",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
-  "agent": "claude-code",
-  "task": "write",
-  "repeat": 1,
-  "wall_s": 14.92,
-  "exit": 0,
-  "requests": 3,
-  "prompt": 36529,
-  "completion": 304,
-  "cached": 24439,
-  "cpu_s": 0.172,
-  "peak_tree_mb": 145.0,
-  "peak_main_mb": 145.0,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 29637,
-  "server_cpu_s": 50.2,
-  "load": 3.83,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:28:53",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
-  "agent": "claude-code",
-  "task": "fix",
-  "repeat": 1,
-  "wall_s": 17.08,
-  "exit": 0,
-  "requests": 5,
-  "prompt": 61426,
-  "completion": 423,
-  "cached": 49110,
-  "cpu_s": 0.221,
-  "peak_tree_mb": 146.8,
-  "peak_main_mb": 146.8,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 29834,
-  "server_cpu_s": 53.1,
-  "load": 4.23,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:29:10",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "fix",
-  "repeat": 1,
-  "wall_s": 3.6,
-  "exit": 0,
-  "requests": 5,
-  "prompt": 4244,
-  "completion": 177,
-  "cached": 3406,
-  "cpu_s": 0.037,
-  "peak_tree_mb": 5.0,
-  "peak_main_mb": 5.0,
-  "interference": [],
-  "server_rss_mb": 29899,
-  "server_cpu_s": 5.11,
-  "load": 4.92,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:29:14",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "search",
-  "repeat": 1,
-  "wall_s": 1.48,
-  "exit": 0,
-  "requests": 2,
-  "prompt": 1473,
-  "completion": 48,
-  "cached": 744,
-  "cpu_s": 0.012,
-  "peak_tree_mb": 4.9,
-  "peak_main_mb": 4.9,
-  "interference": [],
-  "server_rss_mb": 29521,
-  "server_cpu_s": 4.59,
-  "load": 5.01,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:29:16",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
-  "agent": "claude-code",
-  "task": "search",
-  "repeat": 1,
-  "wall_s": 13.63,
-  "exit": 0,
-  "requests": 3,
-  "prompt": 36387,
-  "completion": 211,
-  "cached": 24241,
-  "cpu_s": 0.167,
-  "peak_tree_mb": 144.2,
-  "peak_main_mb": 144.2,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 29654,
-  "server_cpu_s": 52.18,
-  "load": 5.01,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:29:30",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
-  "agent": "claude-code",
-  "task": "rename",
-  "repeat": 1,
-  "wall_s": 28.07,
-  "exit": 0,
-  "requests": 7,
-  "prompt": 88561,
-  "completion": 1158,
-  "cached": 75905,
-  "cpu_s": 0.33,
-  "peak_tree_mb": 146.4,
-  "peak_main_mb": 146.4,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 30166,
-  "server_cpu_s": 55.67,
-  "load": 4.95,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:29:58",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "rename",
-  "repeat": 1,
-  "wall_s": 3.84,
-  "exit": 0,
+  "passed": true,
   "requests": 4,
-  "prompt": 3294,
-  "completion": 186,
-  "cached": 2429,
-  "cpu_s": 0.039,
-  "peak_tree_mb": 5.0,
-  "peak_main_mb": 5.0,
-  "interference": [],
-  "server_rss_mb": 29793,
-  "server_cpu_s": 5.11,
-  "load": 4.06,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:30:02",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
+  "prompt": 5472,
+  "cached": 4728,
+  "completion": 227,
+  "tool_calls": 3,
+  "tool_names": [
+   "bash",
+   "read",
+   "bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 4.26,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 786,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "lookup",
+  "repeat": 1,
+  "wall_s": 4.68,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 36007,
+  "cached": 33596,
+  "completion": 159,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Read"
+  ],
+  "failed_requests": 0,
+  "model_s": 4.57,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11905,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "lookup",
+  "repeat": 1,
+  "wall_s": 0.88,
+  "exit": 0,
+  "passed": true,
+  "requests": 2,
+  "prompt": 1637,
+  "cached": 1579,
+  "completion": 47,
+  "tool_calls": 1,
+  "tool_names": [
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 0.86,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 780,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "write",
+  "repeat": 1,
+  "wall_s": 3.58,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2747,
+  "cached": 2514,
+  "completion": 228,
+  "tool_calls": 2,
+  "tool_names": [
+   "write",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 3.52,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 793,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "write",
+  "repeat": 1,
+  "wall_s": 6.8,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 36200,
+  "cached": 33743,
+  "completion": 311,
+  "tool_calls": 2,
+  "tool_names": [
+   "Write",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 6.68,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11918,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "fix",
+  "repeat": 1,
+  "wall_s": 7.51,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 60838,
+  "cached": 58168,
+  "completion": 333,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 7.34,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11904,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "fix",
+  "repeat": 1,
+  "thrown": true,
+  "wall_s": 3.52,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 4888,
+  "cached": 4638,
+  "completion": 208,
+  "tool_calls": 4,
+  "tool_names": [
+   "bash",
+   "read",
+   "edit",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 3.42,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 779,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "fix",
+  "repeat": 1,
+  "wall_s": 3.36,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 4904,
+  "cached": 4711,
+  "completion": 206,
+  "tool_calls": 5,
+  "tool_names": [
+   "bash",
+   "read",
+   "read",
+   "edit",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 3.26,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 779,
+  "first_request_cached": 775,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "search",
+  "repeat": 1,
+  "wall_s": 0.83,
+  "exit": 0,
+  "passed": true,
+  "requests": 2,
+  "prompt": 1634,
+  "cached": 1578,
+  "completion": 43,
+  "tool_calls": 1,
+  "tool_names": [
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 0.81,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 783,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "search",
+  "repeat": 1,
+  "wall_s": 4.52,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 35977,
+  "cached": 33578,
+  "completion": 150,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 4.4,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11908,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "rename",
+  "repeat": 1,
+  "wall_s": 10.16,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 61593,
+  "cached": 58709,
+  "completion": 511,
+  "tool_calls": 6,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 10.0,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11905,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "rename",
+  "repeat": 1,
+  "wall_s": 3.08,
+  "exit": 0,
+  "passed": true,
+  "requests": 4,
+  "prompt": 3766,
+  "cached": 3536,
+  "completion": 186,
+  "tool_calls": 3,
+  "tool_names": [
+   "bash",
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 3.01,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 780,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
   "agent": "blood-lite",
   "task": "slow",
   "repeat": 1,
+  "wall_s": 25.76,
+  "exit": 0,
+  "passed": true,
+  "requests": 2,
+  "prompt": 1697,
+  "cached": 1606,
+  "completion": 107,
+  "tool_calls": 1,
+  "tool_names": [
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 1.69,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 795,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "slow",
+  "repeat": 1,
+  "thrown": true,
+  "wall_s": 16.31,
+  "exit": 0,
+  "passed": true,
+  "requests": 4,
+  "prompt": 49006,
+  "cached": 46307,
+  "completion": 397,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Read",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 8.18,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11920,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "slow",
+  "repeat": 1,
+  "wall_s": 26.49,
+  "exit": 0,
+  "passed": true,
+  "requests": 2,
+  "prompt": 23925,
+  "cached": 23900,
+  "completion": 158,
+  "tool_calls": 1,
+  "tool_names": [
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 2.33,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11920,
+  "first_request_cached": 11916,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "bigfile",
+  "repeat": 1,
+  "wall_s": 20.12,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 89561,
+  "cached": 79766,
+  "completion": 768,
+  "tool_calls": 4,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 19.95,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11909,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "bigfile",
+  "repeat": 1,
+  "wall_s": 9.93,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 26015,
+  "cached": 18722,
+  "completion": 235,
+  "tool_calls": 5,
+  "tool_names": [
+   "bash",
+   "read",
+   "read",
+   "edit",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 9.83,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 784,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "twobugs",
+  "repeat": 1,
+  "wall_s": 5.61,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 5413,
+  "cached": 4937,
+  "completion": 338,
+  "tool_calls": 5,
+  "tool_names": [
+   "bash",
+   "bash",
+   "edit",
+   "edit",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 5.5,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 779,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "twobugs",
+  "repeat": 1,
+  "wall_s": 14.8,
+  "exit": 0,
+  "passed": true,
+  "requests": 6,
+  "prompt": 74366,
+  "cached": 71278,
+  "completion": 803,
+  "tool_calls": 8,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 14.61,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11904,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "spec",
+  "repeat": 1,
+  "wall_s": 52.93,
+  "exit": 0,
+  "passed": true,
+  "requests": 6,
+  "prompt": 82246,
+  "cached": 79087,
+  "completion": 3543,
+  "tool_calls": 5,
+  "tool_names": [
+   "Read",
+   "Write",
+   "Bash",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 52.74,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11900,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "spec",
+  "repeat": 1,
+  "wall_s": 35.07,
+  "exit": 0,
+  "passed": true,
+  "requests": 11,
+  "prompt": 23184,
+  "cached": 21448,
+  "completion": 2382,
+  "tool_calls": 10,
+  "tool_names": [
+   "read",
+   "write",
+   "edit",
+   "bash",
+   "edit",
+   "bash",
+   "edit",
+   "bash",
+   "edit",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 34.84,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 775,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "manyfiles",
+  "repeat": 1,
+  "wall_s": 10.97,
+  "exit": 0,
+  "passed": true,
+  "requests": 8,
+  "prompt": 13576,
+  "cached": 12356,
+  "completion": 664,
+  "tool_calls": 7,
+  "tool_names": [
+   "bash",
+   "bash",
+   "bash",
+   "bash",
+   "bash",
+   "bash",
+   "read"
+  ],
+  "failed_requests": 0,
+  "model_s": 10.85,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 786,
+  "first_request_cached": 782,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "manyfiles",
+  "repeat": 1,
+  "wall_s": 9.99,
+  "exit": 0,
+  "passed": true,
+  "requests": 4,
+  "prompt": 52031,
+  "cached": 47747,
+  "completion": 413,
+  "tool_calls": 3,
+  "tool_names": [
+   "Bash",
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 9.84,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11911,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "lookup",
+  "repeat": 2,
+  "wall_s": 0.8,
+  "exit": 0,
+  "passed": true,
+  "requests": 2,
+  "prompt": 1622,
+  "cached": 1572,
+  "completion": 40,
+  "tool_calls": 1,
+  "tool_names": [
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 0.78,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 780,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "lookup",
+  "repeat": 2,
+  "wall_s": 5.4,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 36125,
+  "cached": 33717,
+  "completion": 208,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Read"
+  ],
+  "failed_requests": 0,
+  "model_s": 5.27,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11905,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "write",
+  "repeat": 2,
+  "wall_s": 6.05,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 36202,
+  "cached": 33745,
+  "completion": 252,
+  "tool_calls": 2,
+  "tool_names": [
+   "Write",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 5.93,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11918,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "write",
+  "repeat": 2,
+  "wall_s": 2.99,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2719,
+  "cached": 2500,
+  "completion": 182,
+  "tool_calls": 2,
+  "tool_names": [
+   "write",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 2.93,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 793,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "fix",
+  "repeat": 2,
+  "wall_s": 3.22,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 4717,
+  "cached": 4545,
+  "completion": 188,
+  "tool_calls": 4,
+  "tool_names": [
+   "bash",
+   "read",
+   "edit",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 3.12,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 779,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "fix",
+  "repeat": 2,
+  "wall_s": 6.68,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 60505,
+  "cached": 57929,
+  "completion": 276,
+  "tool_calls": 4,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 6.53,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11904,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "search",
+  "repeat": 2,
+  "wall_s": 4.83,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 36009,
+  "cached": 33610,
+  "completion": 168,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 4.69,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11908,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "search",
+  "repeat": 2,
+  "wall_s": 1.32,
+  "exit": 0,
+  "passed": true,
+  "requests": 2,
+  "prompt": 1677,
+  "cached": 1613,
+  "completion": 78,
+  "tool_calls": 1,
+  "tool_names": [
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 1.3,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 783,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "rename",
+  "repeat": 2,
+  "wall_s": 2.08,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2647,
+  "cached": 2466,
+  "completion": 121,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 2.04,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 780,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "rename",
+  "repeat": 2,
+  "wall_s": 8.62,
+  "exit": 0,
+  "passed": true,
+  "requests": 4,
+  "prompt": 48453,
+  "cached": 45970,
+  "completion": 426,
+  "tool_calls": 3,
+  "tool_names": [
+   "Bash",
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 8.46,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11905,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "slow",
+  "repeat": 2,
+  "thrown": true,
+  "wall_s": 30.78,
+  "exit": 0,
+  "passed": true,
+  "requests": 2,
+  "prompt": 24191,
+  "cached": 21647,
+  "completion": 301,
+  "tool_calls": 1,
+  "tool_names": [
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 6.61,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11920,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "slow",
+  "repeat": 2,
+  "thrown": true,
   "wall_s": 26.21,
   "exit": 0,
+  "passed": true,
   "requests": 2,
-  "prompt": 1501,
-  "completion": 86,
-  "cached": 712,
-  "cpu_s": 0.15,
-  "peak_tree_mb": 18.6,
-  "peak_main_mb": 4.9,
-  "interference": [],
-  "server_rss_mb": 29542,
-  "server_cpu_s": 4.92,
-  "load": 3.74,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:30:29",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
+  "prompt": 23956,
+  "cached": 23931,
+  "completion": 137,
+  "tool_calls": 1,
+  "tool_names": [
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 2.05,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11920,
+  "first_request_cached": 11916,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "A",
   "agent": "claude-code",
   "task": "slow",
-  "repeat": 1,
-  "wall_s": 38.58,
+  "repeat": 2,
+  "wall_s": 26.11,
   "exit": 0,
+  "passed": true,
   "requests": 2,
-  "prompt": 24217,
-  "completion": 280,
-  "cached": 12195,
-  "cpu_s": 0.384,
-  "peak_tree_mb": 158.3,
-  "peak_main_mb": 145.2,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 29609,
-  "server_cpu_s": 50.29,
-  "load": 3.07,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:31:08",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "prompt": 23946,
+  "cached": 23921,
+  "completion": 128,
+  "tool_calls": 1,
+  "tool_names": [
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 1.94,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11920,
+  "first_request_cached": 11916,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "slow",
+  "repeat": 2,
+  "wall_s": 26.55,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2711,
+  "cached": 2512,
+  "completion": 149,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 2.46,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 795,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "bigfile",
+  "repeat": 2,
+  "wall_s": 9.95,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 26015,
+  "cached": 18722,
+  "completion": 244,
+  "tool_calls": 5,
+  "tool_names": [
+   "bash",
+   "read",
+   "read",
+   "edit",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 9.84,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 784,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
   "agent": "claude-code",
   "task": "bigfile",
-  "repeat": 1,
-  "wall_s": 24.13,
+  "repeat": 2,
+  "wall_s": 23.25,
   "exit": 0,
+  "passed": true,
+  "requests": 6,
+  "prompt": 126196,
+  "cached": 110404,
+  "completion": 629,
+  "tool_calls": 6,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Bash",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 23.05,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11909,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "twobugs",
+  "repeat": 2,
+  "wall_s": 15.92,
+  "exit": 0,
+  "passed": true,
   "requests": 8,
-  "prompt": 104962,
-  "completion": 837,
-  "cached": 91684,
-  "cpu_s": 0.323,
-  "peak_tree_mb": 163.7,
-  "peak_main_mb": 147.8,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 30339,
-  "server_cpu_s": 61.24,
-  "load": 2.99,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:31:32",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "prompt": 99975,
+  "cached": 96884,
+  "completion": 884,
+  "tool_calls": 8,
+  "tool_names": [
+   "Bash",
+   "Bash",
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Edit",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 15.72,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11904,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "twobugs",
+  "repeat": 2,
+  "wall_s": 9.01,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 5571,
+  "cached": 5034,
+  "completion": 584,
+  "tool_calls": 7,
+  "tool_names": [
+   "bash",
+   "read",
+   "read",
+   "read",
+   "edit",
+   "edit",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 8.88,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 779,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "spec",
+  "repeat": 2,
+  "wall_s": 14.8,
+  "exit": 0,
+  "passed": true,
+  "requests": 4,
+  "prompt": 4939,
+  "cached": 4716,
+  "completion": 1034,
+  "tool_calls": 3,
+  "tool_names": [
+   "read",
+   "write",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 14.73,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 775,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "spec",
+  "repeat": 2,
+  "wall_s": 60.75,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 67669,
+  "cached": 65002,
+  "completion": 4145,
+  "tool_calls": 4,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Write",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 60.59,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11900,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "claude-code",
+  "task": "manyfiles",
+  "repeat": 2,
+  "wall_s": 8.84,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 38849,
+  "cached": 34756,
+  "completion": 356,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 8.71,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11911,
+  "first_request_cached": 9550,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "A",
+  "agent": "blood-lite",
+  "task": "manyfiles",
+  "repeat": 2,
+  "wall_s": 8.49,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 8475,
+  "cached": 6983,
+  "completion": 503,
+  "tool_calls": 4,
+  "tool_names": [
+   "bash",
+   "bash",
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 8.42,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 786,
+  "first_request_cached": 759,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "lookup",
+  "repeat": 0,
+  "wall_s": 1.37,
+  "exit": 0,
+  "passed": true,
+  "requests": 2,
+  "prompt": 1612,
+  "cached": 805,
+  "completion": 38,
+  "tool_calls": 1,
+  "tool_names": [
+   "read"
+  ],
+  "failed_requests": 0,
+  "model_s": 1.36,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 780,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "lookup",
+  "repeat": 0,
+  "wall_s": 12.67,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 36005,
+  "cached": 24047,
+  "completion": 163,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Read"
+  ],
+  "failed_requests": 0,
+  "model_s": 12.56,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11905,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "write",
+  "repeat": 0,
+  "wall_s": 14.14,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 36198,
+  "cached": 24191,
+  "completion": 267,
+  "tool_calls": 2,
+  "tool_names": [
+   "Write",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 14.02,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11918,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "write",
+  "repeat": 0,
+  "wall_s": 4.51,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2747,
+  "cached": 1755,
+  "completion": 252,
+  "tool_calls": 2,
+  "tool_names": [
+   "write",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 4.46,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 793,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "fix",
+  "repeat": 0,
+  "wall_s": 4.19,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 4904,
+  "cached": 3936,
+  "completion": 219,
+  "tool_calls": 5,
+  "tool_names": [
+   "bash",
+   "read",
+   "read",
+   "edit",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 4.1,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 779,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "fix",
+  "repeat": 0,
+  "wall_s": 15.08,
+  "exit": 0,
+  "passed": true,
+  "requests": 6,
+  "prompt": 72593,
+  "cached": 60450,
+  "completion": 305,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 14.94,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11904,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "search",
+  "repeat": 0,
+  "wall_s": 11.48,
+  "exit": 0,
+  "passed": true,
+  "requests": 2,
+  "prompt": 23913,
+  "cached": 11975,
+  "completion": 80,
+  "tool_calls": 1,
+  "tool_names": [
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 11.39,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11908,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "search",
+  "repeat": 0,
+  "wall_s": 2.43,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2538,
+  "cached": 1705,
+  "completion": 103,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 2.4,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 783,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "rename",
+  "repeat": 0,
+  "wall_s": 3.77,
+  "exit": 0,
+  "passed": true,
+  "requests": 4,
+  "prompt": 3727,
+  "cached": 2753,
+  "completion": 187,
+  "tool_calls": 3,
+  "tool_names": [
+   "bash",
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 3.71,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 780,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "rename",
+  "repeat": 0,
+  "wall_s": 19.27,
+  "exit": 0,
+  "passed": true,
+  "requests": 6,
+  "prompt": 73367,
+  "cached": 61065,
+  "completion": 586,
+  "tool_calls": 7,
+  "tool_names": [
+   "Bash",
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 19.12,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11905,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "slow",
+  "repeat": 0,
+  "wall_s": 27.38,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 36704,
+  "cached": 24494,
+  "completion": 625,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 19.23,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11920,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "slow",
+  "repeat": 0,
+  "wall_s": 28.06,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2781,
+  "cached": 1745,
+  "completion": 210,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 3.96,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 795,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
   "agent": "blood-lite",
   "task": "bigfile",
-  "repeat": 1,
-  "wall_s": 16.82,
+  "repeat": 0,
+  "wall_s": 9.85,
   "exit": 0,
-  "requests": 5,
-  "prompt": 45396,
-  "completion": 282,
-  "cached": 30928,
-  "cpu_s": 0.079,
-  "peak_tree_mb": 5.8,
-  "peak_main_mb": 5.8,
-  "interference": [],
-  "server_rss_mb": 29836,
-  "server_cpu_s": 63.34,
-  "load": 3.21,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:31:49",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "twobugs",
-  "repeat": 1,
-  "wall_s": 6.27,
-  "exit": 0,
-  "requests": 5,
-  "prompt": 5304,
-  "completion": 338,
-  "cached": 4076,
-  "cpu_s": 0.07,
-  "peak_tree_mb": 5.1,
-  "peak_main_mb": 5.1,
-  "interference": [],
-  "server_rss_mb": 29970,
-  "server_cpu_s": 12.38,
-  "load": 4.29,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:31:56",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
-  "agent": "claude-code",
-  "task": "twobugs",
-  "repeat": 1,
-  "wall_s": 24.94,
-  "exit": 0,
-  "requests": 7,
-  "prompt": 87900,
-  "completion": 932,
-  "cached": 75059,
-  "cpu_s": 0.287,
-  "peak_tree_mb": 147.5,
-  "peak_main_mb": 147.5,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 30249,
-  "server_cpu_s": 54.88,
-  "load": 4.26,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:32:21",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
-  "agent": "claude-code",
-  "task": "spec",
-  "repeat": 1,
-  "wall_s": 65.64,
-  "exit": 0,
-  "requests": 5,
-  "prompt": 67979,
-  "completion": 3699,
-  "cached": 53616,
-  "cpu_s": 0.442,
-  "peak_tree_mb": 163.3,
-  "peak_main_mb": 148.9,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 30356,
-  "server_cpu_s": 73.73,
-  "load": 4.61,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:33:27",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "spec",
-  "repeat": 1,
-  "wall_s": 8.95,
-  "exit": 0,
-  "requests": 5,
-  "prompt": 4747,
-  "completion": 549,
-  "cached": 3847,
-  "cpu_s": 0.051,
-  "peak_tree_mb": 17.1,
-  "peak_main_mb": 5.1,
-  "interference": [],
-  "server_rss_mb": 30376,
-  "server_cpu_s": 6.37,
-  "load": 2.92,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:33:36",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "manyfiles",
-  "repeat": 1,
-  "wall_s": 5.27,
-  "exit": 0,
+  "passed": true,
   "requests": 4,
-  "prompt": 6097,
-  "completion": 213,
-  "cached": 3853,
-  "cpu_s": 0.067,
-  "peak_tree_mb": 7.0,
-  "peak_main_mb": 5.1,
-  "interference": [],
-  "server_rss_mb": 30258,
-  "server_cpu_s": 14.06,
-  "load": 3.51,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:33:42",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
+  "prompt": 24896,
+  "cached": 16870,
+  "completion": 201,
+  "tool_calls": 3,
+  "tool_names": [
+   "bash",
+   "edit",
+   "bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 9.73,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 784,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "bigfile",
+  "repeat": 0,
+  "wall_s": 30.67,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 100878,
+  "cached": 75386,
+  "completion": 581,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 30.48,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11909,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "twobugs",
+  "repeat": 0,
+  "wall_s": 25.81,
+  "exit": 0,
+  "passed": true,
+  "requests": 6,
+  "prompt": 74958,
+  "cached": 62218,
+  "completion": 1005,
+  "tool_calls": 8,
+  "tool_names": [
+   "Bash",
+   "Bash",
+   "Read",
+   "Read",
+   "Read",
+   "Edit",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 25.57,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11904,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "twobugs",
+  "repeat": 0,
+  "wall_s": 7.5,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 5441,
+  "cached": 4192,
+  "completion": 446,
+  "tool_calls": 5,
+  "tool_names": [
+   "bash",
+   "bash",
+   "edit",
+   "edit",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 7.37,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 779,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "spec",
+  "repeat": 0,
+  "wall_s": 14.16,
+  "exit": 0,
+  "passed": true,
+  "requests": 4,
+  "prompt": 4828,
+  "cached": 3375,
+  "completion": 936,
+  "tool_calls": 3,
+  "tool_names": [
+   "read",
+   "write",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 14.09,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 775,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "spec",
+  "repeat": 0,
+  "thrown": true,
+  "wall_s": 74.6,
+  "exit": 0,
+  "passed": true,
+  "requests": 6,
+  "prompt": 83947,
+  "cached": 71684,
+  "completion": 4586,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Write",
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 74.39,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11900,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "spec",
+  "repeat": 0,
+  "thrown": true,
+  "wall_s": 88.28,
+  "exit": 0,
+  "passed": true,
+  "requests": 6,
+  "prompt": 86267,
+  "cached": 73962,
+  "completion": 5579,
+  "tool_calls": 6,
+  "tool_names": [
+   "Read",
+   "Bash",
+   "Write",
+   "Bash",
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 88.03,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11900,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "spec",
+  "repeat": 0,
+  "wall_s": 73.26,
+  "exit": 0,
+  "passed": true,
+  "requests": 7,
+  "prompt": 100917,
+  "cached": 88194,
+  "completion": 4444,
+  "tool_calls": 7,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Write",
+   "Bash",
+   "Edit",
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 73.01,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11900,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
   "agent": "claude-code",
   "task": "manyfiles",
+  "repeat": 0,
+  "wall_s": 18.09,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 39006,
+  "cached": 25363,
+  "completion": 444,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 17.95,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11911,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "manyfiles",
+  "repeat": 0,
+  "wall_s": 4.63,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 4477,
+  "cached": 2642,
+  "completion": 215,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 4.58,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 786,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "lookup",
+  "repeat": 1,
+  "wall_s": 11.9,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 35931,
+  "cached": 23978,
+  "completion": 109,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Read"
+  ],
+  "failed_requests": 0,
+  "model_s": 11.79,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11905,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "lookup",
+  "repeat": 1,
+  "wall_s": 1.88,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2512,
+  "cached": 1680,
+  "completion": 68,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "read"
+  ],
+  "failed_requests": 0,
+  "model_s": 1.86,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 780,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "write",
+  "repeat": 1,
+  "wall_s": 3.8,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2747,
+  "cached": 1871,
+  "completion": 206,
+  "tool_calls": 2,
+  "tool_names": [
+   "write",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 3.75,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 793,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "write",
+  "repeat": 1,
+  "wall_s": 14.01,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 36204,
+  "cached": 24197,
+  "completion": 256,
+  "tool_calls": 2,
+  "tool_names": [
+   "Write",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 13.89,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11918,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "fix",
+  "repeat": 1,
+  "wall_s": 17.06,
+  "exit": 0,
+  "passed": true,
+  "requests": 6,
+  "prompt": 73671,
+  "cached": 61356,
+  "completion": 433,
+  "tool_calls": 6,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 16.87,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11904,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "fix",
+  "repeat": 1,
+  "wall_s": 4.05,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 4904,
+  "cached": 3936,
+  "completion": 207,
+  "tool_calls": 5,
+  "tool_names": [
+   "bash",
+   "read",
+   "read",
+   "edit",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 3.95,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 779,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "search",
+  "repeat": 1,
+  "wall_s": 2.0,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2522,
+  "cached": 1689,
+  "completion": 76,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 1.97,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 783,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "search",
+  "repeat": 1,
+  "wall_s": 12.17,
+  "exit": 0,
+  "passed": true,
+  "requests": 2,
+  "prompt": 23950,
+  "cached": 12001,
+  "completion": 128,
+  "tool_calls": 1,
+  "tool_names": [
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 12.07,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11908,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "rename",
+  "repeat": 1,
+  "wall_s": 20.28,
+  "exit": 0,
+  "passed": true,
+  "requests": 6,
+  "prompt": 73909,
+  "cached": 61540,
+  "completion": 663,
+  "tool_calls": 7,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Edit",
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 20.06,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11905,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "rename",
+  "repeat": 1,
+  "thrown": true,
+  "wall_s": 2.92,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2661,
+  "cached": 1722,
+  "completion": 137,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 2.89,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 780,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "rename",
+  "repeat": 1,
+  "wall_s": 2.94,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2650,
+  "cached": 1712,
+  "completion": 140,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 2.9,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 780,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "slow",
   "repeat": 1,
   "wall_s": 27.42,
   "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2711,
+  "cached": 1714,
+  "completion": 168,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 3.31,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 795,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "slow",
+  "repeat": 1,
+  "wall_s": 23.77,
+  "exit": 0,
+  "passed": true,
   "requests": 4,
-  "prompt": 54852,
-  "completion": 997,
-  "cached": 40132,
-  "cpu_s": 0.285,
-  "peak_tree_mb": 148.4,
-  "peak_main_mb": 145.7,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 30313,
-  "server_cpu_s": 63.99,
-  "load": 3.55,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:34:09",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "prompt": 48598,
+  "cached": 36490,
+  "completion": 371,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Read",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 15.63,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11920,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
-  "agent": "blood-lite",
-  "task": "lookup",
-  "repeat": 2,
-  "wall_s": 1.53,
-  "exit": 0,
-  "requests": 2,
-  "prompt": 1475,
-  "completion": 42,
-  "cached": 738,
-  "cpu_s": 0.011,
-  "peak_tree_mb": 4.9,
-  "peak_main_mb": 4.9,
-  "interference": [],
-  "server_rss_mb": 30062,
-  "server_cpu_s": 4.56,
-  "load": 4.12,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:34:11",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
+  "series": "B",
   "agent": "claude-code",
-  "task": "lookup",
-  "repeat": 2,
-  "wall_s": 12.87,
+  "task": "bigfile",
+  "repeat": 1,
+  "thrown": true,
+  "wall_s": 25.7,
   "exit": 0,
-  "requests": 3,
-  "prompt": 36262,
-  "completion": 163,
-  "cached": 24217,
-  "cpu_s": 0.161,
-  "peak_tree_mb": 144.9,
-  "peak_main_mb": 144.9,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 30189,
-  "server_cpu_s": 49.77,
-  "load": 4.12,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:34:24",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "passed": true,
+  "requests": 6,
+  "prompt": 108894,
+  "cached": 89598,
+  "completion": 622,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Bash",
+   "Read",
+   "Edit",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 25.5,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11909,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
   "agent": "claude-code",
-  "task": "write",
-  "repeat": 2,
-  "wall_s": 14.5,
+  "task": "bigfile",
+  "repeat": 1,
+  "wall_s": 28.49,
   "exit": 0,
-  "requests": 3,
-  "prompt": 36475,
-  "completion": 272,
-  "cached": 24385,
-  "cpu_s": 0.168,
-  "peak_tree_mb": 145.1,
-  "peak_main_mb": 145.1,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 30189,
-  "server_cpu_s": 50.23,
-  "load": 4.73,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:34:39",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "passed": true,
+  "requests": 4,
+  "prompt": 87989,
+  "cached": 62718,
+  "completion": 464,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 28.34,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11909,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
   "agent": "blood-lite",
-  "task": "write",
-  "repeat": 2,
-  "wall_s": 3.84,
+  "task": "bigfile",
+  "repeat": 1,
+  "wall_s": 10.47,
   "exit": 0,
-  "requests": 3,
-  "prompt": 2535,
-  "completion": 196,
-  "cached": 1726,
-  "cpu_s": 0.031,
-  "peak_tree_mb": 4.9,
-  "peak_main_mb": 4.9,
-  "interference": [],
-  "server_rss_mb": 30191,
-  "server_cpu_s": 5.21,
-  "load": 5.31,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:34:43",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
-  "agent": "blood-lite",
-  "task": "fix",
-  "repeat": 2,
-  "wall_s": 3.94,
-  "exit": 0,
+  "passed": true,
   "requests": 5,
-  "prompt": 4549,
-  "completion": 191,
-  "cached": 3639,
-  "cpu_s": 0.059,
-  "peak_tree_mb": 16.8,
-  "peak_main_mb": 5.0,
-  "interference": [],
-  "server_rss_mb": 30445,
-  "server_cpu_s": 5.12,
-  "load": 5.52,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:34:48",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
+  "prompt": 26023,
+  "cached": 18042,
+  "completion": 241,
+  "tool_calls": 4,
+  "tool_names": [
+   "bash",
+   "bash",
+   "edit",
+   "bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 10.36,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 784,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
-  "agent": "claude-code",
-  "task": "fix",
-  "repeat": 2,
-  "wall_s": 21.61,
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "twobugs",
+  "repeat": 1,
+  "wall_s": 7.35,
   "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 5495,
+  "cached": 4191,
+  "completion": 430,
+  "tool_calls": 5,
+  "tool_names": [
+   "bash",
+   "bash",
+   "write",
+   "write",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 7.23,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 779,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "twobugs",
+  "repeat": 1,
+  "wall_s": 28.09,
+  "exit": 0,
+  "passed": true,
   "requests": 7,
-  "prompt": 87189,
-  "completion": 723,
-  "cached": 74862,
-  "cpu_s": 0.263,
-  "peak_tree_mb": 158.4,
-  "peak_main_mb": 147.2,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 30661,
-  "server_cpu_s": 54.14,
-  "load": 5.32,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:35:09",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "prompt": 89083,
+  "cached": 76203,
+  "completion": 1197,
+  "tool_calls": 9,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Read",
+   "Bash",
+   "Bash",
+   "Edit",
+   "Edit",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 27.85,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11904,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "spec",
+  "repeat": 1,
+  "wall_s": 123.44,
+  "exit": 0,
+  "passed": true,
+  "requests": 9,
+  "prompt": 152283,
+  "cached": 139500,
+  "completion": 8040,
+  "tool_calls": 9,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Bash",
+   "Write",
+   "Bash",
+   "Write",
+   "Bash",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 123.21,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11900,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "spec",
+  "repeat": 1,
+  "thrown": true,
+  "wall_s": 16.91,
+  "exit": 0,
+  "passed": true,
+  "requests": 4,
+  "prompt": 5005,
+  "cached": 3248,
+  "completion": 1113,
+  "tool_calls": 3,
+  "tool_names": [
+   "read",
+   "write",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 16.86,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 775,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "spec",
+  "repeat": 1,
+  "wall_s": 20.79,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 7065,
+  "cached": 5501,
+  "completion": 1406,
+  "tool_calls": 4,
+  "tool_names": [
+   "read",
+   "write",
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 20.73,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 775,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "manyfiles",
+  "repeat": 1,
+  "wall_s": 6.14,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 6146,
+  "cached": 4766,
+  "completion": 336,
+  "tool_calls": 4,
+  "tool_names": [
+   "bash",
+   "bash",
+   "bash",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 6.08,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 786,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "manyfiles",
+  "repeat": 1,
+  "wall_s": 16.37,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 38702,
+  "cached": 25267,
+  "completion": 340,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 16.24,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11911,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "lookup",
+  "repeat": 2,
+  "wall_s": 1.54,
+  "exit": 0,
+  "passed": true,
+  "requests": 2,
+  "prompt": 1632,
+  "cached": 815,
+  "completion": 51,
+  "tool_calls": 1,
+  "tool_names": [
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 1.53,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 780,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "lookup",
+  "repeat": 2,
+  "wall_s": 12.01,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 35955,
+  "cached": 23997,
+  "completion": 117,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Read"
+  ],
+  "failed_requests": 0,
+  "model_s": 11.91,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11905,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "write",
+  "repeat": 2,
+  "wall_s": 14.74,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 36233,
+  "cached": 24226,
+  "completion": 310,
+  "tool_calls": 2,
+  "tool_names": [
+   "Write",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 14.63,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11918,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "write",
+  "repeat": 2,
+  "wall_s": 3.67,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 2747,
+  "cached": 1755,
+  "completion": 189,
+  "tool_calls": 2,
+  "tool_names": [
+   "write",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 3.61,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 793,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "fix",
+  "repeat": 2,
+  "wall_s": 4.4,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 4924,
+  "cached": 3915,
+  "completion": 232,
+  "tool_calls": 5,
+  "tool_names": [
+   "bash",
+   "read",
+   "read",
+   "edit",
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 4.31,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 779,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "fix",
+  "repeat": 2,
+  "wall_s": 17.73,
+  "exit": 0,
+  "passed": true,
+  "requests": 5,
+  "prompt": 60954,
+  "cached": 48763,
+  "completion": 501,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Edit",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 17.57,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11904,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
   "agent": "claude-code",
   "task": "search",
   "repeat": 2,
-  "wall_s": 12.69,
+  "thrown": true,
+  "wall_s": 12.45,
   "exit": 0,
+  "passed": true,
   "requests": 3,
-  "prompt": 36256,
-  "completion": 149,
-  "cached": 24200,
-  "cpu_s": 0.167,
-  "peak_tree_mb": 143.8,
-  "peak_main_mb": 143.8,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 30221,
-  "server_cpu_s": 49.7,
-  "load": 5.83,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:35:22",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "prompt": 35958,
+  "cached": 24009,
+  "completion": 141,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 12.33,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11908,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "search",
+  "repeat": 2,
+  "wall_s": 13.38,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 36021,
+  "cached": 24062,
+  "completion": 214,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Read"
+  ],
+  "failed_requests": 0,
+  "model_s": 13.28,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11908,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
   "agent": "blood-lite",
   "task": "search",
   "repeat": 2,
-  "wall_s": 2.34,
+  "wall_s": 1.59,
   "exit": 0,
+  "passed": true,
+  "requests": 2,
+  "prompt": 1637,
+  "cached": 822,
+  "completion": 54,
+  "tool_calls": 1,
+  "tool_names": [
+   "bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 1.58,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 783,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
+  "agent": "blood-lite",
+  "task": "rename",
+  "repeat": 2,
+  "wall_s": 2.97,
+  "exit": 0,
+  "passed": true,
   "requests": 3,
-  "prompt": 2306,
-  "completion": 102,
-  "cached": 1551,
-  "cpu_s": 0.02,
-  "peak_tree_mb": 4.9,
-  "peak_main_mb": 4.9,
-  "interference": [],
-  "server_rss_mb": 30223,
-  "server_cpu_s": 4.78,
-  "load": 5.82,
-  "failed_requests": 0,
-  "at": "2026-12-28 06:35:25",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
+  "prompt": 2650,
+  "cached": 1712,
+  "completion": 142,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 2.92,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 780,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
-  "agent": "blood-lite",
-  "task": "rename",
-  "repeat": 2,
-  "wall_s": 6.07,
-  "exit": 0,
-  "requests": 5,
-  "prompt": 5168,
-  "completion": 331,
-  "cached": 4107,
-  "cpu_s": 0.052,
-  "peak_tree_mb": 5.5,
-  "peak_main_mb": 5.5,
-  "interference": [],
-  "server_rss_mb": 26522,
-  "server_cpu_s": 8.08,
-  "load": 5.55,
-  "failed_requests": 0,
-  "at": "2026-12-28 14:10:48",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
-  ],
-  "passed": true
- },
- {
+  "series": "B",
   "agent": "claude-code",
   "task": "rename",
   "repeat": 2,
-  "wall_s": 27.18,
+  "wall_s": 20.94,
   "exit": 0,
-  "requests": 5,
-  "prompt": 63840,
-  "completion": 1102,
-  "cached": 51196,
-  "cpu_s": 0.28,
-  "peak_tree_mb": 147.2,
-  "peak_main_mb": 147.2,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 28529,
-  "server_cpu_s": 60.14,
-  "load": 4.77,
-  "failed_requests": 0,
-  "at": "2026-12-29 06:22:40",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "passed": true,
+  "requests": 6,
+  "prompt": 73723,
+  "cached": 61514,
+  "completion": 721,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Bash",
+   "Bash",
+   "Bash",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 20.75,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11905,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
   "agent": "claude-code",
   "task": "slow",
   "repeat": 2,
-  "wall_s": 37.64,
+  "wall_s": 25.17,
   "exit": 0,
-  "requests": 2,
-  "prompt": 24280,
-  "completion": 205,
-  "cached": 12124,
-  "cpu_s": 0.252,
-  "peak_tree_mb": 159.3,
-  "peak_main_mb": 145.3,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 28240,
-  "server_cpu_s": 52.2,
-  "load": 4.19,
-  "failed_requests": 0,
-  "at": "2026-12-29 06:23:18",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "passed": true,
+  "requests": 4,
+  "prompt": 48606,
+  "cached": 36498,
+  "completion": 466,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Read",
+   "Read",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 17.04,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11920,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
   "agent": "blood-lite",
   "task": "slow",
   "repeat": 2,
-  "wall_s": 26.51,
+  "wall_s": 26.92,
   "exit": 0,
-  "requests": 2,
-  "prompt": 1513,
-  "completion": 105,
-  "cached": 758,
-  "cpu_s": 0.104,
-  "peak_tree_mb": 18.7,
-  "peak_main_mb": 4.9,
-  "interference": [],
-  "server_rss_mb": 28298,
-  "server_cpu_s": 5.0,
-  "load": 5.28,
-  "failed_requests": 0,
-  "at": "2026-12-29 06:23:45",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
+  "passed": true,
+  "requests": 3,
+  "prompt": 2711,
+  "cached": 1714,
+  "completion": 127,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 2.82,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 795,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
   "agent": "blood-lite",
   "task": "bigfile",
   "repeat": 2,
-  "wall_s": 15.48,
+  "wall_s": 9.79,
   "exit": 0,
-  "requests": 5,
-  "prompt": 40464,
-  "completion": 277,
-  "cached": 27555,
-  "cpu_s": 0.084,
-  "peak_tree_mb": 5.6,
-  "peak_main_mb": 5.6,
-  "interference": [],
-  "server_rss_mb": 28624,
-  "server_cpu_s": 53.21,
-  "load": 4.46,
-  "failed_requests": 0,
-  "at": "2026-12-29 06:24:00",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
+  "passed": true,
+  "requests": 4,
+  "prompt": 24860,
+  "cached": 16794,
+  "completion": 192,
+  "tool_calls": 3,
+  "tool_names": [
+   "bash",
+   "edit",
+   "bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 9.68,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 784,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
   "agent": "claude-code",
   "task": "bigfile",
   "repeat": 2,
-  "wall_s": 44.6,
+  "wall_s": 30.08,
   "exit": 0,
+  "passed": true,
   "requests": 5,
-  "prompt": 125606,
-  "completion": 762,
-  "cached": 91843,
-  "cpu_s": 0.253,
-  "peak_tree_mb": 148.0,
-  "peak_main_mb": 148.0,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 28746,
-  "server_cpu_s": 147.5,
-  "load": 4.75,
-  "failed_requests": 0,
-  "at": "2026-12-29 06:24:45",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "prompt": 113749,
+  "cached": 88464,
+  "completion": 556,
+  "tool_calls": 5,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Bash",
+   "Edit",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 29.88,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11909,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
   "agent": "claude-code",
   "task": "twobugs",
   "repeat": 2,
-  "wall_s": 31.2,
+  "wall_s": 18.6,
   "exit": 0,
-  "requests": 5,
-  "prompt": 64085,
-  "completion": 1254,
-  "cached": 50944,
-  "cpu_s": 0.317,
-  "peak_tree_mb": 146.4,
-  "peak_main_mb": 146.4,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 29109,
-  "server_cpu_s": 61.75,
-  "load": 5.34,
-  "failed_requests": 0,
-  "at": "2026-12-29 06:25:17",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "passed": true,
+  "requests": 7,
+  "prompt": 87624,
+  "cached": 74889,
+  "completion": 511,
+  "tool_calls": 6,
+  "tool_names": [
+   "Bash",
+   "Bash",
+   "Edit",
+   "Bash",
+   "Edit",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 18.36,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11904,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
   "agent": "blood-lite",
   "task": "twobugs",
   "repeat": 2,
-  "wall_s": 7.0,
+  "wall_s": 9.28,
   "exit": 0,
+  "passed": true,
   "requests": 5,
-  "prompt": 5219,
-  "completion": 382,
-  "cached": 3967,
-  "cpu_s": 0.067,
-  "peak_tree_mb": 5.1,
-  "peak_main_mb": 5.1,
-  "interference": [],
-  "server_rss_mb": 29005,
-  "server_cpu_s": 10.28,
-  "load": 4.81,
-  "failed_requests": 0,
-  "at": "2026-12-29 06:25:24",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
+  "prompt": 5562,
+  "cached": 4395,
+  "completion": 578,
+  "tool_calls": 4,
+  "tool_names": [
+   "bash",
+   "bash",
+   "bash",
+   "bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 9.16,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 779,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
   "agent": "blood-lite",
   "task": "spec",
   "repeat": 2,
-  "wall_s": 8.17,
+  "wall_s": 29.33,
   "exit": 0,
-  "requests": 4,
-  "prompt": 4111,
-  "completion": 487,
-  "cached": 3015,
-  "cpu_s": 0.058,
-  "peak_tree_mb": 5.0,
-  "peak_main_mb": 5.0,
-  "interference": [],
-  "server_rss_mb": 29032,
-  "server_cpu_s": 10.36,
-  "load": 4.54,
-  "failed_requests": 0,
-  "at": "2026-12-29 06:25:33",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
+  "passed": true,
+  "requests": 5,
+  "prompt": 8116,
+  "cached": 5900,
+  "completion": 2001,
+  "tool_calls": 4,
+  "tool_names": [
+   "read",
+   "write",
+   "write",
+   "bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 29.25,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 775,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
   "agent": "claude-code",
   "task": "spec",
   "repeat": 2,
-  "wall_s": 37.88,
+  "wall_s": 84.44,
   "exit": 0,
-  "requests": 4,
-  "prompt": 50737,
-  "completion": 1615,
-  "cached": 38187,
-  "cpu_s": 0.305,
-  "peak_tree_mb": 148.9,
-  "peak_main_mb": 148.9,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 29275,
-  "server_cpu_s": 59.56,
-  "load": 4.42,
-  "failed_requests": 0,
-  "at": "2026-12-29 06:26:11",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "passed": true,
+  "requests": 9,
+  "prompt": 130393,
+  "cached": 117226,
+  "completion": 5214,
+  "tool_calls": 8,
+  "tool_names": [
+   "Bash",
+   "Read",
+   "Write",
+   "Bash",
+   "Bash",
+   "Bash",
+   "Edit",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 84.16,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11900,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
   "agent": "claude-code",
   "task": "manyfiles",
   "repeat": 2,
-  "wall_s": 28.24,
+  "thrown": true,
+  "wall_s": 17.39,
   "exit": 0,
-  "requests": 5,
-  "prompt": 69148,
-  "completion": 1057,
-  "cached": 54503,
-  "cpu_s": 0.26,
-  "peak_tree_mb": 145.8,
-  "peak_main_mb": 145.8,
-  "interference": [],
-  "binary": "~/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.f98c9383/claude.app/Contents/MacOS/claude",
-  "server_rss_mb": 29625,
-  "server_cpu_s": 64.28,
-  "load": 5.28,
-  "failed_requests": 0,
-  "at": "2026-12-29 06:28:14",
-  "asked": [
-   "{\"auth\": \"dummy\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/messages\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}}"
+  "passed": true,
+  "requests": 3,
+  "prompt": 38897,
+  "cached": 25254,
+  "completion": 393,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 17.26,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11911,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  },
  {
+  "series": "B",
+  "agent": "claude-code",
+  "task": "manyfiles",
+  "repeat": 2,
+  "wall_s": 16.51,
+  "exit": 0,
+  "passed": true,
+  "requests": 3,
+  "prompt": 38692,
+  "cached": 25257,
+  "completion": 349,
+  "tool_calls": 2,
+  "tool_names": [
+   "Bash",
+   "Bash"
+  ],
+  "failed_requests": 0,
+  "model_s": 16.37,
+  "tools_offered": [
+   12
+  ],
+  "first_request_prompt": 11911,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": {\"display\": \"omitted\", \"type\": \"adaptive\"}, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
+ },
+ {
+  "series": "B",
   "agent": "blood-lite",
   "task": "manyfiles",
   "repeat": 2,
-  "wall_s": 7.68,
+  "wall_s": 3.71,
   "exit": 0,
-  "requests": 4,
-  "prompt": 6152,
-  "completion": 399,
-  "cached": 4108,
-  "cpu_s": 0.053,
-  "peak_tree_mb": 5.0,
-  "peak_main_mb": 5.0,
-  "interference": [],
-  "server_rss_mb": 29394,
-  "server_cpu_s": 14.74,
-  "load": 4.22,
-  "failed_requests": 0,
-  "at": "2026-12-29 06:28:22",
-  "asked": [
-   "{\"auth\": \"\", \"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"max_tokens\": 8192, \"model\": \"qwen4-35b-a3b\", \"output_config\": {\"effort\": \"low\"}, \"path\": \"/v1/chat/completions\", \"reasoning_effort\": \"low\", \"temperature\": 1.0, \"thinking\": null}"
+  "passed": true,
+  "requests": 3,
+  "prompt": 3896,
+  "cached": 2134,
+  "completion": 156,
+  "tool_calls": 2,
+  "tool_names": [
+   "bash",
+   "bash"
   ],
-  "passed": true
+  "failed_requests": 0,
+  "model_s": 3.67,
+  "tools_offered": [
+   5
+  ],
+  "first_request_prompt": 786,
+  "first_request_cached": 0,
+  "asked": [
+   "{\"chat_template_kwargs\": {\"enable_thinking\": true, \"reasoning_effort\": \"low\"}, \"frequency_penalty\": 0.0, \"max_tokens\": 8192, \"min_p\": 0.0, \"output_config\": {\"effort\": \"low\"}, \"presence_penalty\": 0.0, \"reasoning_effort\": \"low\", \"repeat_penalty\": 1.0, \"temperature\": 1.0, \"thinking\": null, \"top_k\": 20, \"top_p\": 0.95}"
+  ]
  }
 ]

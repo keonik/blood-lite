@@ -113,173 +113,190 @@ each one spends to do easy work. Codex has no live row: this machine has no cred
 ## Same-model track: Blood Lite and Claude Code
 
 **A local open model, not a Claude model. Nothing here says anything about Claude models, or about
-how either agent behaves on a hosted API.** Run on 28 and 29 December 2026, US Eastern time (EST),
-on one Apple M4 Max, 128 GB (16 cores, macOS 27.3.1).
+how either agent behaves on a hosted API.** Run on 1 January 2027 on an Apple M4 Max Mac (16 cores,
+128 GB, macOS 27.3.1). Raw rows: [local.json](../bench/results/local.json).
 
-These numbers belong to Blood Lite build 4fdf304. They were measured before the later change to how
-Blood Lite runs `bash` calls, and have not been rerun since.
+With the prompt cache kept, Blood Lite took 247 s over 30 runs and Claude Code 510 s, 2.1 times as
+long. With the cache cleared before every run it was 261 s against 797 s, 3.1 times. Both passed
+30 of 30 in both.
+
+**This replaces an earlier run** (28 and 29 December 2026: 241 s against 907 s). Do not compare the
+two sets of totals. Blood Lite has changed since, five of the ten tasks have been written again
+because the earlier ones were never published, the harness is new, and the earlier run only cleared
+the cache.
 
 | | |
 |---|---|
-| Blood Lite | 4fdf304, built with Blood 0.0.22 |
+| Blood Lite | b8b969f, built with Blood 0.0.27 |
 | Claude Code | 2.1.358 |
 | model | `qwen4-35b-a3b`: unsloth/Qwen4-35B-A3B-GGUF at 3260a77, UD-Q4_K_M |
 | server | llama-server, llama.cpp build 13368 (7b923e60a), one slot, 131,072 context |
 | effort | `low`, forced on both |
 | sampling | temperature 1.0, top_p 0.95, top_k 20, min_p 0, no penalties, 8,192 reply tokens, forced on both |
+| tools offered | Blood Lite 5, Claude Code 12; neither started a child agent |
 
-Blood Lite used the server's `/v1/chat/completions` and Claude Code its `/v1/messages`, through one
-counting proxy. Claude Code had an empty config directory, a dummy
-key and no login.
+The server was started as
 
-**The harness for this run is not published yet**, so these numbers cannot be reproduced from this
-repository. The raw rows are.
+```sh
+llama-server -m MODEL.gguf --alias qwen4-35b-a3b -c 131072 -np 1 --jinja \
+  --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0 --slot-save-path DIR
+```
 
-**Effort was forced to `low`** because Claude Code sends `output_config.effort: high`, which
-llama-server applies over the server-side setting, while Blood Lite sends no effort by default.
-Unforced, the two would not have run alike. `low` rather than `high` was our choice, to keep runs
-short on a local model. **The model was not chosen by testing models against each other**: it was the
-newest mixture-of-experts coding model we found that fitted the machine.
+with `--cache-ram 0` added when the cache was to be cleared.
 
-Ten tasks, three times each, agent order rotated, each checked by a script. They are short one-shot
-chores: look up a value, write and run a script, fix a one-line bug, find a definition, rename a
-function, run three slow scripts, fix a bug in a 400-function file, fix two bugs across modules,
-implement a short spec, edit 30 files. The slow-scripts and 30-file tasks were put in as places Blood
-Lite might lose. None of this covers long sessions or large repositories.
+Blood Lite used the server's `/v1/chat/completions` and Claude Code its `/v1/messages`, each through
+a counting proxy that also forced effort and sampling. Each ran one prompt with `-p`:
 
-### Totals over 30 runs each
+- Blood Lite with `--permissions yolo`, an empty `HOME`, and `BLOOD_LITE_BASE_URL` and
+  `BLOOD_LITE_MODEL` set.
+- Claude Code with `--model qwen4-35b-a3b --dangerously-skip-permissions`, an empty
+  `CLAUDE_CONFIG_DIR`, `ANTHROPIC_BASE_URL` at the proxy, a dummy `ANTHROPIC_API_KEY` and no login,
+  the three `ANTHROPIC_DEFAULT_*_MODEL` variables set to the same model,
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_AUTOUPDATER=1` and
+  `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, which keeps that header from spoiling a local prompt cache.
+  It warned that it did not know the model and assumed a 1M-token window; no task came near the
+  server's limit.
 
-| | Blood Lite | Claude Code |
+### What the cache held
+
+**Kept.** Each agent had its own llama-server, both up for the whole series and never erased, with
+llama-server's default prompt cache in RAM (8 GiB). One `lookup` run each came first and is not
+counted. Every run used the same project and `HOME` paths, emptied each time, so the system prompt
+stayed the same. At the median a run's first request found about 759 of 782 tokens cached for Blood Lite
+and 9,550 of 11,906 for Claude Code. The second and third repeats send the same prompt as the first,
+so they reuse more than new work would.
+
+**Cleared.** One server with `--cache-ram 0`, and its slot erased before every run: the first request
+of every run found nothing cached. Caching within a run stayed on.
+
+### Tasks
+
+Ten one-shot tasks, three times each, the agents taking turns to go first, each checked by a script:
+look up a value, write and run a script, fix a one-line bug, find a definition, rename a function,
+run three 8-second scripts, fix one bug in a file of 400 functions, fix two bugs across modules,
+implement a short spec, and edit 30 files. The prompts and checks are in
+[same_model_tasks.py](../bench/same_model_tasks.py).
+
+### Cache kept
+
+| 30 runs each | Blood Lite | Claude Code |
 |---|---|---|
 | passed | 30/30 | 30/30 |
-| wall time, s | 241 | 907 |
-| model requests | 110 | 140 |
-| prompt tokens | 236,508 | 1,946,822 |
-| of which cached | 167,132 | 1,517,636 |
-| output tokens | 6,960 | 32,099 |
-| agent CPU, s | 1.6 | 8.3 |
-| model server CPU, s | 372 | 1,912 |
+| **wall time, s** | **247.3** | **510.2** |
+| wall time of each repeat, s | 69 / 99 / 79 | 186 / 158 / 166 |
+| of that, waiting on the model, s | 173.1 | 448.7 |
+| model requests | 118 | 131 |
+| prompt tokens | 195,307 | 1,768,214 |
+| of which cached | 163,305 | 1,660,560 |
+| of which not cached | 32,002 | 107,654 |
+| output tokens | 10,011 | 24,719 |
+| tool calls | 96 | 117 |
 
-Money cost: none, the model is local.
+Wall time, median (range):
 
-Success is a tie. Blood Lite has the lower median on wall time, tokens, memory and CPU on every
-task. A gap under 10% would be a tie; there is none in the tables below. On `slow` the ranges
-overlap: Claude Code's fastest run (24.8 s) beat all of Blood Lite's, so call that task
-undecided on time.
+| task | Blood Lite, s | Claude Code, s |
+|---|---|---|
+| lookup | 0.8 (0.7–0.9) | 4.7 (2.5–5.4) |
+| write | 3.1 (3.0–3.6) | 6.8 (6.0–7.1) |
+| fix | 3.2 (3.2–3.4) | 7.5 (6.7–9.4) |
+| search | 0.8 (0.8–1.3) | 4.6 (4.5–4.8) |
+| rename | 2.1 (2.0–3.1) | 9.5 (8.6–10.2) |
+| slow | 26.2 (25.8–26.6) | 26.1 (12.6–26.5) |
+| bigfile | 9.9 (8.3–9.9) | 23.2 (20.1–24.1) |
+| twobugs | 6.1 (5.6–9.0) | 15.7 (14.8–15.9) |
+| spec | 14.8 (14.3–35.1) | 60.8 (52.9–87.8) |
+| manyfiles | 8.5 (4.3–11.0) | 10.0 (8.8–12.6) |
 
-### Wall time: median (range)
+Prompt tokens cached and not cached, and tool calls, each the median for a run:
 
-| task | Blood Lite, s | Claude Code, s | lower median |
-|---|---|---|---|
-| lookup | 1.5 (1.5–1.8) | 12.9 (12.9–14.0) | Blood Lite |
-| write | 3.8 (3.8–4.5) | 14.9 (14.5–15.7) | Blood Lite |
-| fix | 3.9 (3.6–4.2) | 17.1 (16.8–21.6) | Blood Lite |
-| search | 1.9 (1.5–2.3) | 13.6 (12.7–14.3) | Blood Lite |
-| rename | 3.8 (3.1–6.1) | 28.1 (27.2–30.9) | Blood Lite |
-| slow | 26.5 (26.2–26.5) | 37.6 (24.8–38.6) | Blood Lite, ranges overlap |
-| bigfile | 16.8 (15.5–19.2) | 39.2 (24.1–44.6) | Blood Lite |
-| twobugs | 7.0 (6.3–7.3) | 25.3 (24.9–31.2) | Blood Lite |
-| spec | 8.2 (7.4–8.9) | 65.6 (37.9–82.7) | Blood Lite |
-| manyfiles | 5.3 (5.1–7.7) | 28.2 (27.4–107.3) | Blood Lite |
+| task | Blood Lite cached | not cached | tool calls | Claude Code cached | not cached | tool calls |
+|---|---|---|---|---|---|---|
+| lookup | 1,579 | 50 | 1 | 33,717 | 2,408 | 2 |
+| write | 2,514 | 233 | 2 | 33,745 | 2,457 | 2 |
+| fix | 4,545 | 193 | 4 | 58,102 | 2,596 | 5 |
+| search | 1,578 | 56 | 1 | 33,593 | 2,399 | 2 |
+| rename | 2,511 | 181 | 2 | 58,484 | 2,836 | 6 |
+| slow | 2,512 | 188 | 2 | 23,921 | 25 | 1 |
+| bigfile | 18,722 | 7,293 | 5 | 84,769 | 15,792 | 5 |
+| twobugs | 5,034 | 476 | 5 | 71,288 | 3,091 | 8 |
+| spec | 5,898 | 882 | 4 | 79,087 | 3,159 | 5 |
+| manyfiles | 6,983 | 1,220 | 4 | 47,747 | 4,093 | 3 |
 
-### Prompt tokens
+### Cache cleared before every run
 
-| task | Blood Lite, tokens | Claude Code, tokens | lower median |
-|---|---|---|---|
-| lookup | 1,475 (1,458–1,475) | 36,262 (36,168–36,368) | Blood Lite |
-| write | 2,535 (2,535–2,535) | 36,529 (36,475–36,633) | Blood Lite |
-| fix | 4,549 (4,244–4,600) | 61,507 (61,426–87,189) | Blood Lite |
-| search | 1,507 (1,473–2,306) | 36,286 (36,256–36,387) | Blood Lite |
-| rename | 3,294 (2,379–5,168) | 88,561 (63,840–90,156) | Blood Lite |
-| slow | 1,513 (1,501–1,525) | 24,280 (24,217–37,118) | Blood Lite |
-| bigfile | 45,396 (40,464–59,771) | 125,381 (104,962–125,606) | Blood Lite |
-| twobugs | 5,237 (5,219–5,304) | 64,085 (63,892–87,900) | Blood Lite |
-| spec | 4,111 (3,816–4,747) | 67,979 (50,737–116,158) | Blood Lite |
-| manyfiles | 6,097 (4,122–6,152) | 69,148 (54,852–150,464) | Blood Lite |
+| 30 runs each | Blood Lite | Claude Code |
+|---|---|---|
+| passed | 30/30 | 30/30 |
+| **wall time, s** | **260.5** | **797.0** |
+| wall time of each repeat, s | 80 / 87 / 93 | 248 / 296 / 254 |
+| of that, waiting on the model, s | 186.4 | 768.2 |
+| model requests | 111 | 139 |
+| prompt tokens | 179,461 | 1,916,809 |
+| of which cached | 124,836 | 1,505,529 |
+| of which not cached | 54,625 | 411,280 |
+| output tokens | 9,807 | 29,460 |
+| tool calls | 86 | 131 |
 
-### Prompt tokens not served from cache
+Wall time, median (range):
 
-| task | Blood Lite, tokens | Claude Code, tokens | lower median |
-|---|---|---|---|
-| lookup | 734 (730–737) | 12,033 (12,025–12,045) | Blood Lite |
-| write | 809 (809–809) | 12,090 (12,090–12,090) | Blood Lite |
-| fix | 910 (838–917) | 12,316 (12,311–12,327) | Blood Lite |
-| search | 745 (729–755) | 12,056 (12,032–12,146) | Blood Lite |
-| rename | 865 (825–1,061) | 12,656 (12,644–12,743) | Blood Lite |
-| slow | 761 (755–789) | 12,156 (12,022–12,302) | Blood Lite |
-| bigfile | 14,468 (12,909–14,657) | 33,691 (13,278–33,763) | Blood Lite, ranges overlap |
-| twobugs | 1,228 (1,222–1,252) | 13,124 (12,841–13,141) | Blood Lite |
-| spec | 900 (880–1,096) | 12,877 (12,550–14,363) | Blood Lite |
-| manyfiles | 2,044 (1,898–2,244) | 14,720 (14,645–20,109) | Blood Lite |
+| task | Blood Lite, s | Claude Code, s |
+|---|---|---|
+| lookup | 1.5 (1.4–1.9) | 12.0 (11.9–12.7) |
+| write | 3.8 (3.7–4.5) | 14.1 (14.0–14.7) |
+| fix | 4.2 (4.0–4.4) | 17.1 (15.1–17.7) |
+| search | 2.0 (1.6–2.4) | 12.2 (11.5–13.4) |
+| rename | 3.0 (2.9–3.8) | 20.3 (19.3–20.9) |
+| slow | 27.4 (26.9–28.1) | 25.2 (23.8–27.4) |
+| bigfile | 9.8 (9.8–10.5) | 30.1 (28.5–30.7) |
+| twobugs | 7.5 (7.3–9.3) | 25.8 (18.6–28.1) |
+| spec | 20.8 (14.2–29.3) | 84.4 (73.3–123.4) |
+| manyfiles | 4.6 (3.7–6.1) | 16.5 (16.4–18.1) |
 
-### Output tokens
+Prompt tokens cached and not cached, and tool calls, each the median for a run:
 
-| task | Blood Lite, tokens | Claude Code, tokens | lower median |
-|---|---|---|---|
-| lookup | 42 (32–45) | 163 (125–243) | Blood Lite |
-| write | 196 (188–240) | 304 (272–357) | Blood Lite |
-| fix | 191 (177–214) | 423 (408–723) | Blood Lite |
-| search | 64 (48–102) | 211 (149–262) | Blood Lite |
-| rename | 186 (149–331) | 1,158 (1,102–1,361) | Blood Lite |
-| slow | 105 (86–109) | 280 (205–419) | Blood Lite |
-| bigfile | 282 (277–444) | 762 (641–837) | Blood Lite |
-| twobugs | 382 (338–409) | 966 (932–1,254) | Blood Lite |
-| spec | 487 (450–549) | 3,699 (1,615–4,970) | Blood Lite |
-| manyfiles | 225 (213–399) | 1,057 (997–6,204) | Blood Lite |
+| task | Blood Lite cached | not cached | tool calls | Claude Code cached | not cached | tool calls |
+|---|---|---|---|---|---|---|
+| lookup | 815 | 817 | 1 | 23,997 | 11,958 | 2 |
+| write | 1,755 | 992 | 2 | 24,197 | 12,007 | 2 |
+| fix | 3,936 | 968 | 5 | 60,450 | 12,191 | 5 |
+| search | 1,689 | 833 | 2 | 12,001 | 11,949 | 1 |
+| rename | 1,712 | 938 | 2 | 61,514 | 12,302 | 7 |
+| slow | 1,714 | 997 | 2 | 36,490 | 12,108 | 5 |
+| bigfile | 16,870 | 8,026 | 3 | 75,386 | 25,285 | 5 |
+| twobugs | 4,192 | 1,249 | 5 | 74,889 | 12,740 | 8 |
+| spec | 5,501 | 1,564 | 4 | 117,226 | 12,783 | 8 |
+| manyfiles | 2,642 | 1,762 | 2 | 25,267 | 13,435 | 2 |
 
-### Peak memory of the agent and everything under it
+### Reading them
 
-Sampled every 100 ms, so it includes the scripts the agent ran and can miss a very short one.
+- **`slow` is a tie with the cache kept**: 26.2 s against 26.1 s at the median. Both models usually
+  asked for the three scripts one after another. The one Claude Code run that ran them at once took
+  12.6 s, the fastest either agent did that task.
+- On `manyfiles` with the cache kept the ranges overlap.
+- Keeping the cache matters far more to Claude Code: its total fell from 797 s to 510 s, Blood
+  Lite's from 261 s to 247 s.
+- Most of the time is the model's.
 
-| task | Blood Lite, MB | Claude Code, MB | lower median |
-|---|---|---|---|
-| lookup | 4.9 (4.8–4.9) | 144.6 (144.1–144.9) | Blood Lite |
-| write | 4.9 (4.9–5.0) | 145.0 (145.0–145.1) | Blood Lite |
-| fix | 5.1 (5.0–16.8) | 158.4 (146.8–158.8) | Blood Lite |
-| search | 4.9 (4.9–4.9) | 144.2 (143.8–144.5) | Blood Lite |
-| rename | 5.0 (4.9–5.5) | 147.2 (146.4–147.7) | Blood Lite |
-| slow | 18.7 (18.6–19.0) | 159.3 (158.3–185.4) | Blood Lite |
-| bigfile | 5.7 (5.6–5.8) | 148.6 (148.0–163.7) | Blood Lite |
-| twobugs | 5.1 (5.1–5.3) | 146.6 (146.4–147.5) | Blood Lite |
-| spec | 15.5 (5.0–17.1) | 149.6 (148.9–163.3) | Blood Lite |
-| manyfiles | 5.0 (5.0–7.0) | 148.4 (145.8–154.1) | Blood Lite |
+### Repeated runs
 
-### Agent CPU time
+Runs disturbed by other work on the Mac were repeated; all repeats also passed, as had the runs they
+replaced. Those are marked `"thrown": true` in the raw rows and are not in the tables: two of Blood
+Lite's and six of Claude Code's with the cache kept, two and five with it cleared. Counting each
+first attempt instead gives 248 s against 540 s, and 257 s against 796 s.
 
-The agent's and that of the children it waited for. The model server is not in it.
+### Limits
 
-| task | Blood Lite, s | Claude Code, s | lower median |
-|---|---|---|---|
-| lookup | 0.011 (0.010–0.012) | 0.161 (0.150–0.169) | Blood Lite |
-| write | 0.031 (0.029–0.032) | 0.168 (0.165–0.172) | Blood Lite |
-| fix | 0.056 (0.037–0.059) | 0.221 (0.214–0.263) | Blood Lite |
-| search | 0.015 (0.012–0.020) | 0.167 (0.165–0.167) | Blood Lite |
-| rename | 0.041 (0.039–0.052) | 0.330 (0.280–0.350) | Blood Lite |
-| slow | 0.150 (0.104–0.157) | 0.261 (0.252–0.384) | Blood Lite |
-| bigfile | 0.082 (0.079–0.084) | 0.258 (0.253–0.323) | Blood Lite |
-| twobugs | 0.070 (0.067–0.073) | 0.287 (0.278–0.317) | Blood Lite |
-| spec | 0.051 (0.042–0.058) | 0.442 (0.305–0.574) | Blood Lite |
-| manyfiles | 0.053 (0.035–0.067) | 0.285 (0.260–0.672) | Blood Lite |
+- We wrote one of the contenders and the benchmark.
+- One Mac, one local model, one quantisation, three repeats.
+- Small one-shot tasks. It says nothing about long sessions, large repositories or hosted models.
+- Memory and CPU time were not measured this time.
 
-The model server, measured apart, held 26–30 GB resident.
+### Running it again
 
-### Why the gap, and what limits it
+```sh
+python3 -I bench/same_model.py ./blood-lite --model-file MODEL.gguf --out rows.json
+```
 
-Claude Code's requests are much larger (compare the uncached prompt tokens on `lookup`), and a local
-server has to process them on this machine. The server's prompt cache was erased before every run,
-so each run pays the whole prompt once. In a warm session, or on a hosted API with prompt caching,
-the time gap could be far smaller. We did not measure that.
-
-### Conditions
-
-- The machine was shared. Runs went one at a time under a lock, starting with a 1-minute load under
-  6 (2.8–5.8 at the start of the kept runs); light work elsewhere could run alongside.
-- They came in three stretches, times in US Eastern (EST): 48 runs on 28 December from 06:20, one
-  on 28 December at 14:10, and 11 on 29 December from 06:22. All used the same binaries, weights and settings.
-- **Two runs were thrown away and repeated**, both Claude Code, because load passed 8 during them:
-  `rename` (25 s) and `manyfiles` (94 s). We cannot say how much of that load was the run's own.
-  Their answers were not checked, so 30/30 is of the kept runs. Keeping their times would not
-  have changed which agent has the lower median.
-- Raw rows: [local.json](../bench/results/local.json). Home directory paths are shortened to `~`.
-- One machine, one model, one quantisation, three repeats. We wrote one of the contenders and the
-  benchmark.
+It needs `claude` and `llama-server` on `PATH`. It is the script that made these rows, less the check
+for other work on the machine, so run it on a quiet one and repeat anything disturbed.
+`--stub PORT`, with `bench/replay.py` listening there, checks the plumbing with no model.
